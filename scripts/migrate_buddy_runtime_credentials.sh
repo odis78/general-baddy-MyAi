@@ -60,7 +60,7 @@ old_prefs=""
 for candidate in "${candidates[@]}"; do
   if adb shell pm path "$candidate" >/dev/null 2>&1 \
       && adb shell run-as "$candidate" true >/dev/null 2>&1; then
-    if old_prefs="$(adb shell run-as "$candidate" cat shared_prefs/prefs.xml 2>/dev/null)"; then
+    if old_prefs="$(adb shell run-as "$candidate" cat shared_prefs/buddy.xml 2>/dev/null)"; then
       if printf '%s' "$old_prefs" | grep -q '<string name="token">'; then
         old_package="$candidate"
         break
@@ -80,7 +80,7 @@ else
     exit 1
   fi
 
-  new_prefs="$(adb shell run-as "$NEW_PACKAGE" sh -c 'cat shared_prefs/prefs.xml 2>/dev/null || true' 2>/dev/null || true)"
+  new_prefs="$(adb shell run-as "$NEW_PACKAGE" sh -c 'cat shared_prefs/buddy.xml 2>/dev/null || true' 2>/dev/null || true)"
   if [ -z "$new_prefs" ]; then
     new_prefs="<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map></map>"
   fi
@@ -90,18 +90,52 @@ else
     new_prefs="$(printf '%s' "$new_prefs" | sed "s#</map>#<string name=\"token\">$token</string></map>#")"
   fi
 
-  printf '%s' "$new_prefs" | adb shell run-as "$NEW_PACKAGE" sh -c \
-    'mkdir -p shared_prefs && cat > shared_prefs/prefs.xml.tmp && chmod 600 shared_prefs/prefs.xml.tmp && mv shared_prefs/prefs.xml.tmp shared_prefs/prefs.xml'
+  extract_bool() {
+    printf '%s' "$old_prefs" | sed -n "s#.*<boolean name=\"$1\" value=\"\\(true\\|false\\)\"[[:space:]]*/>.*#\\1#p" | head -n 1
+  }
+  set_bool() {
+    local key="$1" value="$2"
+    [ "$value" = "true" ] || [ "$value" = "false" ] || return 0
+    if printf '%s' "$new_prefs" | grep -q "<boolean name=\"$key\""; then
+      new_prefs="$(printf '%s' "$new_prefs" | sed "s#<boolean name=\"$key\" value=\"[^\"]*\"[[:space:]]*/>#<boolean name=\"$key\" value=\"$value\" />#")"
+    else
+      new_prefs="$(printf '%s' "$new_prefs" | sed "s#</map>#<boolean name=\"$key\" value=\"$value\" /></map>#")"
+    fi
+  }
 
-  verify_prefs="$(adb shell run-as "$NEW_PACKAGE" cat shared_prefs/prefs.xml 2>/dev/null)"
+  migrated_prefs=""
+  for key in bg_shell bg_shell_ask dev bg_default; do
+    value="$(extract_bool "$key")"
+    if [ -n "$value" ]; then
+      set_bool "$key" "$value"
+      migrated_prefs="$migrated_prefs $key"
+    fi
+  done
+
+  printf '%s' "$new_prefs" | adb shell run-as "$NEW_PACKAGE" sh -c \
+    'mkdir -p shared_prefs && cat > shared_prefs/buddy.xml.tmp && chmod 600 shared_prefs/buddy.xml.tmp && mv shared_prefs/buddy.xml.tmp shared_prefs/buddy.xml'
+
+  verify_prefs="$(adb shell run-as "$NEW_PACKAGE" cat shared_prefs/buddy.xml 2>/dev/null)"
   verify_token="$(printf '%s' "$verify_prefs" | sed -n 's/.*<string name="token">\([^<]*\)<\/string>.*/\1/p' | head -n 1)"
   if [ "$verify_token" != "$token" ]; then
     unset token old_prefs new_prefs verify_prefs verify_token
     echo "Buddy MCP token migration verification failed"
     exit 1
   fi
-  unset token old_prefs new_prefs verify_prefs verify_token
-  echo "Buddy MCP token migrated from $old_package (value withheld)"
+  for key in bg_shell bg_shell_ask dev bg_default; do
+    expected="$(extract_bool "$key")"
+    if [ -n "$expected" ]; then
+      actual="$(printf '%s' "$verify_prefs" | sed -n "s#.*<boolean name=\"$key\" value=\"\\(true\\|false\\)\"[[:space:]]*/>.*#\\1#p" | head -n 1)"
+      if [ "$actual" != "$expected" ]; then
+        unset token old_prefs new_prefs verify_prefs verify_token expected actual
+        echo "Buddy preference migration verification failed for $key"
+        exit 1
+      fi
+    fi
+  done
+  unset token old_prefs new_prefs verify_prefs verify_token expected actual
+  echo "Buddy MCP token and safe working preferences migrated from $old_package (secrets withheld):$migrated_prefs"
+  echo "Background ADB pairing state and helper token were intentionally not copied; the new package must verify its own pairing."
 fi
 
 echo "Migration staging complete. Open Buddy Runtime Settings to import the private control-plane key."
