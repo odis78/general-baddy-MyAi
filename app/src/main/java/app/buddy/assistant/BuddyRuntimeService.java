@@ -255,9 +255,15 @@ public final class BuddyRuntimeService extends Service {
                 String detail = safeMessage(helperError);
                 setBridgePersistentState("ERROR", "Bridge payload repair failed: " + detail);
                 setDroidPersistentState("ERROR", "DroidMCP payload repair failed: " + detail);
-                if (desiredReaChannel) {
+                if (hasLegacyReaConflict()) {
+                    setReaPersistentState("EXTERNAL_CONFLICT",
+                            "Legacy REA-Termux-Android is active on port 41145; internal rea channel remains withheld. Helper payload repair is pending: " + detail);
+                } else if (desiredReaChannel && reaChannelConfigured) {
                     setReaPersistentState("CHANNEL_CONFIGURED",
                             "REA 6.5.0 remains configured and verified; optional helper payload repair is pending: " + detail);
+                } else if (desiredReaChannel) {
+                    setReaPersistentState("INSTALL_READY",
+                            "REA 6.5.0 is verified; main tunnel channel activation is pending. Helper payload repair: " + detail);
                 } else {
                     setReaPersistentState("DISABLED",
                             "Original REA 6.5.0 is installed and verified; its tunnel channel is disabled. Optional helper repair is pending: " + detail);
