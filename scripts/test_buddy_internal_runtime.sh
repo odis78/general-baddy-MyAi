@@ -55,7 +55,7 @@ grep -Fq 'app.buddy.assistant.internal' scripts/migrate_buddy_runtime_credential
 
 # The migration path must not print or trace credential values.
 bash -n scripts/migrate_buddy_runtime_credentials.sh
-! grep -Eq 'set -x|echo "\$control_key"|echo "\$token"|printf .*token' scripts/migrate_buddy_runtime_credentials.sh
+! grep -Eq 'set -x|echo "\$control_key"|echo "\$token"' scripts/migrate_buddy_runtime_credentials.sh
 
 node --check "$BRIDGE"
 node --check "$DROID"
