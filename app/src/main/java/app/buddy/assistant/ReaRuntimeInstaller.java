@@ -247,8 +247,7 @@ final class ReaRuntimeInstaller {
                 + "for p in /root/.buddy-runtime-backup.* /root/.buddy-rea-source-backup.* "
                 + "/root/.buddy-rea-skill-backup.* /root/.buddy-rea-runtime-version.backup.*; do "
                 + "[ -e \"$p\" ] || continue; rm -rf -- \"$p\"; done; "
-                + "for p in /root/rea/scripts/rea_tools_list_probe.mjs.backup.* "
-                + "/root/bridge/server/index.mjs.backup.* /root/droidmcp/server/index.mjs.backup.*; do "
+                + "for p in /root/rea/scripts/rea_tools_list_probe.mjs.backup.*; do "
                 + "[ -e \"$p\" ] || continue; rm -f -- \"$p\"; done; "
                 + "echo RUNTIME_BACKUPS_CLEANED=1";
         String output = Linux.exec(context, command, 30);
@@ -312,9 +311,10 @@ final class ReaRuntimeInstaller {
         String command = "set -eu; mkdir -p /root/rea/scripts; "
                 + "src=/root/tmp/rea_tools_list_probe.mjs; dst=/root/rea/scripts/rea_tools_list_probe.mjs; "
                 + "expected=" + REA_PROBE_SHA256 + "; "
-                + "tmp=\"\"; backup=\"\"; "
+                + "tmp=\"\"; backup=\"\"; published=0; "
                 + "cleanup_probe_install() { rc=$?; trap - EXIT; "
-                + "if [ \"$rc\" -ne 0 ]; then if [ -n \"$backup\" ] && [ -f \"$backup\" ]; then cp -p \"$backup\" \"$dst\" && rm -f \"$backup\" || true; "
+                + "if [ \"$rc\" -ne 0 ] && [ \"$published\" -eq 1 ]; then "
+                + "if [ -n \"$backup\" ] && [ -f \"$backup\" ]; then cp -p \"$backup\" \"$dst\" && rm -f \"$backup\" || true; "
                 + "else rm -f \"$dst\" || true; fi; fi; "
                 + "if [ -n \"$tmp\" ]; then rm -f \"$tmp\" || true; fi; "
                 + "if [ \"$rc\" -eq 0 ] && [ -n \"$backup\" ]; then rm -f \"$backup\" || true; fi; exit \"$rc\"; }; "
@@ -326,7 +326,7 @@ final class ReaRuntimeInstaller {
                 + "cp \"$src\" \"$tmp\"; node --check \"$tmp\"; "
                 + "echo \"$expected  $tmp\" | sha256sum -c >/dev/null; "
                 + "if [ -e \"$dst\" ]; then backup=\"$(mktemp \"$dst.backup.XXXXXX\")\"; cp -p \"$dst\" \"$backup\"; fi; "
-                + "mv -f \"$tmp\" \"$dst\"; tmp=\"\"; "
+                + "mv -f \"$tmp\" \"$dst\"; tmp=\"\"; published=1; "
                 + "node --check \"$dst\"; "
                 + "test \"$(sha256sum \"$dst\" | cut -d ' ' -f1)\" = \"$expected\"; "
                 + "echo REA_PROBE_READY=1";
@@ -363,6 +363,7 @@ final class ReaRuntimeInstaller {
                 + "if [ -n \"$backup\" ]; then rm -f -- \"$backup\"; backup=\"\"; fi; }; "
                 + "install_helper /root/tmp/termux-bridge-0.1.3.mjs /root/bridge/server/index.mjs " + BRIDGE_SHA256 + "; "
                 + "install_helper /root/tmp/droidmcp-filesystem-0.4.0.mjs /root/droidmcp/server/index.mjs " + DROIDMCP_SHA256 + "; "
+                + "for p in /root/bridge/server/index.mjs.backup.* /root/droidmcp/server/index.mjs.backup.*; do [ -e \"$p\" ] || continue; rm -f -- \"$p\"; done; "
                 + "printf '%s\\n' 'HELPER_SERVERS_READY=bridge-0.1.3;droidmcp-0.4.0'";
         String output;
         try {
