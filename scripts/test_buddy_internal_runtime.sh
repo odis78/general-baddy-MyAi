@@ -43,6 +43,9 @@ grep -Fq 'supervisor.isMcpDiscovered(0)' "$SERVICE"
 grep -Fq 'bridgeSupervisor.isMcpDiscovered(6)' "$SERVICE"
 grep -Fq 'droidMcpSupervisor.isMcpDiscovered(5)' "$SERVICE"
 grep -Fq 'scheduleReaAttempt(0)' "$SERVICE"
+grep -Fq '41145' "$SERVICE"
+grep -Fq 'hasLegacyReaConflict()' "$LAUNCHER"
+! grep -Fq 'shouldRestartMainToEnableRea' app/src/main/java/app/buddy/assistant/RuntimeStartupPolicy.java
 ! grep -Fq 'deferMainUntilReaReady' "$SERVICE"
 ! grep -Fq 'deferMainUntilReaReady' app/src/main/java/app/buddy/assistant/RuntimeStartupPolicy.java
 grep -Fq 'static boolean isInstalled(Context context)' "$REA_INSTALLER"
