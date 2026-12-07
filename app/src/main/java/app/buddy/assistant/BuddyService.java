@@ -123,6 +123,19 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         server = new McpServer(Prefs.token(this), this);
         server.start();
 
+        // Start the user's configured internal tunnel runtime only after Buddy's authenticated MCP listener exists.
+        android.content.SharedPreferences runtimePrefs = getSharedPreferences("runtime", MODE_PRIVATE);
+        if (runtimePrefs.getBoolean("auto_start", true)
+                && Secrets.has(this, RuntimeProcessLauncher.API_KEY_SECRET)) {
+            main.postDelayed(() -> {
+                try {
+                    BuddyRuntimeService.start(getApplicationContext());
+                } catch (RuntimeException e) {
+                    android.util.Log.w("BuddyRuntime", "Auto-start deferred: " + e.getClass().getSimpleName());
+                }
+            }, 1500);
+        }
+
         // Hide the bubble on the lock screen.
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_SCREEN_OFF);
