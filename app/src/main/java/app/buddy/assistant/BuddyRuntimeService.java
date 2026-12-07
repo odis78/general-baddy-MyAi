@@ -235,7 +235,7 @@ public final class BuddyRuntimeService extends Service {
             boolean reaProfileMismatch = reaChannelConfigured != desiredReaChannel;
             if (reaProfileMismatch) {
                 if (RuntimeStartupPolicy.shouldRestartForReaChannelChange(
-                        mainReadyForReaProfile, reaChannelConfigured, desiredReaChannel) && executor != null) {
+                        mainReadyForReaProfile, desiredReaChannel, reaChannelConfigured) && executor != null) {
                     executor.execute(() -> {
                         if (stopping || supervisor == null) return;
                         if (supervisor.isReady()) supervisor.stop();
