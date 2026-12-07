@@ -580,12 +580,12 @@ final class McpServer {
     private static void sendUnauthorized(OutputStream out, int port) throws IOException {
         byte[] body = "{\"error\":\"unauthorized\"}".getBytes(StandardCharsets.UTF_8);
         String metadata = "http://127.0.0.1:" + port + "/.well-known/oauth-protected-resource/mcp";
-        String headers = "HTTP/1.1 401 Unauthorized\\r\\n"
-                + "Content-Type: application/json; charset=utf-8\\r\\n"
-                + "WWW-Authenticate: Bearer resource_metadata=\\\"" + metadata
-                + "\\\", scope=\\\"mcp:tools\\\"\\r\\n"
-                + "Content-Length: " + body.length + "\\r\\n"
-                + "Connection: close\\r\\n\\r\\n";
+        String headers = "HTTP/1.1 401 Unauthorized\r\n"
+                + "Content-Type: application/json; charset=utf-8\r\n"
+                + "WWW-Authenticate: Bearer resource_metadata=\"" + metadata
+                + "\", scope=\"mcp:tools\"\r\n"
+                + "Content-Length: " + body.length + "\r\n"
+                + "Connection: close\r\n\r\n";
         out.write(headers.getBytes(StandardCharsets.US_ASCII));
         out.write(body);
         out.flush();
