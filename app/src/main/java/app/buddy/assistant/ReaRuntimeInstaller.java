@@ -172,11 +172,15 @@ final class ReaRuntimeInstaller {
         }
     }
 
-    /** True only after this process has passed the live public MCP tools/list probe for the installed marker. */
-    static boolean isReady(Context context) {
-        if (!isInstalled(context)) return false;
+    /** Cheap in-process check used by the supervisor monitor after a successful live probe. */
+    static boolean isVerified(Context context) {
         String markerValue = readRuntimeMarker(context);
         return markerValue != null && markerValue.equals(verifiedRuntimeMarker);
+    }
+
+    /** True only when the pinned runtime files exist and this process has passed the live public MCP probe. */
+    static boolean isReady(Context context) {
+        return isInstalled(context) && isVerified(context);
     }
 
     private static String readRuntimeMarker(Context context) {
