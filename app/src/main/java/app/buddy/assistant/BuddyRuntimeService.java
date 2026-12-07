@@ -474,11 +474,13 @@ public final class BuddyRuntimeService extends Service {
             if (!mainReady) {
                 setPersistentState("DEGRADED", supervisor == null
                         ? "Main supervisor unavailable" : supervisor.lastError());
-                if (recovery != null) scheduleAttempt(recovery.nextDelayMillis());
+                if (!legacyReaConflict && !reaNeedsBootstrap && recovery != null) {
+                    scheduleAttempt(recovery.nextDelayMillis());
+                }
             }
             if (reaProfileMismatch || reaNeedsBootstrap) {
                 scheduleReaAttempt(0);
-            } else {
+            } else if (!legacyReaConflict) {
                 long delay = reaRecovery.nextDelayMillis();
                 updateNotification(getString(R.string.runtime_notification_rea_retry,
                         Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
