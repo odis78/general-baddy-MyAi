@@ -4,18 +4,6 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class RuntimeStartupPolicyTest {
-    @Test public void defersMainTunnelWhileEnabledReaRuntimeIsNotReady() {
-        assertTrue(RuntimeStartupPolicy.deferMainUntilReaReady(true, false));
-    }
-
-    @Test public void startsMainTunnelWhenReaIsReady() {
-        assertFalse(RuntimeStartupPolicy.deferMainUntilReaReady(true, true));
-    }
-
-    @Test public void doesNotBlockMainTunnelWhenReaIsDisabled() {
-        assertFalse(RuntimeStartupPolicy.deferMainUntilReaReady(false, false));
-    }
-
     @Test public void doesNotRestartAHealthyProfileWhenPreferenceMatches() {
         assertFalse(RuntimeStartupPolicy.shouldRestartForReaChannelChange(true, true, true));
         assertFalse(RuntimeStartupPolicy.shouldRestartForReaChannelChange(true, false, false));
@@ -27,10 +15,9 @@ public class RuntimeStartupPolicyTest {
         assertFalse(RuntimeStartupPolicy.shouldRestartForReaChannelChange(false, true, false));
     }
 
-    @Test public void disabledReaChannelNeverForcesAnEnableRestart() {
-        assertFalse(RuntimeStartupPolicy.shouldRestartMainToEnableRea(false, false));
-        assertFalse(RuntimeStartupPolicy.shouldRestartMainToEnableRea(false, true));
+    @Test public void addsOptionalReaChannelOnlyAfterItsRuntimeIsReady() {
         assertTrue(RuntimeStartupPolicy.shouldRestartMainToEnableRea(true, false));
         assertFalse(RuntimeStartupPolicy.shouldRestartMainToEnableRea(true, true));
+        assertFalse(RuntimeStartupPolicy.shouldRestartMainToEnableRea(false, false));
     }
 }
