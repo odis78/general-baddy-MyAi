@@ -130,7 +130,9 @@ jobs:
           export PATH="$ANDROID_HOME/build-tools/34.0.0:$PATH"
           REFERENCE="$RUNNER_TEMP/fdroid-reference.apk"
           cp "$FDROID_APK" "$REFERENCE"
-          if ! "$APKSIGNER" verify "$REFERENCE" >/dev/null 2>&1; then
+          # A v2-only APK can pass apksigner verify while lacking the v1 MANIFEST.MF required by apksigcopier.
+          if ! unzip -Z1 "$REFERENCE" | grep -Fxq 'META-INF/MANIFEST.MF' \
+              || ! "$APKSIGNER" verify "$REFERENCE" >/dev/null 2>&1; then
             keytool -genkeypair -noprompt \
               -keystore "$RUNNER_TEMP/repro.jks" -storepass changeit -keypass changeit \
               -alias buddy-repro -dname "CN=Buddy reproducibility check" \
