@@ -244,7 +244,7 @@ public final class BuddyRuntimeService extends Service {
                     });
                 } else {
                     reaChannelConfigured = false;
-                    scheduleAttempt(0);
+                    if (!hasLegacyMainConflict() && !hasLegacyReaConflict()) scheduleAttempt(0);
                 }
             }
             // Continue below: Bridge and DroidMCP are independent tunnels and must not wait for the main route.
@@ -407,6 +407,7 @@ public final class BuddyRuntimeService extends Service {
             boolean mainReady = supervisor != null && supervisor.isReady()
                     && supervisor.isMcpDiscovered(0) && mainRemoteVerified
                     && supervisor.isControlPlanePolling(0);
+            boolean legacyMainConflict = hasLegacyMainConflict();
             boolean bridgeConflict = hasLegacyBridgeConflict();
             boolean droidConflict = hasLegacyDroidMcpConflict();
             boolean legacyReaConflict = hasLegacyReaConflict();
@@ -471,19 +472,25 @@ public final class BuddyRuntimeService extends Service {
                         ? "DroidMCP supervisor unavailable"
                         : droidMcpSupervisor.diagnosticsSummary() + " · lastError=" + droidMcpSupervisor.lastError());
             }
-            if (!mainReady) {
+            if (legacyMainConflict) {
+                setPersistentState("EXTERNAL_CONFLICT",
+                        "A legacy Buddy main tunnel is still active; internal main profile is waiting for its ports to be released.");
+            } else if (!mainReady) {
                 setPersistentState("DEGRADED", supervisor == null
                         ? "Main supervisor unavailable" : supervisor.lastError());
                 if (!legacyReaConflict && !reaNeedsBootstrap && recovery != null) {
                     scheduleAttempt(recovery.nextDelayMillis());
                 }
             }
-            if (reaProfileMismatch || reaNeedsBootstrap) {
+            if (reaNeedsBootstrap || (!legacyMainConflict && !legacyReaConflict && reaProfileMismatch)) {
                 scheduleReaAttempt(0);
-            } else if (!legacyReaConflict) {
+            } else if (!legacyReaConflict && !legacyMainConflict && !(reaProfileMismatch && !mainReady)) {
                 long delay = reaRecovery.nextDelayMillis();
                 updateNotification(getString(R.string.runtime_notification_rea_retry,
                         Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
+                scheduleReaAttempt(delay);
+            } else if (!bridgeReady || !droidReady) {
+                long delay = reaRecovery.nextDelayMillis();
                 scheduleReaAttempt(delay);
             }
         }, 30, 30, TimeUnit.SECONDS);
