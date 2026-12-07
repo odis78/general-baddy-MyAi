@@ -51,6 +51,10 @@ grep -Fq 'deferMainUntilReaReady' app/src/main/java/app/buddy/assistant/RuntimeS
 grep -Fq 'static boolean isInstalled(Context context)' "$REA_INSTALLER"
 grep -Fq 'static boolean isReady(Context context)' "$REA_INSTALLER"
 grep -Fq 'markerValue.equals(verifiedRuntimeMarker)' "$REA_INSTALLER"
+grep -Fq 'reaChannelConfigured ? 207 : 0' "$SERVICE"
+grep -Fq 'isMcpDiscovered(expectedMainTools)' "$SERVICE"
+grep -Fq 'isRemoteConnected(expectedMainTools)' "$SERVICE"
+grep -Fq 'isControlPlanePolling(expectedMainTools)' "$SERVICE"
 grep -Fq 'ReaRuntimeInstaller.isReady(app)' "$LAUNCHER"
 
 grep -Fq 'android.permission.MANAGE_EXTERNAL_STORAGE' "$MANIFEST"
