@@ -15,9 +15,10 @@ public class RuntimeStartupPolicyTest {
         assertFalse(RuntimeStartupPolicy.shouldRestartForReaChannelChange(false, true, false));
     }
 
-    @Test public void addsOptionalReaChannelOnlyAfterItsRuntimeIsReady() {
-        assertTrue(RuntimeStartupPolicy.shouldRestartMainToEnableRea(true, false));
-        assertFalse(RuntimeStartupPolicy.shouldRestartMainToEnableRea(true, true));
-        assertFalse(RuntimeStartupPolicy.shouldRestartMainToEnableRea(false, false));
+    @Test public void addsOrRemovesOptionalReaChannelOnlyWhenTheMainProfileIsRunning() {
+        assertTrue(RuntimeStartupPolicy.shouldRestartForReaChannelChange(true, false, true));
+        assertTrue(RuntimeStartupPolicy.shouldRestartForReaChannelChange(true, true, false));
+        assertFalse(RuntimeStartupPolicy.shouldRestartForReaChannelChange(false, false, true));
+        assertFalse(RuntimeStartupPolicy.shouldRestartForReaChannelChange(true, true, true));
     }
 }
