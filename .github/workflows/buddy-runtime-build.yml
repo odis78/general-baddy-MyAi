@@ -197,7 +197,7 @@ jobs:
           unzip -p "$APK" assets/runtime/rea_tools_list_probe.mjs | sha256sum | grep -F 'e5c2d2776e6179925da832d7c1176ecd26f0434c3182d9e8686e6bd8f13f469d'
           unzip -p "$APK" assets/runtime/termux-bridge-0.1.3.mjs | sha256sum | grep -F 'de8b033446e82b3e54570d681151cae5a8df2ef16e22f5d9bcc2757ecd0bb292'
           unzip -p "$APK" assets/runtime/droidmcp-filesystem-0.4.0.mjs | sha256sum | grep -F '75156254216e1b524d9e5eaac03fe113b432529a9bd1009e8698558c8d03a265'
-          if unzip -Z1 "$APK" | grep -Eq 'lib/arm64-v8a/libcloudflared\\.so'; then exit 1; fi
+          if unzip -Z1 "$APK" | grep -Eq 'lib/arm64-v8a/libcloudflared\.so'; then exit 1; fi
           mkdir -p dist
           cp "$APK" dist/buddy-internal-runtime.apk
           sha256sum dist/buddy-internal-runtime.apk | tee dist/apk-sha256.txt
