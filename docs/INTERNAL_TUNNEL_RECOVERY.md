@@ -25,16 +25,26 @@ REA Doctor's historical count is 208 tools / 6 prompts. A later public tools/lis
 
 - Buddy's in-app Alpine/PRoot runtime is exposed through `Linux.builder()`.
 - `BuddyService.onServiceConnected()` starts `McpServer`.
-- Current source binds the Buddy MCP server to loopback port 8765, path `/mcp`.
-- Historical ChatGPT Buddy tunnel profile targeted `http://127.0.0.1:8766/mcp`.
-- Therefore port compatibility is an explicit unresolved conflict. Do not silently change either side. The chosen design must preserve old connector IDs and make the target port configurable or provide a tested compatibility listener.
+- The recovery branch uses loopback port 8766 as the primary Buddy MCP endpoint and retains 8765 as a compatibility listener. Both feed the same authenticated handler.
+- Historical ChatGPT Buddy tunnel profile targeted `http://127.0.0.1:8766/mcp`; this target and its connector ID are preserved.
 - Current Linux helper assets do not include Tunnel Client 0.0.19, REA 6.5.0, Bridge 0.1.3, or DroidMCP 0.4.0. They cannot be assumed installed in Buddy's Alpine image.
 - Existing app startup is tied to the AccessibilityService connection. App launch alone does not prove that the service is connected or that Android will permit a background process to run.
 
 ## Implemented in this branch
 
 - Added authenticated `GET /readyz` to Buddy MCP. It is handled only after the loopback HTTP server has accepted a request, so it is stronger than checking for a process/PID. It reports the current in-app MCP port and endpoint.
-- Existing `/health` behavior and MCP port remain unchanged.
+- Existing `/health` behavior remains unchanged. `/readyz` reports the port that accepted the request.
+- Added RFC 9728 protected-resource metadata endpoints required by Tunnel Client 0.0.19. The `resource` value matches the accepting loopback port, and unauthenticated origin/MCP requests return a `WWW-Authenticate` discovery challenge. MCP calls still require the existing bearer token.
+
+## Tunnel Client v0.0.19 compatibility findings
+
+The recovered runtime logs show two independent prerequisites for the Buddy tunnel:
+the saved target must accept connections at port 8766, and Tunnel Client 0.0.19
+must complete protected-resource discovery before MCP initialization. Earlier
+attempts failed with connection refused or with
+`protected resource metadata missing resource`. The branch now addresses both
+source-level compatibility issues, but the updated build must still prove that
+the client completes discovery, initialize, and tools/list.
 
 ## Required supervisor behavior
 
