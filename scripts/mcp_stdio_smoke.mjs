@@ -10,7 +10,7 @@ assert.ok(script && root, "script and root paths are required");
 const env = { ...process.env };
 if (mode === "bridge") {
   env.BUDDY_BRIDGE_REA_ROOT = root;
-  env.BUDDY_ANDROID_PACKAGE = "app.buddy.myai";
+  env.BUDDY_ANDROID_PACKAGE = "app.buddy.assistant.internal";
 } else {
   env.DROIDMCP_ROOT = root;
 }
