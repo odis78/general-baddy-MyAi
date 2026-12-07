@@ -72,6 +72,8 @@ grep -Fq 'Secrets.put(context, RuntimeProcessLauncher.API_KEY_SECRET, key)' app/
 grep -Fq 'runtime_import_api_key' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
 ! grep -Eq 'ClipboardManager|copySavedApiKey|EditText' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
 grep -Fq 'applicationIdSuffix = ".internal"' app/build.gradle.kts
+grep -Fq 'android:authorities="${applicationId}.files"' "$MANIFEST"
+grep -Fq 'getPackageName() + ".files"' app/src/main/java/app/buddy/assistant/FilesProvider.java
 grep -Fq 'app.buddy.assistant.internal' scripts/migrate_buddy_runtime_credentials.sh
 grep -Fq 'ENV_FILE="${CONTROL_PLANE_ENV_FILE:-$HOME/.config/rea-tunnel/runtime.env}"' scripts/migrate_buddy_runtime_credentials.sh
 grep -Fq 'shared_prefs/buddy.xml' scripts/migrate_buddy_runtime_credentials.sh
