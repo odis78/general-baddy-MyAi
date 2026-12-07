@@ -4,10 +4,6 @@ package app.buddy.assistant;
 final class RuntimeStartupPolicy {
     private RuntimeStartupPolicy() { }
 
-    static boolean deferMainUntilReaReady(boolean reaEnabled, boolean reaRuntimeReady) {
-        return reaEnabled && !reaRuntimeReady;
-    }
-
     static boolean shouldRestartForReaChannelChange(boolean processAlive,
                                                      boolean desiredReaChannel,
                                                      boolean configuredReaChannel) {
