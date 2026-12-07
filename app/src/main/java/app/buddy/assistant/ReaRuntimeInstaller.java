@@ -45,6 +45,7 @@ final class ReaRuntimeInstaller {
             if (verifyReaMcpRuntime(app)) {
                 if (!runtimeMarkerContents().equals(readRuntimeMarker(app))) publishRuntimeMarker(app);
                 verifiedRuntimeMarker = readRuntimeMarker(app);
+                cleanupVerifiedBackups(app);
                 return;
             }
             String expectedMarker = runtimeMarkerContents();
@@ -88,6 +89,7 @@ final class ReaRuntimeInstaller {
         }
         publishRuntimeMarker(app);
         verifiedRuntimeMarker = readRuntimeMarker(app);
+                cleanupVerifiedBackups(app);
     }
 
     /**
@@ -133,6 +135,7 @@ final class ReaRuntimeInstaller {
                 + "src_hash=\"$(cd \"$src\" && find . -type f -exec sha256sum {} \\; | sort | sha256sum)\"; "
                 + "dst_hash=\"$(cd \"$dst\" && find . -type f -exec sha256sum {} \\; | sort | sha256sum)\"; "
                 + "test \"$src_hash\" = \"$dst_hash\"; "
+                 + "if [ -n \"$backup\" ]; then rm -rf -- \"$backup\"; backup=\"\"; fi; "
                 + "printf '%s\\n' 'REA_SKILL_READY=reverse-engineer-anything'";
         String output = Linux.exec(context, command, 45);
         if (!output.contains("REA_SKILL_READY=reverse-engineer-anything")
@@ -238,6 +241,22 @@ final class ReaRuntimeInstaller {
         return false;
     }
 
+    /** Removes only Buddy-owned rollback snapshots after the replacement runtime has passed its live MCP probe. */
+    private static void cleanupVerifiedBackups(Context context) throws Exception {
+        String command = "set -eu; "
+                + "for p in /root/.buddy-runtime-backup.* /root/.buddy-rea-source-backup.* "
+                + "/root/.buddy-rea-skill-backup.* /root/.buddy-rea-runtime-version.backup.*; do "
+                + "[ -e \"$p\" ] || continue; rm -rf -- \"$p\"; done; "
+                + "for p in /root/rea/scripts/rea_tools_list_probe.mjs.backup.* "
+                + "/root/bridge/server/index.mjs.backup.* /root/droidmcp/server/index.mjs.backup.*; do "
+                + "[ -e \"$p\" ] || continue; rm -f -- \"$p\"; done; "
+                + "echo RUNTIME_BACKUPS_CLEANED=1";
+        String output = Linux.exec(context, command, 30);
+        if (!output.contains("RUNTIME_BACKUPS_CLEANED=1") || !output.trim().endsWith("[exit 0]")) {
+            throw new IOException("Verified runtime backup cleanup failed: " + tail(output));
+        }
+    }
+
     /** Repairs only the pinned source checkout; it never replaces the installed REA runtime. */
     static synchronized void ensureSourceCheckout(Context context) throws Exception {
         String verify = Linux.exec(context,
@@ -269,6 +288,13 @@ final class ReaRuntimeInstaller {
                 + "if ! mv \"$stage/rea-source\" /root/rea-source; then "
                 + "if [ -n \"$backup\" ] && [ -e \"$backup/rea-source\" ]; then "
                 + "if ! mv \"$backup/rea-source\" /root/rea-source; then preserve_stage=1; fi; fi; exit 1; fi; "
+                 + "if ! test \"$(git -C /root/rea-source rev-parse HEAD)\" = \"" + REA_SOURCE_COMMIT + "\" "
+                 + "|| ! git -C /root/rea-source fsck --full >/tmp/buddy-rea-source-installed-fsck.log 2>&1 "
+                 + "|| [ -n \"$(git -C /root/rea-source status --porcelain=v1 --untracked-files=all)\" ]; then "
+                 + "if [ -e /root/rea-source ]; then mv /root/rea-source \"$stage/failed-rea-source\" || preserve_stage=1; fi; "
+                 + "if [ -n \"$backup\" ] && [ -e \"$backup/rea-source\" ]; then "
+                 + "mv \"$backup/rea-source\" /root/rea-source || preserve_stage=1; fi; exit 1; fi; "
+                 + "if [ -n \"$backup\" ]; then rm -rf -- \"$backup\"; backup=\"\"; fi; "
                 + "echo REA_SOURCE_RECOVERED=" + REA_SOURCE_COMMIT;
         String output = Linux.exec(context, repair, 180);
         if (!output.contains("REA_SOURCE_RECOVERED=" + REA_SOURCE_COMMIT)
@@ -294,7 +320,10 @@ final class ReaRuntimeInstaller {
                 + "cp \"$src\" \"$tmp\"; node --check \"$tmp\"; "
                 + "echo \"$expected  $tmp\" | sha256sum -c >/dev/null; "
                 + "backup=\"\"; if [ -e \"$dst\" ]; then backup=\"$(mktemp \"$dst.backup.XXXXXX\")\"; cp -p \"$dst\" \"$backup\"; fi; "
-                + "if ! mv -f \"$tmp\" \"$dst\"; then "
+                 + "if ! mv -f \"$tmp\" \"$dst\"; then if [ -n \"$backup\" ]; then cp -p \"$backup\" \"$dst\"; fi; exit 1; fi; "
+                 + "if ! node --check \"$dst\" || [ \"$(sha256sum \"$dst\" | cut -d ' ' -f1)\" != \"$expected\" ]; then "
+                 + "if [ -n \"$backup\" ]; then cp -p \"$backup\" \"$dst\"; else rm -f \"$dst\"; fi; exit 1; fi; "
+                 + "if [ -n \"$backup\" ]; then rm -f -- \"$backup\"; backup=\"\"; fi; }; "
                 + "if [ -n \"$backup\" ]; then cp -p \"$backup\" \"$dst\"; fi; exit 1; fi; "
                 + "node --check \"$dst\"; "
                 + "test \"$(sha256sum \"$dst\" | cut -d ' ' -f1)\" = \"$expected\"; "
@@ -320,7 +349,7 @@ final class ReaRuntimeInstaller {
         String command = "set -eu; "
                 + "mkdir -p /root/bridge/server /root/droidmcp/server; "
                 + "temps=\"\"; cleanup_helper_temps() { rc=$?; trap - EXIT; for f in $temps; do rm -f \"$f\" || true; done; exit \"$rc\"; }; trap cleanup_helper_temps EXIT; "
-                + "install_helper() { src=\"$1\"; dst=\"$2\"; expected=\"$3\"; "
+                + "install_helper() { src=\"$1\"; dst=\"$2\"; expected=\"$3\"; backup=\"\"; "
                 + "if [ -L \"$dst\" ]; then echo 'Refusing helper symlink'; exit 1; fi; "
                 + "if [ -f \"$dst\" ] && [ \"$(sha256sum \"$dst\" | cut -d ' ' -f1)\" = \"$expected\" ]; then return; fi; "
                 + "tmp=\"$(mktemp \"$dst.installing.XXXXXX\")\"; temps=\"$temps $tmp\"; cp \"$src\" \"$tmp\"; node --check \"$tmp\"; "
