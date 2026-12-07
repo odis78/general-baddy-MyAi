@@ -45,7 +45,7 @@ final class ReaRuntimeInstaller {
             if (verifyReaMcpRuntime(app)) {
                 if (!runtimeMarkerContents().equals(readRuntimeMarker(app))) publishRuntimeMarker(app);
                 verifiedRuntimeMarker = readRuntimeMarker(app);
-                cleanupVerifiedBackups(app);
+        cleanupVerifiedBackups(app);
                 return;
             }
             String expectedMarker = runtimeMarkerContents();
@@ -313,9 +313,10 @@ final class ReaRuntimeInstaller {
                 + "expected=" + REA_PROBE_SHA256 + "; "
                 + "tmp=\"\"; backup=\"\"; published=0; "
                 + "cleanup_probe_install() { rc=$?; trap - EXIT; "
-                + "if [ \"$rc\" -ne 0 ] && [ \"$published\" -eq 1 ]; then "
+                + "if [ \"$rc\" -ne 0 ]; then if [ \"$published\" -eq 1 ]; then "
                 + "if [ -n \"$backup\" ] && [ -f \"$backup\" ]; then cp -p \"$backup\" \"$dst\" && rm -f \"$backup\" || true; "
-                + "else rm -f \"$dst\" || true; fi; fi; "
+                + "else rm -f \"$dst\" || true; fi; "
+                + "elif [ -n \"$backup\" ]; then rm -f \"$backup\" || true; fi; fi; "
                 + "if [ -n \"$tmp\" ]; then rm -f \"$tmp\" || true; fi; "
                 + "if [ \"$rc\" -eq 0 ] && [ -n \"$backup\" ]; then rm -f \"$backup\" || true; fi; exit \"$rc\"; }; "
                 + "trap cleanup_probe_install EXIT; "
