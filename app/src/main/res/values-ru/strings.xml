@@ -3306,4 +3306,12 @@
     <string name="signin_vibe_account">Вход выполнен через аккаунт Mistral: Buddy получил по нему API-ключ для Vibe. Стоимость зависит от вашего тарифа в Mistral.</string>
     <string name="signin_key_saved_muse">Работает с добавленным вами API-ключом Meta.</string>
     <string name="signin_muse_account">Работает с вашим аккаунтом Meta.</string>
+
+    <!-- Private credential migration -->
+    <string name="runtime_import_api_key">Импортировать существующий ключ Control Plane из Termux</string>
+    <string name="runtime_import_api_key_info">Одноразовый приватный файл будет импортирован в Android Keystore и удалён. Секрет не отображается и не копируется.</string>
+    <string name="runtime_key_imported">Ключ Control Plane безопасно импортирован.</string>
+    <string name="runtime_key_import_file_missing">Приватный файл миграции не найден. Сначала запустите скрипт переноса в Termux.</string>
+    <string name="runtime_key_import_invalid">Приватный файл миграции некорректен. Ключ не сохранён.</string>
+    <string name="runtime_key_import_failed">Не удалось безопасно импортировать ключ. Приватный файл сохранён для повторной попытки.</string>
 </resources>
