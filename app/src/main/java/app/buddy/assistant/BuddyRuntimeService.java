@@ -110,6 +110,8 @@ public final class BuddyRuntimeService extends Service {
         try {
             android.content.SharedPreferences prefs = getSharedPreferences("runtime", MODE_PRIVATE);
             boolean reaEnabled = prefs.getBoolean("rea_enabled", true);
+            // REA, Bridge and DroidMCP recover independently; do not make them wait for remote Buddy MCP.
+            scheduleReaAttempt(0);
             // The old Termux main tunnel owns health port 39073; Test220/Test223/Test224 have separate MCP ports.
             // Never duplicate the existing main tunnel identity or mistake this build's own listener for a conflict.
             if (hasLegacyMainConflict()) {
@@ -210,18 +212,18 @@ public final class BuddyRuntimeService extends Service {
             });
             if (stopping || Thread.currentThread().isInterrupted()) return;
             if (RuntimeStartupPolicy.shouldRestartMainToEnableRea(desiredReaChannel, reaChannelConfigured)) {
-                if (supervisor == null || !supervisor.isReady()) {
+                if (supervisor != null && supervisor.isReady() && executor != null) {
+                    executor.execute(() -> {
+                        if (stopping || supervisor == null) return;
+                        if (supervisor.isReady()) supervisor.stop();
+                        scheduleAttempt(0);
+                    });
+                } else {
                     setReaPersistentState("INSTALL_READY",
-                            "Buddy Linux, REA, Bridge and DroidMCP are installed and verified; main tunnel will start after legacy tunnel ports are released.");
+                            "REA is verified; the main Buddy profile will add its rea channel when the main tunnel is available.");
                     scheduleAttempt(0);
-                    return;
                 }
-                if (executor != null) executor.execute(() -> {
-                    if (stopping || supervisor == null || !supervisor.isReady()) return;
-                    supervisor.stop();
-                    scheduleAttempt(0);
-                });
-                return;
+                // Continue below: Bridge and DroidMCP are independent tunnels and must not wait for the main route.
             }
             try {
                 ReaRuntimeInstaller.ensureHelperServers(getApplicationContext());
