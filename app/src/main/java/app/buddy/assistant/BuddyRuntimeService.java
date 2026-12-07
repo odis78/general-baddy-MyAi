@@ -120,7 +120,7 @@ public final class BuddyRuntimeService extends Service {
                 scheduleAttempt(TimeUnit.SECONDS.toMillis(30));
                 return;
             }
-            boolean desiredReaChannel = prefs.getBoolean("rea_enabled", true) && ReaRuntimeInstaller.isReady(this);
+            boolean desiredReaChannel = prefs.getBoolean("rea_enabled", true) && !hasLegacyReaConflict() && ReaRuntimeInstaller.isReady(this);
             if (RuntimeStartupPolicy.shouldRestartForReaChannelChange(
                     supervisor.isProcessAlive(), desiredReaChannel, reaChannelConfigured)) supervisor.stop();
             if (!supervisor.isReady()) mainRemoteVerified = false;
@@ -204,7 +204,7 @@ public final class BuddyRuntimeService extends Service {
     private void attemptReaStart() {
         if (stopping || supervisor == null || helperExecutor == null) return;
         android.content.SharedPreferences prefs = getSharedPreferences("runtime", MODE_PRIVATE);
-        boolean desiredReaChannel = prefs.getBoolean("rea_enabled", true);
+        boolean desiredReaChannel = prefs.getBoolean("rea_enabled", true) && !hasLegacyReaConflict();
         try {
             ReaRuntimeInstaller.ensureReady(getApplicationContext(), message -> {
                 if (!stopping) updateNotification(getString(R.string.runtime_notification_rea_installing, message));
@@ -413,6 +413,11 @@ public final class BuddyRuntimeService extends Service {
     /** Older Buddy builds may still own their MCP port. Do not mistake this build's own listener for a conflict. */
     private boolean hasLegacyBridgeConflict() {
         return RuntimeHealthProbe.isLoopbackPortOpen(18080);
+    }
+
+    /** The legacy REA-Termux-Android profile uses loopback admin/health port 41145. */
+    static boolean hasLegacyReaConflict() {
+        return RuntimeHealthProbe.isLoopbackPortOpen(41145);
     }
 
     private boolean hasLegacyDroidMcpConflict() {
