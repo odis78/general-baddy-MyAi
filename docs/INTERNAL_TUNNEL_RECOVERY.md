@@ -103,7 +103,7 @@ The regular \`.github/workflows/build.yml\` remains the standard release/F-Droid
 - CI workflow succeeds and provides the isolated APK artifact.
 - Install alongside the old working Buddy package without replacing it.
 - Local MCP \`/readyz\` and authenticated \`initialize\` succeed on port 8766.
-- Main tunnel connects using the preserved Buddy tunnel ID.
+- Main tunnel connects using the preserved Buddy tunnel ID and its Tunnel Client health evidence confirms the complete 207-tool REA stdio catalog, remote response acceptance and fresh control-plane polling.
 - Current Alpine CLI Doctor and public catalog report 207 / 6; the historical 208-count discrepancy remains under investigation.
 - Bridge reports 6 tools and passes approval-gate tests.
 - DroidMCP reports 5 read-only tools and rejects traversal/symlink escapes.
