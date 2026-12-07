@@ -1,17 +1,14 @@
 package app.buddy.assistant;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.Settings;
 import android.os.Bundle;
-import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -23,7 +20,7 @@ import static app.buddy.assistant.Ui.*;
 
 /** User-controlled configuration and start/stop controls for Buddy's autonomous tunnel runtime. */
 public final class RuntimeSettingsActivity extends Screen {
-    private EditText apiKey;
+    private Button importKey;
     private Switch autoStart;
     private TextView savedKey;
     private TextView status;
@@ -52,8 +49,10 @@ public final class RuntimeSettingsActivity extends Screen {
         body.addView(text(this, getString(R.string.runtime_settings_info, McpServer.PORT), 14, MUTED), topGap(8));
 
         body.addView(sectionLabel(this, getString(R.string.runtime_api_key_label)), topGap(8));
-        apiKey = field(getString(R.string.runtime_api_key_hint), true);
-        body.addView(apiKey, full());
+        importKey = button(this, getString(R.string.runtime_import_api_key), true);
+        body.addView(importKey, topGap(6));
+        importKey.setOnClickListener(v -> importPendingKey(true));
+        body.addView(text(this, getString(R.string.runtime_import_api_key_info), 12, MUTED), topGap(4));
         savedKey = text(this, "", 12, MUTED);
         body.addView(savedKey, topGap(4));
         autoStart = new Switch(this);
@@ -109,6 +108,7 @@ public final class RuntimeSettingsActivity extends Screen {
         frame.setFitsSystemWindows(true);
         frame.addView(root);
         setContentView(protect(frame));
+        importPendingKey(false);
         refreshStatus();
     }
 
@@ -121,22 +121,6 @@ public final class RuntimeSettingsActivity extends Screen {
         LinearLayout.LayoutParams params = full();
         params.topMargin = dp(this, marginDp);
         return params;
-    }
-
-    private EditText field(String hint, boolean secret) {
-        EditText edit = new EditText(this);
-        edit.setSingleLine(true);
-        edit.setTextSize(14);
-        edit.setTextColor(TEXT);
-        edit.setHintTextColor(MUTED);
-        edit.setHint(hint);
-        edit.setPaddingRelative(dp(this, 14), dp(this, 10), dp(this, 14), dp(this, 10));
-        edit.setBackground(outlined(this, CARD, 12, OUTLINE, 1));
-        edit.setInputType(secret
-                ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
-                : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        edit.setTextIsSelectable(false);
-        return edit;
     }
 
     private void openAllFilesAccessSettings() {
@@ -155,25 +139,31 @@ public final class RuntimeSettingsActivity extends Screen {
     }
 
     private boolean saveSettings() {
-        String key = apiKey.getText().toString().trim();
-        if (key.isEmpty() && !Secrets.has(this, RuntimeProcessLauncher.API_KEY_SECRET)) {
-            apiKey.setError(getString(R.string.runtime_missing_api_key));
-            apiKey.requestFocus();
+        if (!Secrets.has(this, RuntimeProcessLauncher.API_KEY_SECRET)) {
+            Toast.makeText(this, R.string.runtime_missing_api_key, Toast.LENGTH_LONG).show();
             return false;
         }
-        try {
-            if (!key.isEmpty()) Secrets.put(this, RuntimeProcessLauncher.API_KEY_SECRET, key);
-            getSharedPreferences("runtime", MODE_PRIVATE).edit()
-                    .putBoolean("auto_start", autoStart.isChecked())
-                    .apply();
-            apiKey.setText("");
-            refreshStatus();
-            Toast.makeText(this, R.string.runtime_toast_saved, Toast.LENGTH_SHORT).show();
-            return true;
-        } catch (Exception e) {
-            Toast.makeText(this, e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
-            return false;
+        getSharedPreferences("runtime", MODE_PRIVATE).edit()
+                .putBoolean("auto_start", autoStart.isChecked())
+                .apply();
+        refreshStatus();
+        Toast.makeText(this, R.string.runtime_toast_saved, Toast.LENGTH_SHORT).show();
+        return true;
+    }
+
+    private void importPendingKey(boolean notify) {
+        RuntimeCredentialImporter.Result result = RuntimeCredentialImporter.importPending(this);
+        if (notify) {
+            int message = result == RuntimeCredentialImporter.Result.IMPORTED
+                    ? R.string.runtime_key_imported
+                    : result == RuntimeCredentialImporter.Result.NOT_FOUND
+                    ? R.string.runtime_key_import_file_missing
+                    : result == RuntimeCredentialImporter.Result.INVALID
+                    ? R.string.runtime_key_import_invalid
+                    : R.string.runtime_key_import_failed;
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
         }
+        refreshStatus();
     }
 
     private void refreshStatus() {
