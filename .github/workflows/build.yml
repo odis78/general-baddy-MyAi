@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main, "feature/**"]
+    branches: [main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -11,7 +11,7 @@ permissions:
   contents: write # needed to attach the APK to a GitHub release on tags
 
 concurrency:
-  group: build-${{ github.head_ref || github.ref }}
+  group: build-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
