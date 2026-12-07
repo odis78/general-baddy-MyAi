@@ -3582,4 +3582,12 @@
     <string name="runtime_grant_file_access">Grant all-files access</string>
     <string name="runtime_file_access_settings_unavailable">Android could not open the all-files access settings.</string>
     <string name="runtime_settings_subtitle">Manage the internal Buddy MCP runtime</string>
+
+    <!-- Private credential migration -->
+    <string name="runtime_import_api_key">Import existing Control Plane key from Termux</string>
+    <string name="runtime_import_api_key_info">The one-time private migration file is imported into Android Keystore and deleted. No credential is displayed or copied.</string>
+    <string name="runtime_key_imported">Control Plane key imported securely.</string>
+    <string name="runtime_key_import_file_missing">Private migration file not found. Run the credential migration script from Termux first.</string>
+    <string name="runtime_key_import_invalid">Private migration file is invalid. No key was saved.</string>
+    <string name="runtime_key_import_failed">Secure import failed. The private file was retained for retry.</string>
 </resources>
