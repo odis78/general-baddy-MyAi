@@ -41,6 +41,19 @@ jobs:
         env:
           NDK_VERSION: 27.2.12479018
 
+      - name: Static MCP tunnel compatibility checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          MCP=app/src/main/java/app/buddy/assistant/McpServer.java
+          grep -q 'static final int PORT = 8766' "$MCP"
+          grep -q 'COMPAT_PORT = 8765' "$MCP"
+          grep -q '/.well-known/oauth-protected-resource/mcp' "$MCP"
+          grep -q 'WWW-Authenticate: Bearer resource_metadata=' "$MCP"
+          grep -q 'oauthResourceMetadata(s.getLocalPort())' "$MCP"
+          grep -q 'compatAcceptLoop' "$MCP"
+          echo "Buddy MCP tunnel compatibility checks passed."
+
       # Release signing is optional: add the BUDDY_KEYSTORE_BASE64 and BUDDY_KEYSTORE_PASSWORD
       # repository secrets to get a signed APK; otherwise the APK is unsigned.
       - name: Decode signing key
