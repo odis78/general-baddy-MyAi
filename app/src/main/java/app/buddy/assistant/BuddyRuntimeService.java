@@ -211,20 +211,23 @@ public final class BuddyRuntimeService extends Service {
             });
             if (stopping || Thread.currentThread().isInterrupted()) return;
             desiredReaChannel = prefs.getBoolean("rea_enabled", true);
-            if (RuntimeStartupPolicy.shouldRestartMainToEnableRea(desiredReaChannel, reaChannelConfigured)) {
-                if (supervisor != null && supervisor.isReady() && executor != null) {
+            boolean mainReadyForReaProfile = supervisor != null && supervisor.isReady();
+            boolean reaProfileMismatch = reaChannelConfigured != desiredReaChannel;
+            if (reaProfileMismatch) {
+                if (RuntimeStartupPolicy.shouldRestartForReaChannelChange(
+                        mainReadyForReaProfile, reaChannelConfigured, desiredReaChannel) && executor != null) {
                     executor.execute(() -> {
                         if (stopping || supervisor == null) return;
                         if (supervisor.isReady()) supervisor.stop();
+                        reaChannelConfigured = false;
                         scheduleAttempt(0);
                     });
                 } else {
-                    setReaPersistentState("INSTALL_READY",
-                            "REA is verified; the main Buddy profile will add its rea channel when the main tunnel is available.");
+                    reaChannelConfigured = false;
                     scheduleAttempt(0);
                 }
-                // Continue below: Bridge and DroidMCP are independent tunnels and must not wait for the main route.
             }
+            // Continue below: Bridge and DroidMCP are independent tunnels and must not wait for the main route.
             try {
                 ReaRuntimeInstaller.ensureHelperServers(getApplicationContext());
             } catch (Exception helperError) {
@@ -331,15 +334,25 @@ public final class BuddyRuntimeService extends Service {
             if (stopping || Thread.currentThread().isInterrupted()) return;
             if (bridgeReady && droidReady) {
                 reaRecovery.reset();
-                if (desiredReaChannel) {
-                    setReaPersistentState("CHANNEL_CONFIGURED",
-                            "REA 6.5.0 is available as the main tunnel's rea channel; live tools/list 207/207, doctor 6/6 prompts · " + supervisor.diagnosticsSummary());
-                    updateNotification(getString(R.string.runtime_notification_ready_with_rea));
-                } else {
+                boolean legacyReaConflict = hasLegacyReaConflict();
+                boolean reaPreference = prefs.getBoolean("rea_enabled", true);
+                if (legacyReaConflict) {
+                    setReaPersistentState("EXTERNAL_CONFLICT",
+                            "Legacy REA-Termux-Android is still active on port 41145; internal rea channel is withheld to prevent duplicate tools. Bridge and DroidMCP remain independent.");
+                } else if (!reaPreference) {
                     setReaPersistentState("DISABLED",
                             "Original REA 6.5.0 is installed and verified; its main-tunnel channel is disabled by preference.");
-                    updateNotification(getString(R.string.runtime_notification_ready));
+                } else if (reaChannelConfigured) {
+                    setReaPersistentState("CHANNEL_CONFIGURED",
+                            "REA 6.5.0 is configured as the main tunnel's rea channel; live tools/list 207/207, Doctor 6/6 prompts · " + supervisor.diagnosticsSummary());
+                } else {
+                    setReaPersistentState("INSTALL_READY",
+                            "REA 6.5.0 is verified; the main tunnel will add its rea channel when available.");
                 }
+                updateNotification(getString(
+                        reaPreference && !legacyReaConflict && reaChannelConfigured
+                                ? R.string.runtime_notification_ready_with_rea
+                                : R.string.runtime_notification_ready));
                 startReaMonitor();
             } else {
                 long delay = reaRecovery.nextDelayMillis();
