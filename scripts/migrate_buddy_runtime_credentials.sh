@@ -21,9 +21,9 @@ fi
 # The file is imported into Android Keystore by RuntimeSettingsActivity and deleted.
 # The verified source is ~/.config/rea-tunnel/runtime.env. The termux-bridge
 # runtime.env has a malformed variable name and must not be used as a fallback.
-control_key="\${CONTROL_PLANE_API_KEY:-}"
+control_key="${CONTROL_PLANE_API_KEY:-}"
 if [ -z "$control_key" ] && [ -f "$ENV_FILE" ]; then
-  if ! control_key="$(bash -c 'set -euo pipefail; set -a; . "$1"; set +a; printf "%s" "\${CONTROL_PLANE_API_KEY:-}"' _ "$ENV_FILE")"; then
+  if ! control_key="$(bash -c 'set -euo pipefail; set -a; . "$1"; set +a; printf "%s" "${CONTROL_PLANE_API_KEY:-}"' _ "$ENV_FILE")"; then
     echo "Could not load CONTROL_PLANE_API_KEY from the configured private runtime.env"
     exit 1
   fi
