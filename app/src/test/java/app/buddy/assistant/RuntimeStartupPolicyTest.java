@@ -4,6 +4,13 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class RuntimeStartupPolicyTest {
+    @Test public void defersCombinedMainProfileUntilReaIsReadyAndLegacyRouteIsFree() {
+        assertTrue(RuntimeStartupPolicy.deferMainUntilReaReady(true, false, false));
+        assertTrue(RuntimeStartupPolicy.deferMainUntilReaReady(true, true, true));
+        assertFalse(RuntimeStartupPolicy.deferMainUntilReaReady(true, true, false));
+        assertFalse(RuntimeStartupPolicy.deferMainUntilReaReady(false, false, false));
+    }
+
     @Test public void doesNotRestartAHealthyProfileWhenPreferenceMatches() {
         assertFalse(RuntimeStartupPolicy.shouldRestartForReaChannelChange(true, true, true));
         assertFalse(RuntimeStartupPolicy.shouldRestartForReaChannelChange(true, false, false));
