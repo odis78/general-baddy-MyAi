@@ -147,13 +147,14 @@ public final class BuddyRuntimeService extends Service {
             boolean ready = supervisor.start();
             // Record the profile actually launched before waiting for remote delivery; otherwise retries restart it forever.
             if (supervisor.isProcessAlive()) reaChannelConfigured = desiredReaChannel;
-            if (ready && !supervisor.isMcpDiscovered(0)) {
+            int expectedMainTools = reaChannelConfigured ? 207 : 0;
+            if (ready && !supervisor.isMcpDiscovered(expectedMainTools)) {
                 setPersistentState("DEGRADED", supervisor.diagnosticsSummary() + " · MCP initialize/tools/list not yet complete");
                 updateNotification(getString(R.string.runtime_notification_retry, 30));
                 scheduleAttempt(TimeUnit.SECONDS.toMillis(30));
                 return;
             }
-            if (ready && !mainRemoteVerified && !supervisor.isRemoteConnected(0)) {
+            if (ready && !mainRemoteVerified && !supervisor.isRemoteConnected(expectedMainTools)) {
                 setPersistentState("CONTROL_PLANE_WAITING",
                         supervisor.diagnosticsSummary() + " · waiting for the first accepted remote response");
                 updateNotification(getString(R.string.runtime_notification_retry, 30));
@@ -161,7 +162,7 @@ public final class BuddyRuntimeService extends Service {
                 return;
             }
             if (ready && !mainRemoteVerified) mainRemoteVerified = true;
-            if (ready && !supervisor.isControlPlanePolling(0)) {
+            if (ready && !supervisor.isControlPlanePolling(expectedMainTools)) {
                 setPersistentState("CONTROL_PLANE_WAITING",
                         supervisor.diagnosticsSummary() + " · prior remote response verified; control-plane polling is not fresh");
                 updateNotification(getString(R.string.runtime_notification_retry, 30));
@@ -404,9 +405,10 @@ public final class BuddyRuntimeService extends Service {
         if (helperExecutor == null) return;
         reaMonitorTask = helperExecutor.scheduleWithFixedDelay(() -> {
             if (stopping) return;
+            int expectedMainTools = reaChannelConfigured ? 207 : 0;
             boolean mainReady = supervisor != null && supervisor.isReady()
-                    && supervisor.isMcpDiscovered(0) && mainRemoteVerified
-                    && supervisor.isControlPlanePolling(0);
+                    && supervisor.isMcpDiscovered(expectedMainTools) && mainRemoteVerified
+                    && supervisor.isControlPlanePolling(expectedMainTools);
             boolean legacyMainConflict = hasLegacyMainConflict();
             boolean bridgeConflict = hasLegacyBridgeConflict();
             boolean droidConflict = hasLegacyDroidMcpConflict();
@@ -530,7 +532,9 @@ public final class BuddyRuntimeService extends Service {
                 scheduleAttempt(TimeUnit.SECONDS.toMillis(30));
                 return;
             }
-            if (supervisor.isReady() && supervisor.isMcpDiscovered(0) && mainRemoteVerified && supervisor.isControlPlanePolling(0)) return;
+            int expectedMainTools = reaChannelConfigured ? 207 : 0;
+            if (supervisor.isReady() && supervisor.isMcpDiscovered(expectedMainTools)
+                    && mainRemoteVerified && supervisor.isControlPlanePolling(expectedMainTools)) return;
             String message = supervisor.lastError();
             setPersistentState("DEGRADED", supervisor.diagnosticsSummary() + " · reconnectAttempt=" + recovery.failures() + " · lastError=" + message);
             long delay = recovery.nextDelayMillis();
