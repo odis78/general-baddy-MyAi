@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
 }
@@ -108,7 +110,7 @@ val verifyBuddyRuntimePayloads = tasks.register("verifyBuddyRuntimePayloads") {
         buddyRuntimePayloads.forEach { (relativePath, expectedSha256) ->
             val payload = file(relativePath)
             require(payload.isFile) { "Missing pinned Buddy runtime payload: $relativePath" }
-            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(payload.readBytes())
+            val digest = MessageDigest.getInstance("SHA-256").digest(payload.readBytes())
             val actualSha256 = digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
             require(actualSha256 == expectedSha256) {
                 "Buddy runtime payload SHA-256 mismatch: $relativePath"
