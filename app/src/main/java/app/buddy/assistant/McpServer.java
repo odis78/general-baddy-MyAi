@@ -304,6 +304,19 @@ final class McpServer {
                     headers.put(line.substring(0, c).trim().toLowerCase(Locale.ROOT), line.substring(c + 1).trim());
                 }
             }
+            // Tunnel Client v0.0.19 performs RFC 9728 protected-resource discovery before MCP initialize.
+            // Publish only the resource identifier; authentication remains the existing local BUDDY_TOKEN.
+            if (!remote && ("GET".equals(method) || "HEAD".equals(method))
+                    && ("/.well-known/oauth-protected-resource/mcp".equals(path)
+                    || "/.well-known/oauth-protected-resource".equals(path))) {
+                send(out, 200, "application/json", oauthResourceMetadata(s.getLocalPort()));
+                return;
+            }
+            // Discovery starts with a WWW-Authenticate probe on the origin itself.
+            if (!remote && "/".equals(path)) {
+                sendUnauthorized(out, s.getLocalPort());
+                return;
+            }
             if (remote && ("/".equals(path) || path.startsWith("/web/"))) { // Other devices: the page and its calls
                 // never from the phone itself: an agent in Buddy's Linux or the background browser shares its network
                 if (WebDevices.fromPhone(s.getInetAddress(), s.getLocalAddress())) {
@@ -410,7 +423,8 @@ final class McpServer {
             // without a token only the SSH key's one-time code is heard out, and that is short
             boolean sshKey = "/ssh-key".equals(path) && "POST".equals(method);
             if (!known && !sshKey) {
-                send(out, 401, "application/json", "{\"error\":\"unauthorized\"}");
+                if ("/mcp".equals(path)) sendUnauthorized(out, s.getLocalPort());
+                else send(out, 401, "application/json", "{\"error\":\"unauthorized\"}");
                 return;
             }
             byte[] body;
@@ -557,6 +571,24 @@ final class McpServer {
         } catch (Exception e) {
             return res.put("error", new JSONObject().put("code", -32603).put("message", String.valueOf(e.getMessage())));
         }
+    }
+
+    private static String oauthResourceMetadata(int port) {
+        return "{\"resource\":\"http://127.0.0.1:" + port + "/mcp\"}";
+    }
+
+    private static void sendUnauthorized(OutputStream out, int port) throws IOException {
+        byte[] body = "{\"error\":\"unauthorized\"}".getBytes(StandardCharsets.UTF_8);
+        String metadata = "http://127.0.0.1:" + port + "/.well-known/oauth-protected-resource/mcp";
+        String headers = "HTTP/1.1 401 Unauthorized\\r\\n"
+                + "Content-Type: application/json; charset=utf-8\\r\\n"
+                + "WWW-Authenticate: Bearer resource_metadata=\\\"" + metadata
+                + "\\\", scope=\\\"mcp:tools\\\"\\r\\n"
+                + "Content-Length: " + body.length + "\\r\\n"
+                + "Connection: close\\r\\n\\r\\n";
+        out.write(headers.getBytes(StandardCharsets.US_ASCII));
+        out.write(body);
+        out.flush();
     }
 
     private static void send(OutputStream out, int code, String type, String body) throws IOException {
