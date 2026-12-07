@@ -104,7 +104,7 @@ The regular \`.github/workflows/build.yml\` remains the standard release/F-Droid
 - Install alongside the old working Buddy package without replacing it.
 - Local MCP \`/readyz\` and authenticated \`initialize\` succeed on port 8766.
 - Main tunnel connects using the preserved Buddy tunnel ID.
-- REA Doctor reports 208 / 6; public catalog reports 207 / 6 and all expected tools are callable.
+- Current Alpine CLI Doctor and public catalog report 207 / 6; the historical 208-count discrepancy remains under investigation.
 - Bridge reports 6 tools and passes approval-gate tests.
 - DroidMCP reports 5 read-only tools and rejects traversal/symlink escapes.
 - Reboot, network-loss and service-reconnect recovery tests pass without duplicate processes.
