@@ -54,9 +54,9 @@ The REA count is intentionally reported as two different interfaces: Doctor = 20
 
 The GitHub debug variant uses package ID \`app.buddy.assistant.internal\` so it can be installed alongside the existing Buddy versions. It does not replace Test220/Test224 or the production package.
 
-The existing Buddy MCP bearer token is stored in the old app's \`shared_prefs/prefs.xml\` under the \`token\` key. The new app's token must be migrated locally so the already-configured ChatGPT connector continues to authenticate. The migration script copies only that preference from a debuggable legacy package; it never prints the token and never modifies the old app.
+The existing Buddy MCP bearer token is stored in the old app's \`shared_prefs/buddy.xml\` under the \`token\` key. The candidate's FilesProvider authority is derived from its application ID so it can coexist with the installed Buddy package. The new app's token must be migrated locally so the already-configured ChatGPT connector continues to authenticate. The migration script copies only that preference from a debuggable legacy package; it never prints the token and never modifies the old app.
 
-The Tunnel Client control-plane key is sourced from the existing Termux \`~/.config/termux-bridge/runtime.env\` or the already-exported \`CONTROL_PLANE_API_KEY\` environment variable. The script streams it directly into the new app's private files directory. On first Buddy service start or Runtime Settings open, the app imports it into Android Keystore and deletes the one-time file. No credential is copied to shared storage, clipboard, logs, or chat.
+The Tunnel Client control-plane key is sourced from the existing REA tunnel environment file \`~/.config/rea-tunnel/runtime.env\` or the already-exported \`CONTROL_PLANE_API_KEY\` environment variable. Do not fall back to \`~/.config/termux-bridge/runtime.env\`: its key name was malformed in the historical setup. The script streams it directly into the new app's private files directory. On first Buddy service start or Runtime Settings open, the app imports it into Android Keystore and deletes the one-time file. No credential is copied to shared storage, clipboard, logs, or chat.
 
 One-time sequence after CI produces the APK:
 
