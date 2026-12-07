@@ -124,8 +124,11 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         server.start();
 
         // Start the user's configured internal tunnel runtime only after Buddy's authenticated MCP listener exists.
+        RuntimeCredentialImporter.Result credentialImport = RuntimeCredentialImporter.importPending(this);
         android.content.SharedPreferences runtimePrefs = getSharedPreferences("runtime", MODE_PRIVATE);
-        if (runtimePrefs.getBoolean("auto_start", true)
+        if (credentialImport != RuntimeCredentialImporter.Result.INVALID
+                && credentialImport != RuntimeCredentialImporter.Result.FAILED
+                && runtimePrefs.getBoolean("auto_start", true)
                 && Secrets.has(this, RuntimeProcessLauncher.API_KEY_SECRET)) {
             main.postDelayed(() -> {
                 try {
