@@ -32,6 +32,7 @@ if [ -z "$control_key" ] && [ -f "$ENV_FILE" ]; then
     elif [[ "$control_key" == \'*\' ]]; then
       control_key="${control_key:1:${#control_key}-2}"
     fi
+    unset key_line
   fi
 fi
 
