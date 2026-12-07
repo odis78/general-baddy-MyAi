@@ -6,6 +6,7 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.Settings;
 import android.os.Bundle;
+import java.io.File;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -139,6 +140,11 @@ public final class RuntimeSettingsActivity extends Screen {
     }
 
     private boolean saveSettings() {
+        File pendingKey = new File(getFilesDir(), "runtime-import/control-plane-key");
+        if (pendingKey.exists()) {
+            Toast.makeText(this, R.string.runtime_key_import_failed, Toast.LENGTH_LONG).show();
+            return false;
+        }
         if (!Secrets.has(this, RuntimeProcessLauncher.API_KEY_SECRET)) {
             Toast.makeText(this, R.string.runtime_missing_api_key, Toast.LENGTH_LONG).show();
             return false;
@@ -168,8 +174,12 @@ public final class RuntimeSettingsActivity extends Screen {
 
     private void refreshStatus() {
         if (savedKey == null || status == null) return;
-        savedKey.setText(Secrets.has(this, RuntimeProcessLauncher.API_KEY_SECRET)
-                ? getString(R.string.runtime_api_key_saved) : getString(R.string.runtime_status_not_configured));
+        File pendingKey = new File(getFilesDir(), "runtime-import/control-plane-key");
+        savedKey.setText(pendingKey.exists()
+                ? getString(R.string.runtime_key_import_failed)
+                : Secrets.has(this, RuntimeProcessLauncher.API_KEY_SECRET)
+                ? getString(R.string.runtime_api_key_saved)
+                : getString(R.string.runtime_status_not_configured));
         String state = getSharedPreferences("runtime", MODE_PRIVATE).getString("state", "STOPPED");
         String detail = getSharedPreferences("runtime", MODE_PRIVATE).getString("detail", "");
         status.setText(getString(R.string.runtime_status_detail,
