@@ -41,6 +41,7 @@ grep -Fq 'hasLegacyDroidMcpConflict()' "$SERVICE"
 grep -Fq 'RuntimeHelperBootstrap' "$SERVICE"
 grep -Fq 'bridgeSupervisor.isMcpDiscovered(6)' "$SERVICE"
 grep -Fq 'droidMcpSupervisor.isMcpDiscovered(5)' "$SERVICE"
+grep -Fq 'occupied by a different Buddy build' app/src/main/java/app/buddy/assistant/RuntimeSupervisor.java
 grep -Fq 'scheduleReaAttempt(0)' "$SERVICE"
 grep -Fq '41145' "$SERVICE"
 grep -Fq 'hasLegacyReaConflict()' "$LAUNCHER"
