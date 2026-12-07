@@ -39,7 +39,7 @@ final class ReaRuntimeInstaller {
     static synchronized void ensureReady(Context context, ProgressListener progress) throws Exception {
         Context app = context.getApplicationContext();
         Linux.install(app);
-        if (isReady(app)) {
+        if (isInstalled(app)) {
             ensureBundledSkill(app);
             ensureReaProbeInstalled(app);
             if (verifyReaMcpRuntime(app)) {
@@ -144,7 +144,7 @@ final class ReaRuntimeInstaller {
         }
     }
 
-    static boolean isReady(Context context) {
+    static boolean isInstalled(Context context) {
         File root = Linux.root(context);
         File marker = new File(root, "root/.buddy-rea-runtime-version");
         if (!marker.isFile()) return false;
@@ -170,6 +170,13 @@ final class ReaRuntimeInstaller {
         } catch (Exception ignored) {
             return false;
         }
+    }
+
+    /** True only after this process has passed the live public MCP tools/list probe for the installed marker. */
+    static boolean isReady(Context context) {
+        if (!isInstalled(context)) return false;
+        String markerValue = readRuntimeMarker(context);
+        return markerValue != null && markerValue.equals(verifiedRuntimeMarker);
     }
 
     private static String readRuntimeMarker(Context context) {
@@ -218,6 +225,7 @@ final class ReaRuntimeInstaller {
             markerValue = new String(java.nio.file.Files.readAllBytes(marker.toPath()),
                     java.nio.charset.StandardCharsets.UTF_8);
         } catch (Exception error) {
+            verifiedRuntimeMarker = null;
             return false;
         }
         if (markerValue.equals(verifiedRuntimeMarker)) return true;
