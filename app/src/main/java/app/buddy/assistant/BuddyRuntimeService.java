@@ -210,7 +210,7 @@ public final class BuddyRuntimeService extends Service {
                 if (!stopping) updateNotification(getString(R.string.runtime_notification_rea_installing, message));
             });
             if (stopping || Thread.currentThread().isInterrupted()) return;
-            desiredReaChannel = prefs.getBoolean("rea_enabled", true);
+            desiredReaChannel = prefs.getBoolean("rea_enabled", true) && !hasLegacyReaConflict();
             boolean mainReadyForReaProfile = supervisor != null && supervisor.isReady();
             boolean reaProfileMismatch = reaChannelConfigured != desiredReaChannel;
             if (reaProfileMismatch) {
