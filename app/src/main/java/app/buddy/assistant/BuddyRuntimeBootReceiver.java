@@ -15,7 +15,7 @@ public final class BuddyRuntimeBootReceiver extends BroadcastReceiver {
         Context app = context.getApplicationContext();
         boolean autoStart = app.getSharedPreferences("runtime", Context.MODE_PRIVATE)
                 .getBoolean("auto_start", false);
-        if (!autoStart) return; // Buddy can still initialize its internal MCP helpers after the API key is configured.
+        if (!autoStart || !Secrets.has(app, RuntimeProcessLauncher.API_KEY_SECRET)) return;
         try {
             BuddyRuntimeService.start(app);
         } catch (RuntimeException e) {
