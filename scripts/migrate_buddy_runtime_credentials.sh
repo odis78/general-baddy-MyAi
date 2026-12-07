@@ -5,7 +5,7 @@ set -euo pipefail
 umask 077
 
 NEW_PACKAGE="${NEW_PACKAGE:-app.buddy.assistant.internal}"
-ENV_FILE="${CONTROL_PLANE_ENV_FILE:-$HOME/.config/termux-bridge/runtime.env}"
+ENV_FILE="${CONTROL_PLANE_ENV_FILE:-$HOME/.config/rea-tunnel/runtime.env}"
 
 command -v adb >/dev/null 2>&1 || { echo "adb is required in Termux"; exit 1; }
 adb get-state >/dev/null 2>&1 || { echo "ADB device is not connected"; exit 1; }
@@ -19,23 +19,15 @@ fi
 
 # Stage the existing control-plane key directly into the new app's private files.
 # The file is imported into Android Keystore by RuntimeSettingsActivity and deleted.
-control_key="${CONTROL_PLANE_API_KEY:-}"
+# The verified source is ~/.config/rea-tunnel/runtime.env. The termux-bridge
+# runtime.env has a malformed variable name and must not be used as a fallback.
+control_key="\${CONTROL_PLANE_API_KEY:-}"
 if [ -z "$control_key" ] && [ -f "$ENV_FILE" ]; then
-  key_line="$(grep -E '^[[:space:]]*(export[[:space:]]+)?CONTROL_PLANE_API_KEY[[:space:]]*=' "$ENV_FILE" | tail -n 1 || true)"
-  if [ -n "$key_line" ]; then
-    control_key="${key_line#*=}"
-    control_key="${control_key%$'\r'}"
-    control_key="${control_key#"${control_key%%[![:space:]]*}"}"
-    control_key="${control_key%"${control_key##*[![:space:]]}"}"
-    if [[ "$control_key" == \"*\" ]]; then
-      control_key="${control_key:1:${#control_key}-2}"
-    elif [[ "$control_key" == \'*\' ]]; then
-      control_key="${control_key:1:${#control_key}-2}"
-    fi
-    unset key_line
+  if ! control_key="$(bash -c 'set -euo pipefail; set -a; . "$1"; set +a; printf "%s" "\${CONTROL_PLANE_API_KEY:-}"' _ "$ENV_FILE")"; then
+    echo "Could not load CONTROL_PLANE_API_KEY from the configured private runtime.env"
+    exit 1
   fi
 fi
-
 if [ -n "$control_key" ]; then
   if [ "${#control_key}" -lt 20 ] || [[ "$control_key" == *$'\n'* ]] || [[ "$control_key" == *$'\r'* ]]; then
     unset control_key
