@@ -22,7 +22,11 @@ final class RuntimeCredentialImporter {
         byte[] bytes = null;
         String key = null;
         try {
-            if (file.length() < 20 || file.length() > 8192) return Result.INVALID;
+            long initialLength = file.length();
+            if (initialLength < 20 || initialLength > 8192) {
+                file.delete();
+                return Result.INVALID;
+            }
             ByteArrayOutputStream buffer = new ByteArrayOutputStream((int) file.length());
             try (FileInputStream in = new FileInputStream(file)) {
                 byte[] chunk = new byte[1024];
@@ -36,6 +40,10 @@ final class RuntimeCredentialImporter {
             key = new String(bytes, StandardCharsets.UTF_8).trim();
             Arrays.fill(bytes, (byte) 0);
             bytes = null;
+            if (key.isEmpty()) {
+                file.delete();
+                return Result.NOT_FOUND;
+            }
 
             final String prefix = "CONTROL_PLANE_API_KEY=";
             if (key.startsWith(prefix)) key = key.substring(prefix.length()).trim();
