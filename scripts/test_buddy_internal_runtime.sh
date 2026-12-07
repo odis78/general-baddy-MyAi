@@ -45,6 +45,7 @@ grep -Fq 'droidMcpSupervisor.isMcpDiscovered(5)' "$SERVICE"
 grep -Fq 'occupied by a different Buddy build' app/src/main/java/app/buddy/assistant/RuntimeSupervisor.java
 grep -Fq 'scheduleReaAttempt(0)' "$SERVICE"
 grep -Fq '41145' "$SERVICE"
+grep -Fq 'static boolean hasLegacyReaConflict()' "$SERVICE"
 grep -Fq 'hasLegacyReaConflict()' "$LAUNCHER"
 ! grep -Fq 'shouldRestartMainToEnableRea' app/src/main/java/app/buddy/assistant/RuntimeStartupPolicy.java
 grep -Fq 'deferMainUntilReaReady' "$SERVICE"
