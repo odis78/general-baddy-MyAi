@@ -23,7 +23,7 @@ fi
 # runtime.env has a malformed variable name and must not be used as a fallback.
 control_key="${CONTROL_PLANE_API_KEY:-}"
 if [ -z "$control_key" ] && [ -f "$ENV_FILE" ]; then
-  if ! control_key="$(bash -c 'set -a; . "$1" || exit $?; set +a; printf "%s" "${CONTROL_PLANE_API_KEY:-}"' _ "$ENV_FILE")"; then
+  if ! control_key="$(bash -c 'set -a; . "$1" >/dev/null 2>&1 || exit $?; set +a; printf "%s" "${CONTROL_PLANE_API_KEY:-}"' _ "$ENV_FILE")"; then
     echo "Could not load CONTROL_PLANE_API_KEY from the configured private runtime.env"
     exit 1
   fi
