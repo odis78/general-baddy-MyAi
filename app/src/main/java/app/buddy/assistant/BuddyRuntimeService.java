@@ -111,6 +111,26 @@ public final class BuddyRuntimeService extends Service {
             android.content.SharedPreferences prefs = getSharedPreferences("runtime", MODE_PRIVATE);
             // REA, Bridge and DroidMCP recover independently; do not make them wait for remote Buddy MCP.
             scheduleReaAttempt(0);
+            boolean reaPreference = prefs.getBoolean("rea_enabled", true);
+            boolean legacyReaConflict = hasLegacyReaConflict();
+            boolean reaRuntimeReady = !reaPreference
+                    || (!legacyReaConflict && ReaRuntimeInstaller.isReady(this));
+            if (RuntimeStartupPolicy.deferMainUntilReaReady(
+                    reaPreference, reaRuntimeReady, legacyReaConflict)) {
+                setPersistentState("PREPARING_LINUX",
+                        "Preparing Buddy's private Alpine/PRoot runtime before opening the main tunnel.");
+                if (legacyReaConflict) {
+                    setReaPersistentState("EXTERNAL_CONFLICT",
+                            "Legacy REA-Termux-Android is still active on port 41145; internal REA waits to avoid duplicate tools.");
+                } else {
+                    setReaPersistentState("INSTALLING",
+                            "Installing and verifying REA 6.5.0 before enabling the main tunnel's rea channel.");
+                }
+                updateNotification(getString(R.string.runtime_notification_rea_installing,
+                        "Preparing internal MCP servers"));
+                scheduleReaAttempt(0);
+                return;
+            }
             // The old Termux main tunnel owns health port 39073; Test220/Test223/Test224 have separate MCP ports.
             // Never duplicate the existing main tunnel identity or mistake this build's own listener for a conflict.
             if (hasLegacyMainConflict()) {
