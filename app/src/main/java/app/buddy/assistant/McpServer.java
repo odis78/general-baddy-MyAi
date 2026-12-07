@@ -425,6 +425,11 @@ final class McpServer {
                 Relay.handle(BuddyApp.context(), method, rawPath, headers, body, out);
             } else if ("/health".equals(path)) {
                 send(out, 200, "application/json", "{\"ok\":true}");
+            } else if ("/readyz".equals(path)) {
+                // Reaching this handler proves the loopback socket is bound and serving requests.
+                // Keep this authenticated like /health: readiness must not expose Buddy state to other apps.
+                send(out, 200, "application/json",
+                        "{\"ready\":true,\"service\":\"buddy-mcp\",\"port\":" + PORT + ",\"endpoint\":\"/mcp\"}");
             } else {
                 send(out, 404, null, null);
             }
