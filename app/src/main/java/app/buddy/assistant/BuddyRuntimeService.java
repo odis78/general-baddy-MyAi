@@ -110,27 +110,17 @@ public final class BuddyRuntimeService extends Service {
         try {
             android.content.SharedPreferences prefs = getSharedPreferences("runtime", MODE_PRIVATE);
             boolean reaEnabled = prefs.getBoolean("rea_enabled", true);
-            // Prepare and verify the optional Linux/REA runtime before starting the main tunnel.
-            // This prevents a needless first-start disconnect: the main ChatGPT tunnel is launched
-            // once, with its REA channel already present, instead of starting bare and restarting.
-            boolean reaRuntimeReady = !reaEnabled || ReaRuntimeInstaller.isReady(this);
-            if (reaEnabled && reaRuntimeReady) {
+            // Verify an already-installed optional REA runtime opportunistically.
+            // A failed or slow REA bootstrap must never block the core Buddy phone-control tunnel.
+            if (reaEnabled && ReaRuntimeInstaller.isReady(this)) {
                 try {
                     setReaPersistentState("VERIFYING_RUNTIME",
                             "Checking original REA 6.5.0 with a live initialize and tools/list probe (207 tools).");
                     ReaRuntimeInstaller.ensureReady(this, null);
                 } catch (Exception verificationError) {
-                    reaRuntimeReady = false;
                     setReaPersistentState("VERIFY_FAILED", safeMessage(verificationError));
                     Log.w(TAG, "Original REA live MCP verification failed", verificationError);
                 }
-            }
-            if (RuntimeStartupPolicy.deferMainUntilReaReady(reaEnabled, reaRuntimeReady)) {
-                setPersistentState("PREPARING_LINUX", "Preparing Buddy's private Alpine/PRoot runtime before opening the main tunnel.");
-                setReaPersistentState("INSTALLING", "Installing and verifying REA 6.5.0, Bridge 0.1.3 and read-only DroidMCP 0.4.0.");
-                updateNotification(getString(R.string.runtime_notification_rea_installing, "Preparing internal MCP servers"));
-                scheduleReaAttempt(0);
-                return;
             }
 
             // The old Termux main tunnel owns health port 39073; Test220/Test223/Test224 have separate MCP ports.
