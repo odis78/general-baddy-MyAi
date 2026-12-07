@@ -121,7 +121,7 @@ public final class BuddyRuntimeService extends Service {
                 scheduleAttempt(TimeUnit.SECONDS.toMillis(30));
                 return;
             }
-            boolean desiredReaChannel = reaEnabled && ReaRuntimeInstaller.isReady(this);
+            boolean desiredReaChannel = prefs.getBoolean("rea_enabled", true) && ReaRuntimeInstaller.isReady(this);
             if (RuntimeStartupPolicy.shouldRestartForReaChannelChange(
                     supervisor.isProcessAlive(), desiredReaChannel, reaChannelConfigured)) supervisor.stop();
             if (!supervisor.isReady()) mainRemoteVerified = false;
@@ -211,6 +211,7 @@ public final class BuddyRuntimeService extends Service {
                 if (!stopping) updateNotification(getString(R.string.runtime_notification_rea_installing, message));
             });
             if (stopping || Thread.currentThread().isInterrupted()) return;
+            desiredReaChannel = prefs.getBoolean("rea_enabled", true);
             if (RuntimeStartupPolicy.shouldRestartMainToEnableRea(desiredReaChannel, reaChannelConfigured)) {
                 if (supervisor != null && supervisor.isReady() && executor != null) {
                     executor.execute(() -> {
