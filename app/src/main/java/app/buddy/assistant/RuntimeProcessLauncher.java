@@ -89,7 +89,7 @@ final class RuntimeProcessLauncher {
         Context app = context.getApplicationContext();
         Map<String, String> guestEnvironment = new java.util.LinkedHashMap<>();
         guestEnvironment.put("BUDDY_BRIDGE_REA_ROOT", "/root/rea-source");
-        guestEnvironment.put("BUDDY_ANDROID_PACKAGE", BuildConfig.APPLICATION_ID);
+        guestEnvironment.put("BUDDY_ANDROID_PACKAGE", app.getPackageName());
         java.util.List<String> command = Linux.commandAtWithSystem(app, "/root/rea-source", guestEnvironment,
                 "/usr/bin/node", "/root/bridge/server/index.mjs");
         return startStdioConfigured(app, "bridge-tunnel", BRIDGE_TUNNEL_ID, "bridge", command);
@@ -110,12 +110,8 @@ final class RuntimeProcessLauncher {
     private static Process startStdioConfigured(Context app, String runtimeName, String tunnelId,
                                                 String channel, java.util.List<String> command) throws Exception {
         String apiKey = Secrets.get(app, API_KEY_SECRET);
-        String buddyToken = Prefs.token(app);
         if (apiKey == null || apiKey.trim().isEmpty()) {
             throw new IllegalStateException("Buddy Tunnel Client API key is not configured");
-        }
-        if (buddyToken == null || buddyToken.trim().isEmpty()) {
-            throw new IllegalStateException("Buddy MCP authentication token is unavailable");
         }
         File runtimeDir = new File(app.getFilesDir(), "runtime/" + runtimeName);
         if (!runtimeDir.isDirectory() && !runtimeDir.mkdirs()) {
@@ -123,8 +119,6 @@ final class RuntimeProcessLauncher {
         }
         chmod(runtimeDir, 0700, "stdio MCP runtime directory permissions could not be secured");
         File apiKeyFifo = new File(runtimeDir, API_KEY_FILE);
-        File authHeaderFifo = new File(runtimeDir, AUTH_HEADER_FILE);
-        File discoveryHeaderFifo = new File(runtimeDir, DISCOVERY_AUTH_HEADER_FILE);
         File binary = RuntimeBinaryLocator.locate(app);
         RuntimeBinaryLocator.locateProot(app);
         File config = new File(runtimeDir, "stdio-mcp.yaml");
@@ -133,15 +127,13 @@ final class RuntimeProcessLauncher {
         Process process = null;
         try {
             createSecretFifo(apiKeyFifo);
-            createSecretFifo(authHeaderFifo);
-            createSecretFifo(discoveryHeaderFifo);
             RuntimeProfileWriter.writeStdioProfile(config, tunnelId, channel, runtimeDir, command);
             chmod(config, 0600, "stdio MCP runtime profile permissions could not be secured");
             ensureSecureFile(new File(runtimeDir, "launcher.log"));
             ensureSecureFile(new File(runtimeDir, "tunnel-client.log"));
             process = createProcessBuilder(binary, config, runtimeDir).start();
-            handoffSecrets(process, apiKeyFifo, apiKey, authHeaderFifo,
-                    "Bearer " + buddyToken, discoveryHeaderFifo, "Bearer " + buddyToken);
+            // Stdio MCP children have no HTTP Authorization header; only the control-plane key is handed off.
+            handoffSecrets(process, apiKeyFifo, apiKey, null, null, null, null);
             cleanupSecretFiles(runtimeDir);
             return process;
         } catch (Exception e) {
@@ -258,15 +250,17 @@ final class RuntimeProcessLauncher {
                                        File discoveryFifo, String discoveryHeader) throws IOException {
         AtomicReference<IOException> failure = new AtomicReference<>();
         Thread apiWriter = writer(process, apiFifo, apiKey, failure);
-        Thread authWriter = writer(process, authFifo, authHeader, failure);
-        Thread discoveryWriter = writer(process, discoveryFifo, discoveryHeader, failure);
+        Thread authWriter = authFifo == null ? null : writer(process, authFifo, authHeader, failure);
+        Thread discoveryWriter = discoveryFifo == null ? null : writer(process, discoveryFifo, discoveryHeader, failure);
         apiWriter.start();
-        authWriter.start();
-        discoveryWriter.start();
+        if (authWriter != null) authWriter.start();
+        if (discoveryWriter != null) discoveryWriter.start();
 
         try {
             long deadline = System.currentTimeMillis() + 15000;
-            while (apiWriter.isAlive() || authWriter.isAlive() || discoveryWriter.isAlive()) {
+            while (apiWriter.isAlive()
+                    || (authWriter != null && authWriter.isAlive())
+                    || (discoveryWriter != null && discoveryWriter.isAlive())) {
                 if (failure.get() != null) throw failure.get();
                 if (!process.isAlive()) throw new IOException("Tunnel Client exited during credential handoff");
                 if (System.currentTimeMillis() >= deadline) throw new IOException("Tunnel Client credential handoff timed out");
