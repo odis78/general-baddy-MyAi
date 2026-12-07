@@ -3314,4 +3314,44 @@
     <string name="runtime_key_import_file_missing">Приватный файл миграции не найден. Сначала запустите скрипт переноса в Termux.</string>
     <string name="runtime_key_import_invalid">Приватный файл миграции некорректен. Ключ не сохранён.</string>
     <string name="runtime_key_import_failed">Не удалось безопасно импортировать ключ. Приватный файл сохранён для повторной попытки.</string>
+
+    <!-- Internal Buddy runtime -->
+    <string name="runtime_settings_title">Автономная Buddy</string>
+    <string name="runtime_settings_info">Buddy запускает Tunnel Client 0.0.19, REA 6.5.0, Bridge 0.1.3 и read-only DroidMCP 0.4.0 внутри собственного Alpine/PRoot Linux. MCP Buddy: 127.0.0.1:%1$d/mcp. REA работает каналом `rea` внутри основного Buddy-туннеля, а не четвёртым туннелем; старый ID REA-Termux-Android не изменяется и остаётся резервом. Bridge и DroidMCP сохраняют свои ID. Doctor REA показывает 208, публичный tools/list — 207 инструментов и 6 prompts. Termux для обычной работы не нужен.</string>
+    <string name="runtime_bridge_status_label">Buddy Linux Bridge 0.1.3 (внутренний)</string>
+    <string name="runtime_droid_status_label">Buddy Linux DroidMCP read-only (внутренний)</string>
+    <string name="runtime_rea_status_label">REA внутри Buddy</string>
+    <string name="runtime_notification_external_conflict">Обнаружен старый Buddy или Termux endpoint. Buddy не создаёт дубликат и не останавливает его. Внутренние службы ждут и повторяют попытку. Сохраняйте текущий маршрут, пока внутренняя сборка не проверена.</string>
+    <string name="runtime_api_key_label">API-ключ управляющего сервера туннеля</string>
+    <string name="runtime_api_key_hint">Импортируйте существующий ключ из Termux. Секрет не вставляется в чат и не отображается.</string>
+    <string name="runtime_api_key_saved">Ключ Control Plane импортирован и зашифрован в Android Keystore.</string>
+    <string name="runtime_auto_start">Запускать после перезагрузки</string>
+    <string name="runtime_auto_start_info">Запуск выполняется по возможности. Android может задержать его, если ограничена фоновая работа Buddy.</string>
+    <string name="runtime_setup_and_start">Запустить внутренний runtime</string>
+    <string name="runtime_stop">Остановить runtime</string>
+    <string name="runtime_status">Состояние runtime</string>
+    <string name="runtime_status_not_configured">Не настроено</string>
+    <string name="runtime_status_detail">Состояние: %1$s</string>
+    <string name="runtime_notification_title">Автономная Buddy</string>
+    <string name="runtime_notification_channel">Автономная Buddy</string>
+    <string name="runtime_notification_channel_description">Поддерживает авторизованное соединение Buddy с ChatGPT.</string>
+    <string name="runtime_notification_starting">Запускаю защищённое соединение…</string>
+    <string name="runtime_notification_ready">Соединение с ChatGPT активно</string>
+    <string name="runtime_notification_ready_with_rea">Buddy, внутренние Bridge и read-only DroidMCP подключены; канал REA настроен</string>
+    <string name="runtime_notification_rea_installing">Buddy подключён. %1$s</string>
+    <string name="runtime_notification_rea_retry">Buddy активен. Повтор запуска помощников через %1$d с.</string>
+    <string name="runtime_notification_retry">Соединение не готово. Повтор через %1$d с.</string>
+    <string name="runtime_notification_setup">Запустите приватный скрипт переноса в Termux, затем откройте настройки Buddy Runtime. Tunnel ID и порты управляются автоматически.</string>
+    <string name="runtime_notification_stop">Остановить</string>
+    <string name="runtime_toast_saved">Настройки runtime сохранены.</string>
+    <string name="runtime_toast_started">Запрос на запуск runtime отправлен.</string>
+    <string name="runtime_toast_stopped">Запрос на остановку runtime отправлен.</string>
+    <string name="runtime_missing_api_key">Запустите приватный скрипт переноса в Termux, затем снова откройте настройки Buddy Runtime.</string>
+    <string name="runtime_api_key_not_saved">Ключ Control Plane ещё не импортирован.</string>
+    <string name="runtime_grant_file_access">Разрешить доступ ко всем файлам</string>
+    <string name="runtime_file_access_settings_unavailable">Не удалось открыть настройки доступа ко всем файлам Android.</string>
+    <string name="runtime_bridge_status_detail">Bridge: %1$s</string>
+    <string name="runtime_droid_status_detail">DroidMCP: %1$s</string>
+    <string name="runtime_rea_status_detail">REA: %1$s</string>
+    <string name="runtime_settings_subtitle">Управление внутренними MCP-серверами Buddy</string>
 </resources>
