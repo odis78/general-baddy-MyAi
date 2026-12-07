@@ -76,7 +76,7 @@ The migration script prefers the old package \`app.buddy.myai.gt.test224\`, then
 - Runtime startup waits for authenticated Buddy MCP readiness before starting the main tunnel.
 - REA must pass its live Doctor and public tools/list probes before the \`rea\` channel is advertised.
 - Bridge and DroidMCP must pass stdio discovery and their security smoke tests before their tunnels are advertised.
-- Legacy process/port conflicts are detected. Buddy must never kill or replace an unrelated Termux process to force startup.
+- Legacy process/port conflicts are detected, including REA-Termux-Android port 41145, Bridge port 18080, DroidMCP ports 33395/38879/44611, and older Buddy MCP ports. Buddy must never kill or replace an unrelated Termux process to force startup. The internal REA channel is enabled only after port 41145 is free and the local 207-tool probe has passed.
 - Recovery uses bounded retry/backoff. It must not create duplicate child processes.
 - Secret FIFOs are private and removed after handoff. HTTP bearer headers are used only for Buddy's HTTP MCP route; stdio children receive only the control-plane credential they need.
 - Backup snapshots are retained while a replacement is unverified. Buddy removes only its own known rollback snapshots after the replacement has passed its live MCP probe. Failure snapshots and diagnostic logs remain available for investigation.
