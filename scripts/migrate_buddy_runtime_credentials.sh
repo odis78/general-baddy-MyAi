@@ -80,7 +80,7 @@ if [ -z "$old_package" ]; then
   echo "Existing Buddy MCP token not migrated: no readable debuggable legacy package found"
   echo "No token value was displayed or changed."
 else
-  token="$(printf '%s' "$old_prefs" | sed -n 's/.*<string name="token">\\([^<]*\\)<\\/string>.*/\\1/p' | head -n 1)"
+  token="$(printf '%s' "$old_prefs" | sed -n 's/.*<string name="token">\([^<]*\)<\/string>.*/\1/p' | head -n 1)"
   if [ -z "$token" ]; then
     unset old_prefs
     echo "Existing Buddy MCP token not migrated: token entry was not parseable"
@@ -101,7 +101,7 @@ else
     'mkdir -p shared_prefs && cat > shared_prefs/prefs.xml.tmp && chmod 600 shared_prefs/prefs.xml.tmp && mv shared_prefs/prefs.xml.tmp shared_prefs/prefs.xml'
 
   verify_prefs="$(adb shell run-as "$NEW_PACKAGE" cat shared_prefs/prefs.xml 2>/dev/null)"
-  verify_token="$(printf '%s' "$verify_prefs" | sed -n 's/.*<string name="token">\\([^<]*\\)<\\/string>.*/\\1/p' | head -n 1)"
+  verify_token="$(printf '%s' "$verify_prefs" | sed -n 's/.*<string name="token">\([^<]*\)<\/string>.*/\1/p' | head -n 1)"
   if [ "$verify_token" != "$token" ]; then
     unset token old_prefs new_prefs verify_prefs verify_token
     echo "Buddy MCP token migration verification failed"
