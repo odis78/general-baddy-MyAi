@@ -60,6 +60,7 @@ final class RuntimeProcessLauncher {
             createSecretFifo(discoveryHeaderFifo);
             java.util.List<String> reaCommand = null;
             if (app.getSharedPreferences("runtime", Context.MODE_PRIVATE).getBoolean("rea_enabled", true)
+                    && !BuddyRuntimeService.hasLegacyReaConflict()
                     && ReaRuntimeInstaller.isReady(app)) {
                 Map<String, String> guestEnvironment = new java.util.LinkedHashMap<>();
                 guestEnvironment.put("REA_ROOT", "/root/rea");
