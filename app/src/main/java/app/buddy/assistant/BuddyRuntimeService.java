@@ -110,19 +110,6 @@ public final class BuddyRuntimeService extends Service {
         try {
             android.content.SharedPreferences prefs = getSharedPreferences("runtime", MODE_PRIVATE);
             boolean reaEnabled = prefs.getBoolean("rea_enabled", true);
-            // Verify an already-installed optional REA runtime opportunistically.
-            // A failed or slow REA bootstrap must never block the core Buddy phone-control tunnel.
-            if (reaEnabled && ReaRuntimeInstaller.isReady(this)) {
-                try {
-                    setReaPersistentState("VERIFYING_RUNTIME",
-                            "Checking original REA 6.5.0 with a live initialize and tools/list probe (207 tools).");
-                    ReaRuntimeInstaller.ensureReady(this, null);
-                } catch (Exception verificationError) {
-                    setReaPersistentState("VERIFY_FAILED", safeMessage(verificationError));
-                    Log.w(TAG, "Original REA live MCP verification failed", verificationError);
-                }
-            }
-
             // The old Termux main tunnel owns health port 39073; Test220/Test223/Test224 have separate MCP ports.
             // Never duplicate the existing main tunnel identity or mistake this build's own listener for a conflict.
             if (hasLegacyMainConflict()) {
