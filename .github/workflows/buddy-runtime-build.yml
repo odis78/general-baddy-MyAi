@@ -22,8 +22,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: buddy-internal-runtime-${{ github.ref }}
-  cancel-in-progress: false
+  group: buddy-internal-runtime-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   source-audit:
