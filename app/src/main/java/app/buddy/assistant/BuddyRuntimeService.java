@@ -173,10 +173,10 @@ public final class BuddyRuntimeService extends Service {
                 setPersistentState("READY", supervisor.diagnosticsSummary() + " · reconnects=" + recovery.failures());
                 if (reaChannelConfigured) {
                     setReaPersistentState("CHANNEL_CONFIGURED",
-                            "REA 6.5.0 is a second MCP channel under Buddy's existing tunnel; doctor 207/207 tools and 6/6 prompts · " + supervisor.diagnosticsSummary());
+                            "REA 6.5.0 is a second MCP channel under Buddy's existing tunnel; current CLI Doctor 207/207 tools and 6/6 prompts · " + supervisor.diagnosticsSummary());
                     updateNotification(getString(R.string.runtime_notification_ready_with_rea));
                     scheduleReaAttempt(0);
-                } else if (!reaEnabled) {
+                } else if (!prefs.getBoolean("rea_enabled", true)) {
                     setReaPersistentState("DISABLED", "REA channel disabled; no separate REA tunnel is created.");
                     updateNotification(getString(R.string.runtime_notification_ready));
                 } else {
@@ -364,7 +364,7 @@ public final class BuddyRuntimeService extends Service {
                             "Original REA 6.5.0 is installed and verified; its main-tunnel channel is disabled by preference.");
                 } else if (reaChannelConfigured) {
                     setReaPersistentState("CHANNEL_CONFIGURED",
-                            "REA 6.5.0 is configured as the main tunnel's rea channel; live tools/list 207/207, Doctor 6/6 prompts · " + supervisor.diagnosticsSummary());
+                            "REA 6.5.0 is configured as the main tunnel's rea channel; live tools/list 207/207 and 6/6 prompts · " + supervisor.diagnosticsSummary());
                 } else {
                     setReaPersistentState("INSTALL_READY",
                             "REA 6.5.0 is verified; the main tunnel will add its rea channel when available.");
