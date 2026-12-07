@@ -123,6 +123,7 @@ jobs:
           # newer apksigner versions have had reproducibility issues with signature copying.
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;34.0.0" >/dev/null
           APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          export PATH="$ANDROID_HOME/build-tools/34.0.0:$PATH"
           REFERENCE="$RUNNER_TEMP/fdroid-reference.apk"
           cp "$FDROID_APK" "$REFERENCE"
           if ! "$APKSIGNER" verify "$REFERENCE" >/dev/null 2>&1; then
