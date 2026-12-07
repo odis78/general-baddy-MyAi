@@ -189,17 +189,17 @@ public final class BuddyRuntimeService extends Service {
                 startMonitor();
             } else {
                 String lastError = supervisor.lastError();
+                long delay = recovery.nextDelayMillis();
                 if (lastError.contains("occupied by a different Buddy build")) {
                     setPersistentState("EXTERNAL_CONFLICT", lastError);
                     updateNotification(getString(R.string.runtime_notification_external_conflict));
                 } else {
                     setPersistentState("WAITING", supervisor.diagnosticsSummary()
                             + " · reconnectAttempt=" + recovery.failures() + " · lastError=" + lastError);
-                    long delay = recovery.nextDelayMillis();
                     updateNotification(getString(R.string.runtime_notification_retry,
                             Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
                 }
-                scheduleAttempt(recovery.nextDelayMillis());
+                scheduleAttempt(delay);
             }
         } catch (IllegalStateException e) {
             String message = safeMessage(e);
