@@ -3545,14 +3545,14 @@
 
     <!-- Internal Buddy tunnel runtime -->
     <string name="runtime_settings_title">Buddy runtime</string>
-    <string name="runtime_settings_info">Buddy runs the pinned Tunnel Client, REA 6.5.0, Bridge 0.1.3 and read-only DroidMCP 0.4.0 inside its private Alpine/PRoot Linux. Main MCP endpoint: 127.0.0.1:%1$d/mcp. REA is a second channel under the existing Buddy tunnel; Bridge and DroidMCP retain their existing tunnel IDs. Termux is not required for normal operation. The runtime is isolated in Buddy\'s private app storage.</string>
-    <string name="runtime_notification_external_conflict">A Buddy or external tunnel endpoint is already listening on a protected port. Buddy will not create a duplicate tunnel or stop the existing process. Close the old runtime and Buddy will retry automatically.</string>
+    <string name="runtime_settings_info">Buddy runs the pinned Tunnel Client, REA 6.5.0, Bridge 0.1.3 and read-only DroidMCP 0.4.0 inside its private Alpine/PRoot Linux. Main MCP endpoint: 127.0.0.1:%1$d/mcp. REA is the `rea` channel under the existing Buddy tunnel, not a fourth tunnel; the legacy REA-Termux-Android ID is left untouched as fallback. Bridge and DroidMCP retain their existing IDs. REA Doctor reports 208; the public tools/list catalog is 207 tools and 6 prompts. Termux is not required for normal operation.</string>
+    <string name="runtime_notification_external_conflict">A legacy Buddy or Termux endpoint is still listening. Buddy will not create a duplicate tunnel or stop it. The internal helper waits and retries; keep the existing route until the internal candidate is verified.</string>
     <string name="runtime_api_key_label">Tunnel control-plane API key</string>
-    <string name="runtime_api_key_hint">Paste API key (encrypted with Android Keystore). Use the button below to copy the saved key.</string>
-    <string name="runtime_api_key_saved">A key is saved. Leave blank to keep it.</string>
+    <string name="runtime_api_key_hint">Imported locally from Termux into Android Keystore.</string>
+    <string name="runtime_api_key_saved">Control-plane key imported and encrypted in Android Keystore.</string>
     <string name="runtime_auto_start">Start after reboot</string>
     <string name="runtime_auto_start_info">Best effort. Android may delay startup if Buddy is battery-restricted.</string>
-    <string name="runtime_setup_and_start">Save and start</string>
+    <string name="runtime_setup_and_start">Start internal runtime</string>
     <string name="runtime_stop">Stop runtime</string>
     <string name="runtime_status">Runtime status</string>
     <string name="runtime_status_not_configured">Not configured</string>
@@ -3572,13 +3572,13 @@
     <string name="runtime_notification_rea_installing">Buddy connected. %1$s</string>
     <string name="runtime_notification_rea_retry">Buddy is active. REA tools retry in %1$d s.</string>
     <string name="runtime_notification_retry">Connection not ready. Retrying in %1$d s.</string>
-    <string name="runtime_notification_setup">Open Buddy settings to save the control-plane API key. Tunnel IDs and ports are managed internally.</string>
+    <string name="runtime_notification_setup">Run the private credential migration script from Termux, then open Buddy Runtime Settings. Tunnel IDs and ports are managed internally.</string>
     <string name="runtime_notification_stop">Stop</string>
     <string name="runtime_toast_saved">Runtime settings saved.</string>
     <string name="runtime_toast_started">Runtime start requested.</string>
     <string name="runtime_toast_stopped">Runtime stop requested.</string>
-    <string name="runtime_missing_api_key">Enter the control-plane API key first.</string>
-    <string name="runtime_api_key_not_saved">No API key is saved yet.</string>
+    <string name="runtime_missing_api_key">Run the private credential migration script from Termux, then reopen Buddy Runtime Settings.</string>
+    <string name="runtime_api_key_not_saved">No control-plane key has been imported yet.</string>
     <string name="runtime_grant_file_access">Grant all-files access</string>
     <string name="runtime_file_access_settings_unavailable">Android could not open the all-files access settings.</string>
     <string name="runtime_settings_subtitle">Manage the internal Buddy MCP runtime</string>
