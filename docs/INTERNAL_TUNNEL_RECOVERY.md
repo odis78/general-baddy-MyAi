@@ -24,7 +24,7 @@ The later internal-runtime design is the target:
 | REA-Termux-Bridge | \`tunnel_6ae28b8f01788191b42901f090964502\` | Bridge stdio MCP tunnel |
 | DroidMCP-Filesystem | \`tunnel_6af1637e86788191aa429d5518d41938\` | Read-only DroidMCP stdio MCP tunnel |
 
-Do not create replacement tunnel IDs. Do not stop or alter the existing Termux routes until the internal candidate has passed its on-device acceptance tests. The legacy REA-Termux-Android route should not be active alongside the internal \`rea\` channel after cutover, or ChatGPT may show duplicate REA tools.
+Do not create replacement tunnel IDs. Do not stop or alter the existing Termux routes during build and local validation. At cutover, stop the old tunnel-client processes normally so their health ports are released; Buddy detects conflicts and never kills them. The old app and profiles remain available for rollback. The legacy REA-Termux-Android route should not be active alongside the internal \`rea\` channel after cutover, or ChatGPT may show duplicate REA tools.
 
 ## MCP compatibility
 
