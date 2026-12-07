@@ -3317,7 +3317,7 @@
 
     <!-- Internal Buddy runtime -->
     <string name="runtime_settings_title">Автономная Buddy</string>
-    <string name="runtime_settings_info">Buddy запускает Tunnel Client 0.0.19, REA 6.5.0, Bridge 0.1.3 и read-only DroidMCP 0.4.0 внутри собственного Alpine/PRoot Linux. MCP Buddy: 127.0.0.1:%1$d/mcp. REA работает каналом `rea` внутри основного Buddy-туннеля, а не четвёртым туннелем; старый ID REA-Termux-Android не изменяется и остаётся резервом. Bridge и DroidMCP сохраняют свои ID. Doctor REA показывает 208, публичный tools/list — 207 инструментов и 6 prompts. Termux для обычной работы не нужен.</string>
+    <string name="runtime_settings_info">Buddy запускает Tunnel Client 0.0.19, REA 6.5.0, Bridge 0.1.3 и read-only DroidMCP 0.4.0 внутри собственного Alpine/PRoot Linux. MCP Buddy: 127.0.0.1:%1$d/mcp. REA работает каналом `rea` внутри основного Buddy-туннеля, а не четвёртым туннелем; старый ID REA-Termux-Android не изменяется и остаётся резервом. Bridge и DroidMCP сохраняют свои ID. Исторический экран Doctor от 20 ноября показывал 208 инструментов / 6 prompts; текущие Alpine CLI Doctor и публичный tools/list показывают 207 / 6. Фиктивный инструмент не добавляется. Termux для обычной работы не нужен.</string>
     <string name="runtime_bridge_status_label">Buddy Linux Bridge 0.1.3 (внутренний)</string>
     <string name="runtime_droid_status_label">Buddy Linux DroidMCP read-only (внутренний)</string>
     <string name="runtime_rea_status_label">REA внутри Buddy</string>
