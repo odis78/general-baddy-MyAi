@@ -109,7 +109,6 @@ public final class BuddyRuntimeService extends Service {
         if (stopping || supervisor == null) return;
         try {
             android.content.SharedPreferences prefs = getSharedPreferences("runtime", MODE_PRIVATE);
-            boolean reaEnabled = prefs.getBoolean("rea_enabled", true);
             // REA, Bridge and DroidMCP recover independently; do not make them wait for remote Buddy MCP.
             scheduleReaAttempt(0);
             // The old Termux main tunnel owns health port 39073; Test220/Test223/Test224 have separate MCP ports.
