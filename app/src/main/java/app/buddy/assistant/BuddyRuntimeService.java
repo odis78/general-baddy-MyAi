@@ -516,6 +516,10 @@ public final class BuddyRuntimeService extends Service {
         return RuntimeHealthProbe.isLoopbackPortOpen(41145);
     }
 
+    private boolean hasLegacyBridgeConflict() {
+        return RuntimeHealthProbe.isLoopbackPortOpen(18080);
+    }
+
     private boolean hasLegacyDroidMcpConflict() {
         int[] legacyPorts = {33395, 38879, 44611};
         for (int port : legacyPorts) {
