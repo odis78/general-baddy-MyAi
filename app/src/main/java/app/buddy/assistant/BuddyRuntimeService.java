@@ -109,7 +109,7 @@ public final class BuddyRuntimeService extends Service {
         if (stopping || supervisor == null) return;
         try {
             android.content.SharedPreferences prefs = getSharedPreferences("runtime", MODE_PRIVATE);
-            // REA, Bridge and DroidMCP recover independently; do not make them wait for remote Buddy MCP.
+            // Start helper recovery before main-route checks so Bridge/Droid can recover if the main tunnel is offline.
             scheduleReaAttempt(0);
             boolean reaPreference = prefs.getBoolean("rea_enabled", true);
             boolean legacyReaConflict = hasLegacyReaConflict();
