@@ -37,6 +37,7 @@ stdio_block="$(sed -n '/startStdioConfigured(/,/createProcessBuilder(/p' "$LAUNC
 grep -Fq 'port != McpServer.PORT' "$SERVICE"
 grep -Fq 'hasLegacyMainConflict()' "$SERVICE"
 grep -Fq 'hasLegacyBridgeConflict()' "$SERVICE"
+grep -Fq 'private boolean hasLegacyBridgeConflict()' "$SERVICE"
 grep -Fq 'hasLegacyDroidMcpConflict()' "$SERVICE"
 grep -Fq 'RuntimeHelperBootstrap' "$SERVICE"
 grep -Fq 'bridgeSupervisor.isMcpDiscovered(6)' "$SERVICE"
