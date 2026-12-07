@@ -384,9 +384,19 @@ public final class BuddyRuntimeService extends Service {
         if (helperExecutor == null) return;
         reaMonitorTask = helperExecutor.scheduleWithFixedDelay(() -> {
             if (stopping) return;
-            boolean mainReady = supervisor != null && supervisor.isReady() && supervisor.isMcpDiscovered(0) && mainRemoteVerified && supervisor.isControlPlanePolling(0);
+            boolean mainReady = supervisor != null && supervisor.isReady()
+                    && supervisor.isMcpDiscovered(0) && mainRemoteVerified
+                    && supervisor.isControlPlanePolling(0);
             boolean bridgeConflict = hasLegacyBridgeConflict();
             boolean droidConflict = hasLegacyDroidMcpConflict();
+            boolean legacyReaConflict = hasLegacyReaConflict();
+            boolean reaPreference = getSharedPreferences("runtime", MODE_PRIVATE)
+                    .getBoolean("rea_enabled", true);
+            boolean reaRuntimeReady = ReaRuntimeInstaller.isVerified(this);
+            boolean desiredReaChannel = reaPreference && !legacyReaConflict && reaRuntimeReady;
+            boolean reaProfileMismatch = reaChannelConfigured != desiredReaChannel;
+            boolean reaNeedsBootstrap = reaPreference && !reaRuntimeReady;
+
             if (bridgeConflict && bridgeSupervisor != null && bridgeSupervisor.isProcessAlive()) {
                 bridgeSupervisor.stop();
                 bridgeRemoteVerified = false;
@@ -395,37 +405,66 @@ public final class BuddyRuntimeService extends Service {
                 droidMcpSupervisor.stop();
                 droidRemoteVerified = false;
             }
-            boolean bridgeReady = !bridgeConflict && bridgeSupervisor != null && bridgeSupervisor.isReady() && bridgeSupervisor.isMcpDiscovered(6) && bridgeRemoteVerified && bridgeSupervisor.isControlPlanePolling(6);
-            boolean droidReady = !droidConflict && droidMcpSupervisor != null && droidMcpSupervisor.isReady() && droidMcpSupervisor.isMcpDiscovered(5) && droidRemoteVerified && droidMcpSupervisor.isControlPlanePolling(5);
-            if (mainReady && bridgeReady && droidReady) return;
+
+            boolean bridgeReady = !bridgeConflict && bridgeSupervisor != null
+                    && bridgeSupervisor.isReady() && bridgeSupervisor.isMcpDiscovered(6)
+                    && bridgeRemoteVerified && bridgeSupervisor.isControlPlanePolling(6);
+            boolean droidReady = !droidConflict && droidMcpSupervisor != null
+                    && droidMcpSupervisor.isReady() && droidMcpSupervisor.isMcpDiscovered(5)
+                    && droidRemoteVerified && droidMcpSupervisor.isControlPlanePolling(5);
+
+            if (legacyReaConflict) {
+                setReaPersistentState("EXTERNAL_CONFLICT",
+                        "Legacy REA-Termux-Android is active on port 41145; internal rea channel is withheld to prevent duplicate tools.");
+            } else if (!reaPreference) {
+                setReaPersistentState("DISABLED",
+                        "REA 6.5.0 is installed; its main-tunnel channel is disabled by preference.");
+            } else if (!reaRuntimeReady) {
+                setReaPersistentState("DEGRADED",
+                        "REA 6.5.0 is not currently live-verified; internal recovery is continuing.");
+            } else if (reaChannelConfigured) {
+                setReaPersistentState("CHANNEL_CONFIGURED",
+                        "REA 6.5.0 is configured in the main Buddy tunnel; expected public catalog 207 tools / 6 prompts.");
+            } else {
+                setReaPersistentState("INSTALL_READY",
+                        "REA 6.5.0 is verified; the main tunnel profile still needs its rea channel enabled.");
+            }
+
+            if (mainReady && bridgeReady && droidReady
+                    && !reaProfileMismatch && !reaNeedsBootstrap) return;
+
             if (bridgeConflict) {
                 bridgeRemoteVerified = false;
                 setBridgePersistentState("EXTERNAL_CONFLICT",
                         "Legacy Bridge health port 18080 is occupied; Buddy will not create a duplicate helper.");
             } else if (!bridgeReady) {
-                setBridgePersistentState("DEGRADED", bridgeSupervisor == null ? "Bridge supervisor unavailable" : bridgeSupervisor.diagnosticsSummary() + " · lastError=" + bridgeSupervisor.lastError());
+                setBridgePersistentState("DEGRADED", bridgeSupervisor == null
+                        ? "Bridge supervisor unavailable"
+                        : bridgeSupervisor.diagnosticsSummary() + " · lastError=" + bridgeSupervisor.lastError());
             }
             if (droidConflict) {
                 droidRemoteVerified = false;
                 setDroidPersistentState("EXTERNAL_CONFLICT",
                         "One of the legacy Termux DroidMCP ports (33395/38879/44611) is occupied; Buddy stopped only its own duplicate helper.");
             } else if (!droidReady) {
-                setDroidPersistentState("DEGRADED", droidMcpSupervisor == null ? "DroidMCP supervisor unavailable" : droidMcpSupervisor.diagnosticsSummary() + " · lastError=" + droidMcpSupervisor.lastError());
+                setDroidPersistentState("DEGRADED", droidMcpSupervisor == null
+                        ? "DroidMCP supervisor unavailable"
+                        : droidMcpSupervisor.diagnosticsSummary() + " · lastError=" + droidMcpSupervisor.lastError());
             }
             if (!mainReady) {
-                setPersistentState("DEGRADED", supervisor == null ? "Main supervisor unavailable" : supervisor.lastError());
+                setPersistentState("DEGRADED", supervisor == null
+                        ? "Main supervisor unavailable" : supervisor.lastError());
                 if (recovery != null) scheduleAttempt(recovery.nextDelayMillis());
             }
-            long delay = reaRecovery.nextDelayMillis();
-            updateNotification(getString(R.string.runtime_notification_rea_retry,
-                    Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
-            scheduleReaAttempt(delay);
+            if (reaProfileMismatch || reaNeedsBootstrap) {
+                scheduleReaAttempt(0);
+            } else {
+                long delay = reaRecovery.nextDelayMillis();
+                updateNotification(getString(R.string.runtime_notification_rea_retry,
+                        Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
+                scheduleReaAttempt(delay);
+            }
         }, 30, 30, TimeUnit.SECONDS);
-    }
-
-    /** Older Buddy builds may still own their MCP port. Do not mistake this build's own listener for a conflict. */
-    private boolean hasLegacyBridgeConflict() {
-        return RuntimeHealthProbe.isLoopbackPortOpen(18080);
     }
 
     /** The legacy REA-Termux-Android profile uses loopback admin/health port 41145. */
