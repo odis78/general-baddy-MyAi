@@ -59,7 +59,10 @@ final class RuntimeSupervisor {
 
         machine.transition(RuntimeStateMachine.State.STARTING);
         if (requireBuddyMcp && !isBuddyMcpReady()) {
-            lastError = "Buddy MCP initialize/tools/list/ping probe failed on 127.0.0.1:" + McpServer.PORT;
+            boolean listenerOccupied = RuntimeHealthProbe.isLoopbackPortOpen(McpServer.PORT);
+            lastError = listenerOccupied
+                    ? "Buddy MCP port " + McpServer.PORT + " is occupied by a different Buddy build; release the old listener before cutover"
+                    : "Buddy MCP initialize/tools/list/ping probe failed on 127.0.0.1:" + McpServer.PORT;
             machine.transition(RuntimeStateMachine.State.UNHEALTHY);
             stopInternal();
             return false;
