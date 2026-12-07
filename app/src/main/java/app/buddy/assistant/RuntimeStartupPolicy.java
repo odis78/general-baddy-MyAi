@@ -15,8 +15,4 @@ final class RuntimeStartupPolicy {
         return processAlive && desiredReaChannel != configuredReaChannel;
     }
 
-    static boolean shouldRestartMainToEnableRea(boolean desiredReaChannel,
-                                                 boolean configuredReaChannel) {
-        return desiredReaChannel && !configuredReaChannel;
-    }
 }
