@@ -13,9 +13,13 @@ public final class BuddyRuntimeBootReceiver extends BroadcastReceiver {
         if (!Intent.ACTION_BOOT_COMPLETED.equals(action)
                 && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) return;
         Context app = context.getApplicationContext();
+        RuntimeCredentialImporter.Result credentialImport = RuntimeCredentialImporter.importPending(app);
         boolean autoStart = app.getSharedPreferences("runtime", Context.MODE_PRIVATE)
-                .getBoolean("auto_start", false);
-        if (!autoStart || !Secrets.has(app, RuntimeProcessLauncher.API_KEY_SECRET)) return;
+                .getBoolean("auto_start", true);
+        if (credentialImport == RuntimeCredentialImporter.Result.INVALID
+                || credentialImport == RuntimeCredentialImporter.Result.FAILED
+                || !autoStart
+                || !Secrets.has(app, RuntimeProcessLauncher.API_KEY_SECRET)) return;
         try {
             BuddyRuntimeService.start(app);
         } catch (RuntimeException e) {
