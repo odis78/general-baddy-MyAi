@@ -112,6 +112,10 @@ final class RuntimeCredentialImporter {
                 }
             }
 
+            String current = Secrets.get(context, RuntimeProcessLauncher.API_KEY_SECRET);
+            if (current != null && !current.equals(key)) {
+                Secrets.put(context, BACKUP_SECRET, current);
+            }
             Secrets.put(context, RuntimeProcessLauncher.API_KEY_SECRET, key);
             key = null;
 
