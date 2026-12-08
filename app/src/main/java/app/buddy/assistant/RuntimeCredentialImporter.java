@@ -44,7 +44,7 @@ final class RuntimeCredentialImporter {
     }
 
     static boolean hasPreviousKey(Context context) {
-        String previous = Secrets.get(context, RuntimeProcessLauncher.API_KEY_BACKUP_SECRET);
+        String previous = Secrets.get(context, BACKUP_SECRET);
         return previous != null && !previous.isEmpty();
     }
 
