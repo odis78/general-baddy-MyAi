@@ -362,7 +362,7 @@ public final class BuddyRuntimeService extends Service {
                 setDroidPersistentState("EXTERNAL_CONFLICT",
                         "A legacy Termux DroidMCP port is occupied; Buddy stopped only its own duplicate helper.");
                 droidReady = false;
-            } else if (!droidRecoveryCanRetry()) {
+            } else if (!droidMcpRecovery.canRetry()) {
                 setDroidPersistentState("RETRY_LIMIT_REACHED",
                         "DroidMCP recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
                 droidReady = false;
