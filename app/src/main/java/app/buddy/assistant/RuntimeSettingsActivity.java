@@ -10,6 +10,10 @@ import java.io.File;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
+import android.text.InputType;
+import android.text.method.PasswordTransformationMethod;
+import android.app.AlertDialog;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -22,6 +26,7 @@ import static app.buddy.assistant.Ui.*;
 /** User-controlled configuration and start/stop controls for Buddy's autonomous tunnel runtime. */
 public final class RuntimeSettingsActivity extends Screen {
     private Button importKey;
+    private Button addKey;
     private Switch autoStart;
     private TextView savedKey;
     private TextView status;
@@ -50,8 +55,12 @@ public final class RuntimeSettingsActivity extends Screen {
         body.addView(text(this, getString(R.string.runtime_settings_info, McpServer.PORT), 14, MUTED), topGap(8));
 
         body.addView(sectionLabel(this, getString(R.string.runtime_api_key_label)), topGap(8));
-        importKey = button(this, getString(R.string.runtime_import_api_key), true);
-        body.addView(importKey, topGap(6));
+        addKey = button(this, getString(R.string.runtime_add_api_key), true);
+        body.addView(addKey, topGap(6));
+        addKey.setOnClickListener(v -> promptForApiKey());
+        body.addView(text(this, getString(R.string.runtime_add_api_key_info), 12, MUTED), topGap(4));
+        importKey = button(this, getString(R.string.runtime_import_api_key), false);
+        body.addView(importKey, topGap(8));
         importKey.setOnClickListener(v -> importPendingKey(true));
         body.addView(text(this, getString(R.string.runtime_import_api_key_info), 12, MUTED), topGap(4));
         savedKey = text(this, "", 12, MUTED);
@@ -157,6 +166,41 @@ public final class RuntimeSettingsActivity extends Screen {
         return true;
     }
 
+    private void promptForApiKey() {
+        EditText field = new EditText(this);
+        field.setSingleLine(true);
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        field.setTransformationMethod(PasswordTransformationMethod.getInstance());
+        field.setHint(R.string.runtime_api_key_input_hint);
+        field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+
+        LinearLayout content = column(this);
+        content.setPadding(dp(this, 20), dp(this, 8), dp(this, 20), dp(this, 4));
+        content.addView(field, full());
+        content.addView(text(this, getString(R.string.runtime_api_key_input_info), 12, MUTED), topGap(8));
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.runtime_add_api_key)
+                .setView(content)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.runtime_api_key_save, null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            RuntimeCredentialImporter.Result result =
+                    RuntimeCredentialImporter.saveDirect(this, field.getText().toString());
+            field.setText("");
+            if (result == RuntimeCredentialImporter.Result.SAVED) {
+                Toast.makeText(this, R.string.runtime_api_key_saved_direct, Toast.LENGTH_LONG).show();
+                refreshStatus();
+                dialog.dismiss();
+            } else {
+                int message = result == RuntimeCredentialImporter.Result.INVALID
+                        ? R.string.runtime_api_key_input_invalid : R.string.runtime_key_import_failed;
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            }
+        }));
+        dialog.show();
+    }
     private void importPendingKey(boolean notify) {
         RuntimeCredentialImporter.Result result = RuntimeCredentialImporter.importPending(this);
         if (notify) {
