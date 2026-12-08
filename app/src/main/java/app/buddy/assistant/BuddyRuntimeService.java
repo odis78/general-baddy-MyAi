@@ -99,7 +99,11 @@ public final class BuddyRuntimeService extends Service {
     }
 
     private synchronized void scheduleAttempt(long delayMs) {
-        if (executor == null || stopping || retryScheduled) return;\n        if (recovery != null && !recovery.canRetry()) {\n            setPersistentState("RETRY_LIMIT_REACHED", "Main tunnel recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");\n            return;\n        }
+        if (executor == null || stopping || retryScheduled) return;
+        if (recovery != null && !recovery.canRetry()) {
+            setPersistentState("RETRY_LIMIT_REACHED", "Main tunnel recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
+            return;
+        }
         retryScheduled = true;
         retryTask = executor.schedule(() -> {
             synchronized (BuddyRuntimeService.this) { retryScheduled = false; }
@@ -125,7 +129,8 @@ public final class BuddyRuntimeService extends Service {
                 scheduleAttempt(TimeUnit.SECONDS.toMillis(30));
                 return;
             }
-            boolean reaReadyForChannel = ReaRuntimeInstaller.isReady(this);\n            boolean desiredReaChannel = RuntimeStartupPolicy.shouldEnableReaChannel(reaPreference, reaReadyForChannel, legacyReaConflict);
+            boolean reaReadyForChannel = ReaRuntimeInstaller.isReady(this);
+            boolean desiredReaChannel = RuntimeStartupPolicy.shouldEnableReaChannel(reaPreference, reaReadyForChannel, legacyReaConflict);
             if (RuntimeStartupPolicy.shouldRestartForReaChannelChange(
                     supervisor.isProcessAlive(), desiredReaChannel, reaChannelConfigured)) supervisor.stop();
             if (!supervisor.isReady()) mainRemoteVerified = false;
@@ -206,7 +211,11 @@ public final class BuddyRuntimeService extends Service {
     }
 
     private synchronized void scheduleReaAttempt(long delayMs) {
-        if (helperExecutor == null || stopping || reaRetryScheduled) return;\n        if (reaRecovery != null && !reaRecovery.canRetry()) {\n            setReaPersistentState("RETRY_LIMIT_REACHED", "Internal component recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");\n            return;\n        }
+        if (helperExecutor == null || stopping || reaRetryScheduled) return;
+        if (reaRecovery != null && !reaRecovery.canRetry()) {
+            setReaPersistentState("RETRY_LIMIT_REACHED", "Internal component recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
+            return;
+        }
         reaRetryScheduled = true;
         reaRetryTask = helperExecutor.schedule(() -> {
             synchronized (BuddyRuntimeService.this) { reaRetryScheduled = false; }
@@ -371,9 +380,12 @@ public final class BuddyRuntimeService extends Service {
             }
             if (stopping || Thread.currentThread().isInterrupted()) return;
             if (bridgeReady && droidReady) {
-                reaRecovery.reset();
-                boolean legacyReaConflict = hasLegacyReaConflict();
-                boolean reaPreference = prefs.getBoolean("rea_enabled", true);
+                if (!reaPreference || legacyReaConflict || reaRuntimeReady) {
+                    reaRecovery.reset();
+                } else {
+                    long reaDelay = reaRecovery.nextDelayMillis();
+                    scheduleReaAttempt(reaDelay);
+                }
                 if (legacyReaConflict) {
                     setReaPersistentState("EXTERNAL_CONFLICT",
                             "Legacy REA-Termux-Android is still active on port 41145; internal rea channel is withheld to prevent duplicate tools. Bridge and DroidMCP remain independent.");
@@ -501,9 +513,9 @@ public final class BuddyRuntimeService extends Service {
                     scheduleAttempt(recovery.nextDelayMillis());
                 }
             }
-            if (reaNeedsBootstrap || (!legacyMainConflict && !legacyReaConflict && reaProfileMismatch)) {
+            if (!reaNeedsBootstrap && !legacyMainConflict && !legacyReaConflict && reaProfileMismatch) {
                 scheduleReaAttempt(0);
-            } else if (!legacyReaConflict && !legacyMainConflict && !(reaProfileMismatch && !mainReady)) {
+            } else if (!reaNeedsBootstrap && !legacyReaConflict && !legacyMainConflict && !(reaProfileMismatch && !mainReady)) {
                 long delay = reaRecovery.nextDelayMillis();
                 updateNotification(getString(R.string.runtime_notification_rea_retry,
                         Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
