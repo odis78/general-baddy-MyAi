@@ -97,7 +97,7 @@ public final class BuddyRuntimeService extends Service {
     }
 
     private synchronized void scheduleAttempt(long delayMs) {
-        if (executor == null || stopping || retryScheduled) return;
+        if (executor == null || stopping || retryScheduled) return;\n        if (recovery != null && !recovery.canRetry()) {\n            setPersistentState("RETRY_LIMIT_REACHED", "Main tunnel recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");\n            return;\n        }
         retryScheduled = true;
         retryTask = executor.schedule(() -> {
             synchronized (BuddyRuntimeService.this) { retryScheduled = false; }
@@ -113,24 +113,7 @@ public final class BuddyRuntimeService extends Service {
             scheduleReaAttempt(0);
             boolean reaPreference = prefs.getBoolean("rea_enabled", true);
             boolean legacyReaConflict = hasLegacyReaConflict();
-            boolean reaRuntimeReady = !reaPreference
-                    || (!legacyReaConflict && ReaRuntimeInstaller.isReady(this));
-            if (RuntimeStartupPolicy.deferMainUntilReaReady(
-                    reaPreference, reaRuntimeReady, legacyReaConflict)) {
-                setPersistentState("PREPARING_LINUX",
-                        "Preparing Buddy's private Alpine/PRoot runtime before opening the main tunnel.");
-                if (legacyReaConflict) {
-                    setReaPersistentState("EXTERNAL_CONFLICT",
-                            "Legacy REA-Termux-Android is still active on port 41145; internal REA waits to avoid duplicate tools.");
-                } else {
-                    setReaPersistentState("INSTALLING",
-                            "Installing and verifying REA 6.5.0 before enabling the main tunnel's rea channel.");
-                }
-                updateNotification(getString(R.string.runtime_notification_rea_installing,
-                        "Preparing internal MCP servers"));
-                scheduleReaAttempt(0);
-                return;
-            }
+            // The base Buddy tunnel starts independently; REA is an optional channel.
             // The old Termux main tunnel owns health port 39073; Test220/Test223/Test224 have separate MCP ports.
             // Never duplicate the existing main tunnel identity or mistake this build's own listener for a conflict.
             if (hasLegacyMainConflict()) {
@@ -140,7 +123,7 @@ public final class BuddyRuntimeService extends Service {
                 scheduleAttempt(TimeUnit.SECONDS.toMillis(30));
                 return;
             }
-            boolean desiredReaChannel = prefs.getBoolean("rea_enabled", true) && !hasLegacyReaConflict() && ReaRuntimeInstaller.isReady(this);
+            boolean reaReadyForChannel = ReaRuntimeInstaller.isReady(this);\n            boolean desiredReaChannel = RuntimeStartupPolicy.shouldEnableReaChannel(reaPreference, reaReadyForChannel, legacyReaConflict);
             if (RuntimeStartupPolicy.shouldRestartForReaChannelChange(
                     supervisor.isProcessAlive(), desiredReaChannel, reaChannelConfigured)) supervisor.stop();
             if (!supervisor.isReady()) mainRemoteVerified = false;
@@ -221,7 +204,7 @@ public final class BuddyRuntimeService extends Service {
     }
 
     private synchronized void scheduleReaAttempt(long delayMs) {
-        if (helperExecutor == null || stopping || reaRetryScheduled) return;
+        if (helperExecutor == null || stopping || reaRetryScheduled) return;\n        if (reaRecovery != null && !reaRecovery.canRetry()) {\n            setReaPersistentState("RETRY_LIMIT_REACHED", "Internal component recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");\n            return;\n        }
         reaRetryScheduled = true;
         reaRetryTask = helperExecutor.schedule(() -> {
             synchronized (BuddyRuntimeService.this) { reaRetryScheduled = false; }
@@ -232,13 +215,32 @@ public final class BuddyRuntimeService extends Service {
     private void attemptReaStart() {
         if (stopping || supervisor == null || helperExecutor == null) return;
         android.content.SharedPreferences prefs = getSharedPreferences("runtime", MODE_PRIVATE);
-        boolean desiredReaChannel = prefs.getBoolean("rea_enabled", true) && !hasLegacyReaConflict();
+        boolean reaPreference = prefs.getBoolean("rea_enabled", true);
+        boolean legacyReaConflict = hasLegacyReaConflict();
+        boolean reaRuntimeReady = !reaPreference;
+        boolean desiredReaChannel;
         try {
-            ReaRuntimeInstaller.ensureReady(getApplicationContext(), message -> {
-                if (!stopping) updateNotification(getString(R.string.runtime_notification_rea_installing, message));
-            });
+            if (reaPreference && !legacyReaConflict) {
+                try {
+                    ReaRuntimeInstaller.ensureReady(getApplicationContext(), message -> {
+                        if (!stopping) updateNotification(getString(R.string.runtime_notification_rea_installing, message));
+                    });
+                    reaRuntimeReady = ReaRuntimeInstaller.isReady(this);
+                    if (!reaRuntimeReady) throw new IllegalStateException("REA runtime did not pass its live verification");
+                } catch (Exception reaError) {
+                    reaRuntimeReady = false;
+                    setReaPersistentState("DEGRADED", "REA 6.5.0 recovery failed; base Buddy tunnel and independent helpers will continue: " + safeMessage(reaError));
+                }
+            } else if (legacyReaConflict) {
+                setReaPersistentState("EXTERNAL_CONFLICT",
+                        "Legacy REA-Termux-Android is active; only the internal REA channel is withheld.");
+            } else {
+                setReaPersistentState("DISABLED", "REA channel disabled by preference.");
+            }
             if (stopping || Thread.currentThread().isInterrupted()) return;
-            desiredReaChannel = prefs.getBoolean("rea_enabled", true) && !hasLegacyReaConflict();
+            desiredReaChannel = RuntimeStartupPolicy.shouldEnableReaChannel(
+                    reaPreference, reaRuntimeReady, legacyReaConflict)
+                    || (reaPreference && reaChannelConfigured && !legacyReaConflict);
             boolean mainReadyForReaProfile = supervisor != null && supervisor.isReady();
             boolean reaProfileMismatch = reaChannelConfigured != desiredReaChannel;
             if (reaProfileMismatch) {
