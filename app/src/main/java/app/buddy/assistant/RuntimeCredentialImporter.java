@@ -13,6 +13,8 @@ import java.util.Arrays;
 final class RuntimeCredentialImporter {
     enum Result { IMPORTED, SAVED, NOT_FOUND, INVALID, FAILED }
 
+    private static final String BACKUP_SECRET = "control_plane_api_key_backup";
+
     private RuntimeCredentialImporter() {}
 
     /** Saves a user-entered key directly to Android Keystore; no terminal or staging file is involved. */
@@ -30,7 +32,7 @@ final class RuntimeCredentialImporter {
         try {
             String current = Secrets.get(context, RuntimeProcessLauncher.API_KEY_SECRET);
             if (current != null && !current.equals(key)) {
-                Secrets.put(context, RuntimeProcessLauncher.API_KEY_BACKUP_SECRET, current);
+                Secrets.put(context, BACKUP_SECRET, current);
             }
             Secrets.put(context, RuntimeProcessLauncher.API_KEY_SECRET, key);
             return Result.SAVED;
