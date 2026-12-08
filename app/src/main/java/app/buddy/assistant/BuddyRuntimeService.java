@@ -433,7 +433,12 @@ public final class BuddyRuntimeService extends Service {
                             "Legacy REA-Termux-Android is still active on port 41145; internal rea channel is withheld to prevent duplicate tools. Bridge and DroidMCP remain independent.");
                 } else if (!reaPreference) {
                     setReaPersistentState("DISABLED",
-                            "Original REA 6.5.0 is installed and verified; its main-tunnel channel is disabled by preference.");
+                            "REA channel disabled by preference; Bridge and DroidMCP remain independent.");
+                } else if (!reaRuntimeReady) {
+                    setReaPersistentState(reaRecovery.canRetry() ? "DEGRADED" : "RETRY_LIMIT_REACHED",
+                            reaRecovery.canRetry()
+                                    ? "REA 6.5.0 is not live-verified; Bridge and DroidMCP are ready and REA recovery continues."
+                                    : "REA recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
                 } else if (reaChannelConfigured) {
                     setReaPersistentState("CHANNEL_CONFIGURED",
                             "REA 6.5.0 is configured as the main tunnel's rea channel; live tools/list 207/207 and 6/6 prompts · " + supervisor.diagnosticsSummary());
