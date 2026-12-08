@@ -219,6 +219,9 @@ jobs:
             dist/apk-signer-sha256.txt
           if-no-files-found: error
 
+  # This is deliberately separate from APK self-signature verification:
+  # a successful APK build is not installability evidence until the installed
+  # package's trusted certificate fingerprint has been configured.
   signer-continuity:
     name: Verify candidate against trusted installed signer
     needs: [android-apk]
