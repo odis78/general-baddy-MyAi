@@ -335,7 +335,11 @@ public final class BuddyRuntimeService extends Service {
             }
             if (stopping || Thread.currentThread().isInterrupted()) return;
             boolean droidReady;
-            if (!droidPayloadReady) {\n                if (droidMcpSupervisor.isProcessAlive()) droidMcpSupervisor.stop();\n                droidRemoteVerified = false;\n                droidReady = false;\n            } else if (hasLegacyDroidMcpConflict()) {
+            if (!droidPayloadReady) {
+                if (droidMcpSupervisor.isProcessAlive()) droidMcpSupervisor.stop();
+                droidRemoteVerified = false;
+                droidReady = false;
+            } else if (hasLegacyDroidMcpConflict()) {
                 if (droidMcpSupervisor.isProcessAlive()) droidMcpSupervisor.stop();
                 droidRemoteVerified = false;
                 setDroidPersistentState("EXTERNAL_CONFLICT",
