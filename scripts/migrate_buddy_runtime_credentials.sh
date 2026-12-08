@@ -17,6 +17,24 @@ if adb shell pidof "$NEW_PACKAGE" >/dev/null 2>&1; then
   echo "Close the new Buddy candidate before running migration"; exit 1
 fi
 
+# Run a fixed, locally-authored shell snippet inside an app's private sandbox.
+# adb shell joins remote command arguments; keep the outer command quoted so
+# Android's /system/bin/sh receives the intended inner single-quoted script.
+# Callers must pass only fixed snippets without single quotes.
+run_as_shell() {
+  local package="$1"
+  local command="$2"
+  if [[ ! "$package" =~ ^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$ ]]; then
+    echo "Invalid Android package name for private migration" >&2
+    return 1
+  fi
+  if [[ "$command" == *"'"* ]]; then
+    echo "Unsupported quote in private migration command" >&2
+    return 1
+  fi
+  adb shell "run-as '$package' sh -c '$command'"
+}
+
 # Stage the existing control-plane key directly into the new app's private files.
 # The file is imported into Android Keystore by RuntimeSettingsActivity and deleted.
 # The verified source is ~/.config/rea-tunnel/runtime.env. The termux-bridge
@@ -34,7 +52,7 @@ if [ -n "$control_key" ]; then
     echo "Existing control-plane key was not staged: source format needs review"
     exit 1
   fi
-  printf '%s' "$control_key" | adb shell run-as "$NEW_PACKAGE" sh -c \
+  printf '%s' "$control_key" | run_as_shell "$NEW_PACKAGE" \
     'mkdir -p files/runtime-import && cat > files/runtime-import/control-plane-key.tmp && chmod 600 files/runtime-import/control-plane-key.tmp && mv files/runtime-import/control-plane-key.tmp files/runtime-import/control-plane-key'
   unset control_key
   echo "CONTROL_PLANE_API_KEY staged privately (value withheld)"
@@ -80,7 +98,7 @@ else
     exit 1
   fi
 
-  new_prefs="$(adb shell run-as "$NEW_PACKAGE" sh -c 'cat shared_prefs/buddy.xml 2>/dev/null || true' 2>/dev/null || true)"
+  new_prefs="$(run_as_shell "$NEW_PACKAGE" 'cat shared_prefs/buddy.xml 2>/dev/null || true' 2>/dev/null || true)"
   if [ -z "$new_prefs" ]; then
     new_prefs="<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map></map>"
   fi
@@ -112,7 +130,7 @@ else
     fi
   done
 
-  printf '%s' "$new_prefs" | adb shell run-as "$NEW_PACKAGE" sh -c \
+  printf '%s' "$new_prefs" | run_as_shell "$NEW_PACKAGE" \
     'mkdir -p shared_prefs && cat > shared_prefs/buddy.xml.tmp && chmod 600 shared_prefs/buddy.xml.tmp && mv shared_prefs/buddy.xml.tmp shared_prefs/buddy.xml'
 
   verify_prefs="$(adb shell run-as "$NEW_PACKAGE" cat shared_prefs/buddy.xml 2>/dev/null)"
