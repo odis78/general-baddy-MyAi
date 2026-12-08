@@ -190,10 +190,11 @@ jobs:
           test -n "$APK" && test -s "$APK"
           TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           "$TOOLS/aapt" dump badging "$APK" | grep -F "package: name='app.buddy.assistant.internal'"
-          mkdir -p signing-baseline/unpacked
-          unzip -oq signing-baseline/buddy-internal-runtime.apk -d signing-baseline/unpacked
-          BASELINE_APK="signing-baseline/unpacked/buddy-internal-runtime.apk"
+          # download-artifact already extracts the artifact archive into signing-baseline/.
+          # The artifact payload is the APK itself, not a ZIP containing another APK.
+          BASELINE_APK="signing-baseline/buddy-internal-runtime.apk"
           test -s "$BASELINE_APK"
+          file "$BASELINE_APK"
           set +e
           CURRENT_VERIFY_OUTPUT="$("$TOOLS/apksigner" verify --verbose "$APK" 2>&1)"
           CURRENT_VERIFY_STATUS=$?
