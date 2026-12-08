@@ -198,12 +198,12 @@ jobs:
           "$TOOLS/apksigner" verify --verbose "$BASELINE_APK"
           BASELINE_CERT_OUTPUT="$("$TOOLS/apksigner" verify --verbose --print-certs "$BASELINE_APK" 2>&1)"
           CURRENT_CERT_OUTPUT="$("$TOOLS/apksigner" verify --verbose --print-certs "$APK" 2>&1)"
-          printf '%s\\n' "$BASELINE_CERT_OUTPUT" | grep -i 'certificate SHA-256 digest:'
-          printf '%s\\n' "$CURRENT_CERT_OUTPUT" | grep -i 'certificate SHA-256 digest:'
-          BASELINE_CERT="$(printf '%s\\n' "$BASELINE_CERT_OUTPUT" | awk 'tolower($0) ~ /certificate sha-256 digest:/ {sub(/^.*digest:[[:space:]]*/, ""); print; exit}')"
-          CURRENT_CERT="$(printf '%s\\n' "$CURRENT_CERT_OUTPUT" | awk 'tolower($0) ~ /certificate sha-256 digest:/ {sub(/^.*digest:[[:space:]]*/, ""); print; exit}')"
+          printf '%s\n' "$BASELINE_CERT_OUTPUT" | grep -i 'certificate SHA-256 digest:'
+          printf '%s\n' "$CURRENT_CERT_OUTPUT" | grep -i 'certificate SHA-256 digest:'
+          BASELINE_CERT="$(printf '%s\n' "$BASELINE_CERT_OUTPUT" | awk 'tolower($0) ~ /certificate sha-256 digest:/ {sub(/^.*digest:[[:space:]]*/, ""); print; exit}')"
+          CURRENT_CERT="$(printf '%s\n' "$CURRENT_CERT_OUTPUT" | awk 'tolower($0) ~ /certificate sha-256 digest:/ {sub(/^.*digest:[[:space:]]*/, ""); print; exit}')"
           test -n "$BASELINE_CERT" && test -n "$CURRENT_CERT"
-          printf 'INSTALLED_CANDIDATE_SIGNER_SHA256=%s\\nCURRENT_BUILD_SIGNER_SHA256=%s\\n' "$BASELINE_CERT" "$CURRENT_CERT"
+          printf 'INSTALLED_CANDIDATE_SIGNER_SHA256=%s\nCURRENT_BUILD_SIGNER_SHA256=%s\n' "$BASELINE_CERT" "$CURRENT_CERT"
           test "$CURRENT_CERT" = "$BASELINE_CERT"
           unzip -Z1 "$APK" | grep -Fx 'lib/arm64-v8a/libtunnel-client.so'
           unzip -Z1 "$APK" | grep -Fx 'assets/runtime/rea-agents-6.5.0.tgz'
