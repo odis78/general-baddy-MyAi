@@ -346,40 +346,57 @@ final class ReaRuntimeInstaller {
         }
     }
 
+    static synchronized void ensureBridgeServer(Context context) throws Exception {
+        ensureHelperServer(context, BRIDGE_ASSET, "termux-bridge-0.1.3.mjs",
+                "/root/bridge/server/index.mjs", BRIDGE_SHA256, "BRIDGE_SERVER_READY=0.1.3");
+    }
+
+    static synchronized void ensureDroidMcpServer(Context context) throws Exception {
+        ensureHelperServer(context, DROIDMCP_ASSET, "droidmcp-filesystem-0.4.0.mjs",
+                "/root/droidmcp/server/index.mjs", DROIDMCP_SHA256, "DROIDMCP_SERVER_READY=0.4.0");
+    }
+
+    /** Compatibility entrypoint; the two payload installations remain separate transactions. */
     static synchronized void ensureHelperServers(Context context) throws Exception {
+        ensureBridgeServer(context);
+        ensureDroidMcpServer(context);
+    }
+
+    private static void ensureHelperServer(Context context, String assetName, String stagedName,
+                                           String destination, String expectedSha256,
+                                           String readyMarker) throws Exception {
         Context app = context.getApplicationContext();
-        File root = Linux.root(app);
-        File bridge = new File(root, "root/tmp/termux-bridge-0.1.3.mjs");
-        File droid = new File(root, "root/tmp/droidmcp-filesystem-0.4.0.mjs");
-        copyVerifiedAsset(app.getAssets(), BRIDGE_ASSET, bridge, BRIDGE_SHA256);
-        copyVerifiedAsset(app.getAssets(), DROIDMCP_ASSET, droid, DROIDMCP_SHA256);
-        String command = "set -eu; "
-                + "mkdir -p /root/bridge/server /root/droidmcp/server; "
-                + "temps=\"\"; cleanup_helper_temps() { rc=$?; trap - EXIT; for f in $temps; do rm -f \"$f\" || true; done; exit \"$rc\"; }; trap cleanup_helper_temps EXIT; "
-                + "install_helper() { src=\"$1\"; dst=\"$2\"; expected=\"$3\"; backup=\"\"; "
+        File staged = new File(Linux.root(app), "root/tmp/" + stagedName);
+        copyVerifiedAsset(app.getAssets(), assetName, staged, expectedSha256);
+        String parent = destination.substring(0, destination.lastIndexOf('/'));
+        String command = "set -eu; mkdir -p \"" + parent + "\"; "
+                + "src=\"/root/tmp/" + stagedName + "\"; dst=\"" + destination + "\"; "
+                + "expected=\"" + expectedSha256 + "\"; tmp=\"\"; backup=\"\"; published=0; "
+                + "cleanup_helper_install() { rc=$?; trap - EXIT; "
+                + "if [ \"$rc\" -ne 0 ] && [ \"$published\" -eq 1 ]; then "
+                + "if [ -n \"$backup\" ] && [ -f \"$backup\" ]; then cp -p \"$backup\" \"$dst\" || true; "
+                + "else rm -f \"$dst\" || true; fi; fi; "
+                + "if [ -n \"$tmp\" ]; then rm -f \"$tmp\" || true; fi; exit \"$rc\"; }; "
+                + "trap cleanup_helper_install EXIT; "
                 + "if [ -L \"$dst\" ]; then echo 'Refusing helper symlink'; exit 1; fi; "
-                + "if [ -f \"$dst\" ] && [ \"$(sha256sum \"$dst\" | cut -d ' ' -f1)\" = \"$expected\" ]; then return; fi; "
-                + "tmp=\"$(mktemp \"$dst.installing.XXXXXX\")\"; temps=\"$temps $tmp\"; cp \"$src\" \"$tmp\"; node --check \"$tmp\"; "
+                + "if [ -f \"$dst\" ] && [ \"$(sha256sum \"$dst\" | cut -d ' ' -f1)\" = \"$expected\" ]; then "
+                + "echo " + readyMarker + "; exit 0; fi; "
+                + "tmp=\"$(mktemp \"$dst.installing.XXXXXX\")\"; "
+                + "cp \"$src\" \"$tmp\"; node --check \"$tmp\"; "
                 + "echo \"$expected  $tmp\" | sha256sum -c >/dev/null; "
                 + "if [ -e \"$dst\" ]; then backup=\"$(mktemp \"$dst.backup.XXXXXX\")\"; cp -p \"$dst\" \"$backup\"; fi; "
-                + "if ! mv -f \"$tmp\" \"$dst\"; then if [ -n \"$backup\" ]; then cp -p \"$backup\" \"$dst\" || true; fi; exit 1; fi; "
-                + "if ! node --check \"$dst\" || [ \"$(sha256sum \"$dst\" | cut -d ' ' -f1)\" != \"$expected\" ]; then "
-                + "if [ -n \"$backup\" ]; then cp -p \"$backup\" \"$dst\" || true; else rm -f \"$dst\" || true; fi; exit 1; fi; "
-                + "if [ -n \"$backup\" ]; then :; fi; }; "
-                + "install_helper /root/tmp/termux-bridge-0.1.3.mjs /root/bridge/server/index.mjs " + BRIDGE_SHA256 + "; "
-                + "install_helper /root/tmp/droidmcp-filesystem-0.4.0.mjs /root/droidmcp/server/index.mjs " + DROIDMCP_SHA256 + "; "
-                + ":; "
-                + "printf '%s\\n' 'HELPER_SERVERS_READY=bridge-0.1.3;droidmcp-0.4.0'";
+                + "mv -f \"$tmp\" \"$dst\"; tmp=\"\"; published=1; "
+                + "node --check \"$dst\"; "
+                + "test \"$(sha256sum \"$dst\" | cut -d ' ' -f1)\" = \"$expected\"; "
+                + "echo " + readyMarker;
         String output;
         try {
             output = Linux.exec(app, command, 45);
         } finally {
-            bridge.delete();
-            droid.delete();
+            staged.delete();
         }
-        if (!output.contains("HELPER_SERVERS_READY=bridge-0.1.3;droidmcp-0.4.0")
-                || !output.trim().endsWith("[exit 0]")) {
-            throw new IOException("Internal MCP helper repair failed: " + tail(output));
+        if (!output.contains(readyMarker) || !output.trim().endsWith("[exit 0]")) {
+            throw new IOException("Internal helper installation failed (" + readyMarker + "): " + tail(output));
         }
     }
 
