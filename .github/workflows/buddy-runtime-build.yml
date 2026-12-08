@@ -171,13 +171,6 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" >/dev/null
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" native/build.sh
-      - name: Download installed-candidate baseline for signing continuity
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with:
-          name: buddy-internal-runtime-apk
-          path: signing-baseline
-          run-id: 48026611268
-          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Run internal runtime safety checks, unit tests and build APK
         run: |
           set -euo pipefail
@@ -190,42 +183,17 @@ jobs:
           test -n "$APK" && test -s "$APK"
           TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           "$TOOLS/aapt" dump badging "$APK" | grep -F "package: name='app.buddy.assistant.internal'"
-          # download-artifact already extracts the artifact archive into signing-baseline/.
-          # The artifact payload is the APK itself, not a ZIP containing another APK.
-          BASELINE_APK="signing-baseline/buddy-internal-runtime.apk"
-          test -s "$BASELINE_APK"
-          file "$BASELINE_APK"
-          set +e
-          CURRENT_VERIFY_OUTPUT="$("$TOOLS/apksigner" verify --verbose "$APK" 2>&1)"
-          CURRENT_VERIFY_STATUS=$?
-          BASELINE_VERIFY_OUTPUT="$("$TOOLS/apksigner" verify --verbose "$BASELINE_APK" 2>&1)"
-          BASELINE_VERIFY_STATUS=$?
-          BASELINE_CERT_OUTPUT="$("$TOOLS/apksigner" verify --print-certs "$BASELINE_APK" 2>&1)"
-          BASELINE_CERT_STATUS=$?
+          "$TOOLS/apksigner" verify --verbose "$APK"
           CURRENT_CERT_OUTPUT="$("$TOOLS/apksigner" verify --print-certs "$APK" 2>&1)"
-          CURRENT_CERT_STATUS=$?
-          set -e
-          printf 'CURRENT_VERIFY_STATUS=%s\n' "$CURRENT_VERIFY_STATUS"
-          printf '%s\n' "$CURRENT_VERIFY_OUTPUT"
-          printf 'BASELINE_VERIFY_STATUS=%s\n' "$BASELINE_VERIFY_STATUS"
-          printf '%s\n' "$BASELINE_VERIFY_OUTPUT"
-          printf 'BASELINE_CERT_STATUS=%s\n' "$BASELINE_CERT_STATUS"
-          printf '%s\n' "$BASELINE_CERT_OUTPUT"
-          printf 'CURRENT_CERT_STATUS=%s\n' "$CURRENT_CERT_STATUS"
           printf '%s\n' "$CURRENT_CERT_OUTPUT"
-          if [ "$CURRENT_VERIFY_STATUS" -ne 0 ] || [ "$BASELINE_VERIFY_STATUS" -ne 0 ] \
-              || [ "$BASELINE_CERT_STATUS" -ne 0 ] || [ "$CURRENT_CERT_STATUS" -ne 0 ]; then
-            echo "APK verification or signer extraction failed; refusing to publish the candidate."
-            exit 1
-          fi
-          BASELINE_CERT="$(printf '%s\n' "$BASELINE_CERT_OUTPUT" | sed -nE 's/.*certificate[[:space:]]+SHA-256[[:space:]]+digest:[[:space:]]*([[:xdigit:]:]+).*/\1/ip' | head -n1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
           CURRENT_CERT="$(printf '%s\n' "$CURRENT_CERT_OUTPUT" | sed -nE 's/.*certificate[[:space:]]+SHA-256[[:space:]]+digest:[[:space:]]*([[:xdigit:]:]+).*/\1/ip' | head -n1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
-          if [ -z "$BASELINE_CERT" ] || [ -z "$CURRENT_CERT" ]; then
-            echo "Unable to parse APK signer SHA-256 digest from apksigner output."
+          if [ -z "$CURRENT_CERT" ]; then
+            echo "Unable to parse APK signer SHA-256 digest."
             exit 1
           fi
-          printf 'INSTALLED_CANDIDATE_SIGNER_SHA256=%s\nCURRENT_BUILD_SIGNER_SHA256=%s\n' "$BASELINE_CERT" "$CURRENT_CERT"
-          test "$CURRENT_CERT" = "$BASELINE_CERT"
+          printf '%s\n' "$CURRENT_CERT" > dist/apk-signer-sha256.txt
+          echo "APK_SIGNATURE_VALID=true"
+          echo "INSTALLABILITY=UNVERIFIED_UNTIL_TRUSTED_DEVICE_FINGERPRINT_IS_CONFIGURED"
           unzip -Z1 "$APK" | grep -Fx 'lib/arm64-v8a/libtunnel-client.so'
           unzip -Z1 "$APK" | grep -Fx 'assets/runtime/rea-agents-6.5.0.tgz'
           unzip -Z1 "$APK" | grep -Fx 'assets/runtime/rea-package-lock.json'
@@ -240,32 +208,62 @@ jobs:
           unzip -p "$APK" assets/runtime/droidmcp-filesystem-0.4.0.mjs | sha256sum | grep -F '75156254216e1b524d9e5eaac03fe113b432529a9bd1009e8698558c8d03a265'
           if unzip -Z1 "$APK" | grep -Eq 'lib/arm64-v8a/libcloudflared\.so'; then exit 1; fi
           mkdir -p dist
-          cp "$APK" dist/buddy-internal-runtime.apk
-          sha256sum dist/buddy-internal-runtime.apk | tee dist/apk-sha256.txt
+          cp "$APK" dist/buddy-internal-runtime-preview.apk
+          sha256sum dist/buddy-internal-runtime-preview.apk | tee dist/apk-sha256.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: buddy-internal-runtime-apk
-          path: dist/buddy-internal-runtime.apk
+          name: buddy-internal-runtime-preview
+          path: |
+            dist/buddy-internal-runtime-preview.apk
+            dist/apk-sha256.txt
+            dist/apk-signer-sha256.txt
           if-no-files-found: error
 
+  signer-continuity:
+    name: Verify candidate against trusted installed signer
+    needs: [android-apk]
+    runs-on: ubuntu-latest
+    env:
+      EXPECTED_SIGNER_SHA256: ${{ vars.BUDDY_EXPECTED_SIGNER_SHA256 }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: buddy-internal-runtime-preview
+          path: candidate
+      - name: Require trusted installed-app signer fingerprint
+        run: |
+          set -euo pipefail
+          if [ -z "${EXPECTED_SIGNER_SHA256:-}" ]; then
+            echo "SIGNER_CONTINUITY=UNVERIFIED"
+            echo "Configure repository variable BUDDY_EXPECTED_SIGNER_SHA256 from the installed app's verified APK certificate."
+            exit 1
+          fi
+          EXPECTED="$(printf '%s' "$EXPECTED_SIGNER_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          ACTUAL="$(tr -d ':[:space:]' < candidate/apk-signer-sha256.txt | tr '[:upper:]' '[:lower:]')"
+          test "${#EXPECTED}" -eq 64
+          test "$ACTUAL" = "$EXPECTED"
+          echo "SIGNER_CONTINUITY=PASS"
+
   release-gate:
-    name: Internal runtime build release gate
+    name: Internal runtime build and installability gate
     if: always()
-    needs: [source-audit, tunnel-client-runtime, rea-alpine-smoke, android-apk]
+    needs: [source-audit, tunnel-client-runtime, rea-alpine-smoke, android-apk, signer-continuity]
     runs-on: ubuntu-latest
     steps:
-      - name: Require every build and smoke-test job to pass
+      - name: Require build, smoke tests and signer continuity
         env:
           SOURCE_AUDIT: ${{ needs.source-audit.result }}
           TUNNEL_CLIENT: ${{ needs.tunnel-client-runtime.result }}
           REA_SMOKE: ${{ needs.rea-alpine-smoke.result }}
           ANDROID_APK: ${{ needs.android-apk.result }}
+          SIGNER_CONTINUITY: ${{ needs.signer-continuity.result }}
         run: |
           set -euo pipefail
-          printf 'SOURCE_AUDIT=%s\nTUNNEL_CLIENT=%s\nREA_SMOKE=%s\nANDROID_APK=%s\n' \
-            "$SOURCE_AUDIT" "$TUNNEL_CLIENT" "$REA_SMOKE" "$ANDROID_APK"
+          printf 'SOURCE_AUDIT=%s\nTUNNEL_CLIENT=%s\nREA_SMOKE=%s\nANDROID_APK=%s\nSIGNER_CONTINUITY=%s\n' \
+            "$SOURCE_AUDIT" "$TUNNEL_CLIENT" "$REA_SMOKE" "$ANDROID_APK" "$SIGNER_CONTINUITY"
           test "$SOURCE_AUDIT" = success
           test "$TUNNEL_CLIENT" = success
           test "$REA_SMOKE" = success
           test "$ANDROID_APK" = success
-          echo "BUDDY_INTERNAL_RUNTIME_BUILD=PASS"
+          test "$SIGNER_CONTINUITY" = success
+          echo "BUDDY_INTERNAL_RUNTIME_INSTALLABILITY=PASS"
