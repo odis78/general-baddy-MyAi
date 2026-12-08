@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: buddy-internal-runtime-${{ github.head_ref || github.ref_name }}
@@ -163,12 +164,19 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" >/dev/null
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" native/build.sh
+      - name: Download installed-candidate baseline for signing continuity
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: buddy-internal-runtime-apk
+          path: signing-baseline
+          run-id: 48026611268
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Run internal runtime safety checks, unit tests and build APK
         run: |
           set -euo pipefail
           bash scripts/test_buddy_internal_runtime.sh
           ./gradlew --no-daemon -PbuddyRuntime=true testGithubDebugUnitTest assembleGithubDebug
-      - name: Verify APK identity, signature and embedded runtime
+      - name: Verify APK identity, signature continuity and embedded runtime
         run: |
           set -euo pipefail
           APK="$(find app/build/outputs/apk/github/debug -type f -name '*.apk' -print -quit)"
@@ -176,6 +184,16 @@ jobs:
           TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           "$TOOLS/aapt" dump badging "$APK" | grep -F "package: name='app.buddy.assistant.internal'"
           "$TOOLS/apksigner" verify --verbose "$APK"
+          mkdir -p signing-baseline/unpacked
+          unzip -oq signing-baseline/buddy-internal-runtime.apk -d signing-baseline/unpacked
+          BASELINE_APK="signing-baseline/unpacked/buddy-internal-runtime.apk"
+          test -s "$BASELINE_APK"
+          "$TOOLS/apksigner" verify --verbose "$BASELINE_APK"
+          BASELINE_CERT="$("$TOOLS/apksigner" verify --print-certs "$BASELINE_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)"
+          CURRENT_CERT="$("$TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)"
+          test -n "$BASELINE_CERT" && test -n "$CURRENT_CERT"
+          printf 'INSTALLED_CANDIDATE_SIGNER_SHA256=%s\\nCURRENT_BUILD_SIGNER_SHA256=%s\\n' "$BASELINE_CERT" "$CURRENT_CERT"
+          test "$CURRENT_CERT" = "$BASELINE_CERT"
           unzip -Z1 "$APK" | grep -Fx 'lib/arm64-v8a/libtunnel-client.so'
           unzip -Z1 "$APK" | grep -Fx 'assets/runtime/rea-agents-6.5.0.tgz'
           unzip -Z1 "$APK" | grep -Fx 'assets/runtime/rea-package-lock.json'
