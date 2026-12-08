@@ -250,48 +250,7 @@ public final class BuddyRuntimeService extends Service {
         boolean reaPreference = prefs.getBoolean("rea_enabled", true);
         boolean legacyReaConflict = hasLegacyReaConflict();
         boolean reaRuntimeReady = !reaPreference;
-        boolean desiredReaChannel;
         try {
-            if (reaPreference && !legacyReaConflict && reaRecovery.canRetry()) {
-                try {
-                    ReaRuntimeInstaller.ensureReady(getApplicationContext(), message -> {
-                        if (!stopping) updateNotification(getString(R.string.runtime_notification_rea_installing, message));
-                    });
-                    reaRuntimeReady = ReaRuntimeInstaller.isReady(this);
-                    if (!reaRuntimeReady) throw new IllegalStateException("REA runtime did not pass its live verification");
-                } catch (Exception reaError) {
-                    reaRuntimeReady = false;
-                    setReaPersistentState("DEGRADED", "REA 6.5.0 recovery failed; base Buddy tunnel and independent helpers will continue: " + safeMessage(reaError));
-                }
-            } else if (reaPreference && !legacyReaConflict && !reaRecovery.canRetry()) {
-                reaRuntimeReady = ReaRuntimeInstaller.isVerified(this);
-                setReaPersistentState("RETRY_LIMIT_REACHED",
-                        "REA recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
-            } else if (legacyReaConflict) {
-                setReaPersistentState("EXTERNAL_CONFLICT",
-                        "Legacy REA-Termux-Android is active; only the internal REA channel is withheld.");
-            } else {
-                setReaPersistentState("DISABLED", "REA channel disabled by preference.");
-            }
-            if (stopping || Thread.currentThread().isInterrupted()) return;
-            desiredReaChannel = RuntimeStartupPolicy.shouldEnableReaChannel(
-                    reaPreference, reaRuntimeReady, legacyReaConflict, reaChannelConfigured);
-            boolean mainReadyForReaProfile = supervisor != null && supervisor.isReady();
-            boolean reaProfileMismatch = reaChannelConfigured != desiredReaChannel;
-            if (reaProfileMismatch) {
-                if (RuntimeStartupPolicy.shouldRestartForReaChannelChange(
-                        mainReadyForReaProfile, desiredReaChannel, reaChannelConfigured) && executor != null) {
-                    executor.execute(() -> {
-                        if (stopping || supervisor == null) return;
-                        if (supervisor.isReady()) supervisor.stop();
-                        reaChannelConfigured = false;
-                        scheduleAttempt(0);
-                    });
-                } else {
-                    reaChannelConfigured = false;
-                    if (!hasLegacyMainConflict() && !hasLegacyReaConflict()) scheduleAttempt(0);
-                }
-            }
             // Install each helper payload in its own transaction so one failure cannot block the other.
             boolean bridgePayloadReady = bridgeRecovery.canRetry();
             if (bridgePayloadReady) try {
@@ -404,6 +363,46 @@ public final class BuddyRuntimeService extends Service {
                     bridgeRemoteVerified = false;
                     bridgeReady = false;
                     setBridgePersistentState("ERROR", "Bridge startup failed: " + safeMessage(bridgeError));
+                }
+            }
+            if (reaPreference && !legacyReaConflict && reaRecovery.canRetry()) {
+                try {
+                    ReaRuntimeInstaller.ensureReady(getApplicationContext(), message -> {
+                        if (!stopping) updateNotification(getString(R.string.runtime_notification_rea_installing, message));
+                    });
+                    reaRuntimeReady = ReaRuntimeInstaller.isReady(this);
+                    if (!reaRuntimeReady) throw new IllegalStateException("REA runtime did not pass its live verification");
+                } catch (Exception reaError) {
+                    reaRuntimeReady = false;
+                    setReaPersistentState("DEGRADED", "REA 6.5.0 recovery failed; base Buddy tunnel and independent helpers will continue: " + safeMessage(reaError));
+                }
+            } else if (reaPreference && !legacyReaConflict && !reaRecovery.canRetry()) {
+                reaRuntimeReady = ReaRuntimeInstaller.isVerified(this);
+                setReaPersistentState("RETRY_LIMIT_REACHED",
+                        "REA recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
+            } else if (legacyReaConflict) {
+                setReaPersistentState("EXTERNAL_CONFLICT",
+                        "Legacy REA-Termux-Android is active; only the internal REA channel is withheld.");
+            } else {
+                setReaPersistentState("DISABLED", "REA channel disabled by preference.");
+            }
+            if (stopping || Thread.currentThread().isInterrupted()) return;
+            boolean desiredReaChannel = RuntimeStartupPolicy.shouldEnableReaChannel(
+                    reaPreference, reaRuntimeReady, legacyReaConflict, reaChannelConfigured);
+            boolean mainReadyForReaProfile = supervisor != null && supervisor.isReady();
+            boolean reaProfileMismatch = reaChannelConfigured != desiredReaChannel;
+            if (reaProfileMismatch) {
+                if (RuntimeStartupPolicy.shouldRestartForReaChannelChange(
+                        mainReadyForReaProfile, desiredReaChannel, reaChannelConfigured) && executor != null) {
+                    executor.execute(() -> {
+                        if (stopping || supervisor == null) return;
+                        if (supervisor.isReady()) supervisor.stop();
+                        reaChannelConfigured = false;
+                        scheduleAttempt(0);
+                    });
+                } else {
+                    reaChannelConfigured = false;
+                    if (!hasLegacyMainConflict() && !hasLegacyReaConflict()) scheduleAttempt(0);
                 }
             }
             if (stopping || Thread.currentThread().isInterrupted()) return;
