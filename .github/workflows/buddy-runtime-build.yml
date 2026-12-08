@@ -1,6 +1,13 @@
 name: Buddy internal runtime candidate
 
 on:
+  push:
+    branches: [fix/internal-runtime-signing-and-key-ui-20261208]
+    paths:
+      - "app/**"
+      - "native/**"
+      - "scripts/**"
+      - ".github/workflows/buddy-runtime-build.yml"
   pull_request:
     branches: [main, feature/buddy-internal-tunnels-recovery-20261207]
     paths:
