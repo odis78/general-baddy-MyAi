@@ -570,11 +570,11 @@ public final class BuddyRuntimeService extends Service {
             } else {
                 long delay = Long.MAX_VALUE;
                 if (reaNeedsBootstrap && !legacyReaConflict && reaRecovery.canRetry())
-                    delay = Math.min(delay, reaRecovery.nextDelayMillis());
+                    delay = Math.min(delay, reaRecovery.peekNextDelayMillis());
                 if (!bridgeReady && !bridgeConflict && bridgeRecovery.canRetry())
-                    delay = Math.min(delay, bridgeRecovery.nextDelayMillis());
+                    delay = Math.min(delay, bridgeRecovery.peekNextDelayMillis());
                 if (!droidReady && !droidConflict && droidMcpRecovery.canRetry())
-                    delay = Math.min(delay, droidMcpRecovery.nextDelayMillis());
+                    delay = Math.min(delay, droidMcpRecovery.peekNextDelayMillis());
                 if (delay != Long.MAX_VALUE) {
                     updateNotification(getString(R.string.runtime_notification_rea_retry,
                             Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
