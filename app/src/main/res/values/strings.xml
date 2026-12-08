@@ -3562,7 +3562,7 @@
     <string name="setup_control_plane_key_info">Add or replace the tunnel API key inside Buddy. Termux is not required.</string>
     <string name="setup_control_plane_key_button">Manage API Key</string>
     <string name="runtime_api_key_label">Tunnel control-plane API key</string>
-    <string name="runtime_api_key_hint">Imported locally from Termux into Android Keystore.</string>
+    <string name="runtime_api_key_hint">Saved securely in Android Keystore.</string>
     <string name="runtime_api_key_saved">Control-plane key imported and encrypted in Android Keystore.</string>
     <string name="runtime_auto_start">Start after reboot</string>
     <string name="runtime_auto_start_info">Best effort. Android may delay startup if Buddy is battery-restricted.</string>
@@ -3586,12 +3586,12 @@
     <string name="runtime_notification_rea_installing">Buddy connected. %1$s</string>
     <string name="runtime_notification_rea_retry">Buddy is active. REA tools retry in %1$d s.</string>
     <string name="runtime_notification_retry">Connection not ready. Retrying in %1$d s.</string>
-    <string name="runtime_notification_setup">Run the private credential migration script from Termux, then open Buddy Runtime Settings. Tunnel IDs and ports are managed internally.</string>
+    <string name="runtime_notification_setup">Add or replace the API Key in Buddy Runtime Settings, then start the internal runtime. Tunnel IDs and ports are managed internally.</string>
     <string name="runtime_notification_stop">Stop</string>
     <string name="runtime_toast_saved">Runtime settings saved.</string>
     <string name="runtime_toast_started">Runtime start requested.</string>
     <string name="runtime_toast_stopped">Runtime stop requested.</string>
-    <string name="runtime_missing_api_key">Run the private credential migration script from Termux, then reopen Buddy Runtime Settings.</string>
+    <string name="runtime_missing_api_key">Add or replace the API Key directly in Buddy Runtime Settings.</string>
     <string name="runtime_api_key_not_saved">No control-plane key has been imported yet.</string>
     <string name="runtime_grant_file_access">Grant all-files access</string>
     <string name="runtime_file_access_settings_unavailable">Android could not open the all-files access settings.</string>
