@@ -171,9 +171,24 @@ final class Linux {
             }
         });
         reader.start();
-        boolean done = p.waitFor(timeoutSec, TimeUnit.SECONDS);
-        if (!done) killTree(p);
-        reader.join(2000);
+        boolean done;
+        try {
+            done = p.waitFor(timeoutSec, TimeUnit.SECONDS);
+            if (!done) killTree(p);
+            reader.join(2000);
+        } catch (InterruptedException interrupted) {
+            // PRoot may have spawned children which outlive the Java Process. Reap the complete tree
+            // before propagating cancellation so an interrupted install cannot leave apk/npm running.
+            killTree(p);
+            reader.interrupt();
+            try {
+                reader.join(500);
+            } catch (InterruptedException secondInterrupt) {
+                interrupted.addSuppressed(secondInterrupt);
+            }
+            Thread.currentThread().interrupt();
+            throw interrupted;
+        }
         String text;
         synchronized (out) {
             text = new String(out.toByteArray(), StandardCharsets.UTF_8);
