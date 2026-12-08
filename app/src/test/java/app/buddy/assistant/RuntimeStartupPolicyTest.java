@@ -4,11 +4,12 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class RuntimeStartupPolicyTest {
-    @Test public void baseTunnelCanStartRegardlessOfOptionalReaState() {
-        assertTrue(RuntimeStartupPolicy.shouldEnableReaChannel(true, true, false));
-        assertFalse(RuntimeStartupPolicy.shouldEnableReaChannel(true, false, false));
-        assertFalse(RuntimeStartupPolicy.shouldEnableReaChannel(true, true, true));
-        assertFalse(RuntimeStartupPolicy.shouldEnableReaChannel(false, false, false));
+    @Test public void enablesReaOnlyWhenReadyOrAlreadyConfigured() {
+        assertTrue(RuntimeStartupPolicy.shouldEnableReaChannel(true, true, false, false));
+        assertFalse(RuntimeStartupPolicy.shouldEnableReaChannel(true, false, false, false));
+        assertTrue(RuntimeStartupPolicy.shouldEnableReaChannel(true, false, false, true));
+        assertFalse(RuntimeStartupPolicy.shouldEnableReaChannel(true, true, true, true));
+        assertFalse(RuntimeStartupPolicy.shouldEnableReaChannel(false, true, false, true));
     }
 
     @Test public void doesNotRestartAHealthyProfileWhenPreferenceMatches() {
