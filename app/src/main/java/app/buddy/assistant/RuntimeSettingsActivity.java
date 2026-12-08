@@ -182,7 +182,7 @@ public final class RuntimeSettingsActivity extends Screen {
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(R.string.runtime_add_api_key)
                 .setView(content)
-                .setNegativeButton(R.string.cancel, null)
+                .setNegativeButton(R.string.onphone_cancel, null)
                 .setPositiveButton(R.string.runtime_api_key_save, null)
                 .create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
