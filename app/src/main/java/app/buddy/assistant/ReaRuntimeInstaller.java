@@ -108,6 +108,7 @@ final class ReaRuntimeInstaller {
                 + "src_hash=\"$(cd \"$src\" && find . -type f -exec sha256sum {} \\; | sort | sha256sum)\"; "
                 + "dst_hash=\"$(cd \"$dst\" && find . -type f -exec sha256sum {} \\; | sort | sha256sum)\"; "
                 + "if [ \"$src_hash\" = \"$dst_hash\" ]; then same=1; fi; fi; "
+                + "backup=\"\"; "
                 + "if [ \"$same\" -ne 1 ]; then "
                 + "stage=\"\"; backup=\"\"; preserve_stage=0; "
                 + "cleanup_skill_stage() { rc=$?; trap - EXIT; "
