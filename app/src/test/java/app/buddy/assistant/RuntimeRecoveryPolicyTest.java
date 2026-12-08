@@ -33,6 +33,27 @@ public class RuntimeRecoveryPolicyTest {
         assertTrue(policy.canRetry());
     }
 
+    @Test public void componentBudgetsAreIndependent() {
+        RuntimeRecoveryPolicy rea = new RuntimeRecoveryPolicy(1000, 8000);
+        RuntimeRecoveryPolicy bridge = new RuntimeRecoveryPolicy(1000, 8000);
+        RuntimeRecoveryPolicy droid = new RuntimeRecoveryPolicy(1000, 8000);
+
+        for (int i = 0; i < RuntimeRecoveryPolicy.MAX_ATTEMPTS; i++) {
+            rea.nextDelayMillis();
+        }
+
+        assertFalse(rea.canRetry());
+        assertTrue(bridge.canRetry());
+        assertTrue(droid.canRetry());
+        assertEquals(0, bridge.failures());
+        assertEquals(0, droid.failures());
+
+        bridge.nextDelayMillis();
+        assertEquals(1, bridge.failures());
+        assertEquals(0, droid.failures());
+        assertEquals(0, rea.failures() - RuntimeRecoveryPolicy.MAX_ATTEMPTS);
+    }
+
     @Test public void rejectsInvalidDelayBounds() {
         try {
             new RuntimeRecoveryPolicy(0, 1000);
