@@ -33,6 +33,16 @@ public class RuntimeRecoveryPolicyTest {
         assertTrue(policy.canRetry());
     }
 
+    @Test public void peekingAtNextDelayDoesNotConsumeRetryBudget() {
+        RuntimeRecoveryPolicy policy = new RuntimeRecoveryPolicy(1000, 8000);
+        assertEquals(1000, policy.peekNextDelayMillis());
+        assertEquals(0, policy.failures());
+        assertEquals(1000, policy.nextDelayMillis());
+        assertEquals(1, policy.failures());
+        assertEquals(2000, policy.peekNextDelayMillis());
+        assertEquals(1, policy.failures());
+    }
+
     @Test public void componentBudgetsAreIndependent() {
         RuntimeRecoveryPolicy rea = new RuntimeRecoveryPolicy(1000, 8000);
         RuntimeRecoveryPolicy bridge = new RuntimeRecoveryPolicy(1000, 8000);
