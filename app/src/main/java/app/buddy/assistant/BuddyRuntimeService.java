@@ -92,6 +92,8 @@ public final class BuddyRuntimeService extends Service {
             return START_NOT_STICKY;
         }
         promoteToForeground(getString(R.string.runtime_notification_starting));
+        if (recovery != null && recovery.isExhausted()) recovery.reset();
+        if (reaRecovery != null && reaRecovery.isExhausted()) reaRecovery.reset();
         scheduleAttempt(0);
         return START_STICKY;
     }
