@@ -455,6 +455,9 @@ public final class BuddyRuntimeService extends Service {
                 updateNotification(getString(R.string.runtime_notification_rea_retry,
                         Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
                 scheduleReaAttempt(delay);
+            } else if (!reaChannelConfigured) {
+                setReaPersistentState("RETRY_LIMIT_REACHED",
+                        "Helper orchestration recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
             }
         }
     }
