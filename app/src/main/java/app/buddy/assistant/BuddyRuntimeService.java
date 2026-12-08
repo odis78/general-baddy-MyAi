@@ -38,6 +38,7 @@ public final class BuddyRuntimeService extends Service {
     private RuntimeRecoveryPolicy reaRecovery;
     private RuntimeRecoveryPolicy bridgeRecovery;
     private RuntimeRecoveryPolicy droidMcpRecovery;
+    private RuntimeRecoveryPolicy helperOrchestrationRecovery;
     private volatile boolean stopping;
     private final RuntimeLifecycleGate helperLifecycle = new RuntimeLifecycleGate();
     private boolean retryScheduled;
@@ -81,6 +82,7 @@ public final class BuddyRuntimeService extends Service {
         reaRecovery = new RuntimeRecoveryPolicy(5000, 120000);
         bridgeRecovery = new RuntimeRecoveryPolicy(5000, 120000);
         droidMcpRecovery = new RuntimeRecoveryPolicy(5000, 120000);
+        helperOrchestrationRecovery = new RuntimeRecoveryPolicy(5000, 120000);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -100,6 +102,7 @@ public final class BuddyRuntimeService extends Service {
         if (reaRecovery != null && reaRecovery.isExhausted()) reaRecovery.reset();
         if (bridgeRecovery != null && bridgeRecovery.isExhausted()) bridgeRecovery.reset();
         if (droidMcpRecovery != null && droidMcpRecovery.isExhausted()) droidMcpRecovery.reset();
+        if (helperOrchestrationRecovery != null && helperOrchestrationRecovery.isExhausted()) helperOrchestrationRecovery.reset();
         scheduleAttempt(0);
         return START_STICKY;
     }
@@ -229,13 +232,14 @@ public final class BuddyRuntimeService extends Service {
     }
 
     private boolean canRetryAnyHelper() {
-        if (stopping || reaRecovery == null || bridgeRecovery == null || droidMcpRecovery == null) return false;
+        if (stopping || reaRecovery == null || bridgeRecovery == null || droidMcpRecovery == null
+                || helperOrchestrationRecovery == null) return false;
         android.content.SharedPreferences prefs = getSharedPreferences("runtime", MODE_PRIVATE);
         boolean reaNeeded = prefs.getBoolean("rea_enabled", true) && !hasLegacyReaConflict()
                 && reaRecovery.canRetry();
         boolean bridgeNeeded = !hasLegacyBridgeConflict() && bridgeRecovery.canRetry();
         boolean droidNeeded = !hasLegacyDroidMcpConflict() && droidMcpRecovery.canRetry();
-        return reaNeeded || bridgeNeeded || droidNeeded;
+        return reaNeeded || bridgeNeeded || droidNeeded || helperOrchestrationRecovery.canRetry();
     }
 
     private void attemptReaStart() {
@@ -401,6 +405,7 @@ public final class BuddyRuntimeService extends Service {
                 }
             }
             if (stopping || Thread.currentThread().isInterrupted()) return;
+            helperOrchestrationRecovery.reset();
             long nextHelperDelay = Long.MAX_VALUE;
             if (bridgeReady || hasLegacyBridgeConflict()) bridgeRecovery.reset();
             else if (bridgeRecovery.canRetry()) nextHelperDelay = Math.min(nextHelperDelay, bridgeRecovery.nextDelayMillis());
@@ -445,14 +450,8 @@ public final class BuddyRuntimeService extends Service {
                 setReaPersistentState("BOOTSTRAP_INTERRUPTED", message);
             }
             Log.w(TAG, "Buddy-local helper bootstrap interrupted: " + message);
-            long delay = Long.MAX_VALUE;
-            if (reaRecovery.canRetry() && prefs.getBoolean("rea_enabled", true) && !legacyReaConflict)
-                delay = Math.min(delay, reaRecovery.nextDelayMillis());
-            if (bridgeRecovery.canRetry() && !hasLegacyBridgeConflict())
-                delay = Math.min(delay, bridgeRecovery.nextDelayMillis());
-            if (droidMcpRecovery.canRetry() && !hasLegacyDroidMcpConflict())
-                delay = Math.min(delay, droidMcpRecovery.nextDelayMillis());
-            if (delay != Long.MAX_VALUE) {
+            long delay = helperOrchestrationRecovery.nextDelayMillis();
+            if (helperOrchestrationRecovery.canRetry()) {
                 updateNotification(getString(R.string.runtime_notification_rea_retry,
                         Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
                 scheduleReaAttempt(delay);
