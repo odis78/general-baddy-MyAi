@@ -4,11 +4,11 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class RuntimeStartupPolicyTest {
-    @Test public void defersCombinedMainProfileUntilReaIsReadyAndLegacyRouteIsFree() {
-        assertTrue(RuntimeStartupPolicy.deferMainUntilReaReady(true, false, false));
-        assertTrue(RuntimeStartupPolicy.deferMainUntilReaReady(true, true, true));
-        assertFalse(RuntimeStartupPolicy.deferMainUntilReaReady(true, true, false));
-        assertFalse(RuntimeStartupPolicy.deferMainUntilReaReady(false, false, false));
+    @Test public void baseTunnelCanStartRegardlessOfOptionalReaState() {
+        assertTrue(RuntimeStartupPolicy.shouldEnableReaChannel(true, true, false));
+        assertFalse(RuntimeStartupPolicy.shouldEnableReaChannel(true, false, false));
+        assertFalse(RuntimeStartupPolicy.shouldEnableReaChannel(true, true, true));
+        assertFalse(RuntimeStartupPolicy.shouldEnableReaChannel(false, false, false));
     }
 
     @Test public void doesNotRestartAHealthyProfileWhenPreferenceMatches() {
@@ -20,12 +20,5 @@ public class RuntimeStartupPolicyTest {
         assertTrue(RuntimeStartupPolicy.shouldRestartForReaChannelChange(true, true, false));
         assertTrue(RuntimeStartupPolicy.shouldRestartForReaChannelChange(true, false, true));
         assertFalse(RuntimeStartupPolicy.shouldRestartForReaChannelChange(false, true, false));
-    }
-
-    @Test public void addsOrRemovesOptionalReaChannelOnlyWhenTheMainProfileIsRunning() {
-        assertTrue(RuntimeStartupPolicy.shouldRestartForReaChannelChange(true, false, true));
-        assertTrue(RuntimeStartupPolicy.shouldRestartForReaChannelChange(true, true, false));
-        assertFalse(RuntimeStartupPolicy.shouldRestartForReaChannelChange(false, false, true));
-        assertFalse(RuntimeStartupPolicy.shouldRestartForReaChannelChange(true, true, true));
     }
 }
