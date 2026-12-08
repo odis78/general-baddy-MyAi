@@ -51,7 +51,7 @@ public class RuntimeRecoveryPolicyTest {
         bridge.nextDelayMillis();
         assertEquals(1, bridge.failures());
         assertEquals(0, droid.failures());
-        assertEquals(0, rea.failures() - RuntimeRecoveryPolicy.MAX_ATTEMPTS);
+        assertEquals(RuntimeRecoveryPolicy.MAX_ATTEMPTS, rea.failures());
     }
 
     @Test public void rejectsInvalidDelayBounds() {
