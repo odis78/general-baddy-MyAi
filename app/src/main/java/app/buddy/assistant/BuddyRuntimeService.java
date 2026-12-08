@@ -130,8 +130,7 @@ public final class BuddyRuntimeService extends Service {
                 return;
             }
             boolean reaReadyForChannel = ReaRuntimeInstaller.isReady(this);
-            boolean desiredReaChannel = RuntimeStartupPolicy.shouldEnableReaChannel(reaPreference, reaReadyForChannel, legacyReaConflict)
-                    || (reaPreference && reaChannelConfigured && !legacyReaConflict);
+            boolean desiredReaChannel = RuntimeStartupPolicy.shouldEnableReaChannel(reaPreference, reaReadyForChannel, legacyReaConflict, reaChannelConfigured);
             if (RuntimeStartupPolicy.shouldRestartForReaChannelChange(
                     supervisor.isProcessAlive(), desiredReaChannel, reaChannelConfigured)) supervisor.stop();
             if (!supervisor.isReady()) mainRemoteVerified = false;
@@ -251,8 +250,7 @@ public final class BuddyRuntimeService extends Service {
             }
             if (stopping || Thread.currentThread().isInterrupted()) return;
             desiredReaChannel = RuntimeStartupPolicy.shouldEnableReaChannel(
-                    reaPreference, reaRuntimeReady, legacyReaConflict)
-                    || (reaPreference && reaChannelConfigured && !legacyReaConflict);
+                    reaPreference, reaRuntimeReady, legacyReaConflict, reaChannelConfigured);
             boolean mainReadyForReaProfile = supervisor != null && supervisor.isReady();
             boolean reaProfileMismatch = reaChannelConfigured != desiredReaChannel;
             if (reaProfileMismatch) {
