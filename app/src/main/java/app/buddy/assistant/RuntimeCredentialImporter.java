@@ -25,9 +25,10 @@ final class RuntimeCredentialImporter {
         for (int i = 0; i < key.length(); i++) {
             if (Character.isWhitespace(key.charAt(i)) || Character.isISOControl(key.charAt(i))) return Result.INVALID;
         }
+        File pending = new File(context.getFilesDir(), "runtime-import/control-plane-key");
+        if (pending.exists() && !erasePendingFile(pending)) return Result.FAILED;
         try {
             Secrets.put(context, RuntimeProcessLauncher.API_KEY_SECRET, key);
-            erasePendingFile(new File(context.getFilesDir(), "runtime-import/control-plane-key"));
             return Result.SAVED;
         } catch (Exception ignored) {
             return Result.FAILED;
@@ -36,16 +37,17 @@ final class RuntimeCredentialImporter {
         }
     }
 
-    private static void erasePendingFile(File file) {
-        if (!file.isFile()) return;
+    private static boolean erasePendingFile(File file) {
+        if (!file.exists()) return true;
+        if (!file.isFile()) return false;
         try {
             long length = file.length();
             try (FileOutputStream out = new FileOutputStream(file, false)) {
                 byte[] zeros = new byte[(int) Math.min(Math.max(length, 1), 8192)];
                 out.write(zeros); out.flush(); out.getFD().sync(); Arrays.fill(zeros, (byte) 0);
             }
-        } catch (Exception ignored) { return; }
-        file.delete();
+        } catch (Exception ignored) { return false; }
+        return !file.exists() || file.delete();
     }
     static Result importPending(Context context) {
         File file = new File(context.getFilesDir(), "runtime-import/control-plane-key");
