@@ -28,12 +28,34 @@ final class RuntimeCredentialImporter {
         File pending = new File(context.getFilesDir(), "runtime-import/control-plane-key");
         if (pending.exists() && !erasePendingFile(pending)) return Result.FAILED;
         try {
+            String current = Secrets.get(context, RuntimeProcessLauncher.API_KEY_SECRET);
+            if (current != null && !current.equals(key)) {
+                Secrets.put(context, RuntimeProcessLauncher.API_KEY_BACKUP_SECRET, current);
+            }
             Secrets.put(context, RuntimeProcessLauncher.API_KEY_SECRET, key);
             return Result.SAVED;
         } catch (Exception ignored) {
             return Result.FAILED;
         } finally {
             key = null;
+        }
+    }
+
+    static boolean hasPreviousKey(Context context) {
+        String previous = Secrets.get(context, RuntimeProcessLauncher.API_KEY_BACKUP_SECRET);
+        return previous != null && !previous.isEmpty();
+    }
+
+    static boolean restorePreviousKey(Context context) {
+        String previous = Secrets.get(context, RuntimeProcessLauncher.API_KEY_BACKUP_SECRET);
+        if (previous == null || previous.isEmpty()) return false;
+        try {
+            Secrets.put(context, RuntimeProcessLauncher.API_KEY_SECRET, previous);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            previous = null;
         }
     }
 
