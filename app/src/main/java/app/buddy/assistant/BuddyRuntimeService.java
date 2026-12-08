@@ -239,7 +239,9 @@ public final class BuddyRuntimeService extends Service {
                 && reaRecovery.canRetry();
         boolean bridgeNeeded = !hasLegacyBridgeConflict() && bridgeRecovery.canRetry();
         boolean droidNeeded = !hasLegacyDroidMcpConflict() && droidMcpRecovery.canRetry();
-        return reaNeeded || bridgeNeeded || droidNeeded || helperOrchestrationRecovery.canRetry();
+        boolean orchestrationRetryNeeded = helperOrchestrationRecovery.failures() > 0
+                && helperOrchestrationRecovery.canRetry();
+        return reaNeeded || bridgeNeeded || droidNeeded || orchestrationRetryNeeded;
     }
 
     private void attemptReaStart() {
