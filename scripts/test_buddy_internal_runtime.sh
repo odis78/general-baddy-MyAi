@@ -70,7 +70,12 @@ grep -Fq 'RuntimeCredentialImporter.importPending(app)' app/src/main/java/app/bu
 grep -Fq 'runtime-import/control-plane-key' app/src/main/java/app/buddy/assistant/RuntimeCredentialImporter.java
 grep -Fq 'Secrets.put(context, RuntimeProcessLauncher.API_KEY_SECRET, key)' app/src/main/java/app/buddy/assistant/RuntimeCredentialImporter.java
 grep -Fq 'runtime_import_api_key' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
-! grep -Eq 'ClipboardManager|copySavedApiKey|EditText' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
+grep -Fq 'runtime_add_api_key' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
+grep -Fq 'RuntimeCredentialImporter.saveDirect(this' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
+grep -Fq 'PasswordTransformationMethod.getInstance()' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
+grep -Fq 'Secrets.put(context, RuntimeProcessLauncher.API_KEY_SECRET, key)' app/src/main/java/app/buddy/assistant/RuntimeCredentialImporter.java
+grep -Fq 'setup_control_plane_key_button' app/src/main/java/app/buddy/assistant/SetupActivity.java
+! grep -Eq 'ClipboardManager|copySavedApiKey' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
 grep -Fq 'applicationIdSuffix = ".internal"' app/build.gradle.kts
 grep -Fq 'android:authorities="${applicationId}.files"' "$MANIFEST"
 grep -Fq 'getPackageName() + ".files"' app/src/main/java/app/buddy/assistant/FilesProvider.java
