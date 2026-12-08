@@ -25,7 +25,7 @@ final class ReaRuntimeInstaller {
     static final String DROIDMCP_ASSET = "runtime/droidmcp-filesystem-0.4.0.mjs";
     static final String DROIDMCP_SHA256 = "75156254216e1b524d9e5eaac03fe113b432529a9bd1009e8698558c8d03a265";
     static final String REA_PROBE_ASSET = "runtime/rea_tools_list_probe.mjs";
-    static final String REA_PROBE_SHA256 = "251a810b76473bcfd41aee8f8a35c97e9e93c6ee0df614106fa3d407cf716fd3";
+    static final String REA_PROBE_SHA256 = "f07c976c693e933a7c8b7e418fb609e1c4f7be231c0381bc81f31e5aa5368ec4";
     static final String REA_SOURCE_COMMIT = "3b79af28e80785afce9f5998d8f03289402a1847";
     private static volatile String verifiedRuntimeMarker;
     private static volatile String repairAttemptedForMarker;
