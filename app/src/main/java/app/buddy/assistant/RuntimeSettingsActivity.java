@@ -27,6 +27,7 @@ import static app.buddy.assistant.Ui.*;
 public final class RuntimeSettingsActivity extends Screen {
     private Button importKey;
     private Button addKey;
+    private Button restoreKey;
     private Switch autoStart;
     private TextView savedKey;
     private TextView status;
@@ -59,6 +60,9 @@ public final class RuntimeSettingsActivity extends Screen {
         body.addView(addKey, topGap(6));
         addKey.setOnClickListener(v -> promptForApiKey());
         body.addView(text(this, getString(R.string.runtime_add_api_key_info), 12, MUTED), topGap(4));
+        restoreKey = button(this, getString(R.string.runtime_restore_previous_key), false);
+        body.addView(restoreKey, topGap(8));
+        restoreKey.setOnClickListener(v -> confirmRestorePreviousKey());
         importKey = button(this, getString(R.string.runtime_import_api_key), false);
         body.addView(importKey, topGap(8));
         importKey.setOnClickListener(v -> importPendingKey(true));
@@ -166,6 +170,22 @@ public final class RuntimeSettingsActivity extends Screen {
         return true;
     }
 
+    private void confirmRestorePreviousKey() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.runtime_restore_previous_key)
+                .setMessage(R.string.runtime_restore_previous_key_info)
+                .setNegativeButton(R.string.onphone_cancel, null)
+                .setPositiveButton(R.string.runtime_restore_action, (dialog, which) -> {
+                    if (RuntimeCredentialImporter.restorePreviousKey(this)) {
+                        Toast.makeText(this, R.string.runtime_previous_key_restored, Toast.LENGTH_LONG).show();
+                        refreshStatus();
+                    } else {
+                        Toast.makeText(this, R.string.runtime_key_import_failed, Toast.LENGTH_LONG).show();
+                    }
+                })
+                .show();
+    }
+
     private void promptForApiKey() {
         EditText field = new EditText(this);
         field.setSingleLine(true);
@@ -240,6 +260,9 @@ public final class RuntimeSettingsActivity extends Screen {
         String reaDetail = getSharedPreferences("runtime", MODE_PRIVATE).getString("rea_detail", "");
         reaStatus.setText(getString(R.string.runtime_rea_status_detail,
                 reaDetail.isEmpty() ? reaState : reaState + " · " + reaDetail));
+        if (restoreKey != null) {
+            restoreKey.setVisibility(RuntimeCredentialImporter.hasPreviousKey(this) ? View.VISIBLE : View.GONE);
+        }
         if (grantStorageAccess != null) {
             boolean needsAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager();
             grantStorageAccess.setVisibility(needsAccess ? View.VISIBLE : View.GONE);
