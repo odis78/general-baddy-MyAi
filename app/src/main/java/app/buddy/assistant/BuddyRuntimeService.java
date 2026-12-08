@@ -409,11 +409,23 @@ public final class BuddyRuntimeService extends Service {
             helperOrchestrationRecovery.reset();
             long nextHelperDelay = Long.MAX_VALUE;
             if (bridgeReady || hasLegacyBridgeConflict()) bridgeRecovery.reset();
-            else if (bridgeRecovery.canRetry()) nextHelperDelay = Math.min(nextHelperDelay, bridgeRecovery.nextDelayMillis());
+            else {
+                if (bridgeRecovery.canRetry()) nextHelperDelay = Math.min(nextHelperDelay, bridgeRecovery.nextDelayMillis());
+                if (!bridgeRecovery.canRetry()) setBridgePersistentState("RETRY_LIMIT_REACHED",
+                        "Bridge recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
+            }
             if (droidReady || hasLegacyDroidMcpConflict()) droidMcpRecovery.reset();
-            else if (droidMcpRecovery.canRetry()) nextHelperDelay = Math.min(nextHelperDelay, droidMcpRecovery.nextDelayMillis());
+            else {
+                if (droidMcpRecovery.canRetry()) nextHelperDelay = Math.min(nextHelperDelay, droidMcpRecovery.nextDelayMillis());
+                if (!droidMcpRecovery.canRetry()) setDroidPersistentState("RETRY_LIMIT_REACHED",
+                        "DroidMCP recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
+            }
             if (!reaPreference || legacyReaConflict || reaRuntimeReady) reaRecovery.reset();
-            else if (reaRecovery.canRetry()) nextHelperDelay = Math.min(nextHelperDelay, reaRecovery.nextDelayMillis());
+            else {
+                if (reaRecovery.canRetry()) nextHelperDelay = Math.min(nextHelperDelay, reaRecovery.nextDelayMillis());
+                if (!reaRecovery.canRetry()) setReaPersistentState("RETRY_LIMIT_REACHED",
+                        "REA recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
+            }
 
             if (bridgeReady && droidReady) {
                 if (legacyReaConflict) {
@@ -506,8 +518,10 @@ public final class BuddyRuntimeService extends Service {
                 setReaPersistentState("DISABLED",
                         "REA 6.5.0 is installed; its main-tunnel channel is disabled by preference.");
             } else if (!reaRuntimeReady) {
-                setReaPersistentState("DEGRADED",
-                        "REA 6.5.0 is not currently live-verified; internal recovery is continuing.");
+                setReaPersistentState(reaRecovery.canRetry() ? "DEGRADED" : "RETRY_LIMIT_REACHED",
+                        reaRecovery.canRetry()
+                                ? "REA 6.5.0 is not currently live-verified; internal recovery is continuing."
+                                : "REA recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
             } else if (reaChannelConfigured) {
                 setReaPersistentState("CHANNEL_CONFIGURED",
                         "REA 6.5.0 is configured in the main Buddy tunnel; expected public catalog 207 tools / 6 prompts.");
@@ -524,18 +538,22 @@ public final class BuddyRuntimeService extends Service {
                 setBridgePersistentState("EXTERNAL_CONFLICT",
                         "Legacy Bridge health port 18080 is occupied; Buddy will not create a duplicate helper.");
             } else if (!bridgeReady) {
-                setBridgePersistentState("DEGRADED", bridgeSupervisor == null
-                        ? "Bridge supervisor unavailable"
-                        : bridgeSupervisor.diagnosticsSummary() + " · lastError=" + bridgeSupervisor.lastError());
+                setBridgePersistentState(bridgeRecovery.canRetry() ? "DEGRADED" : "RETRY_LIMIT_REACHED",
+                        bridgeRecovery.canRetry()
+                                ? (bridgeSupervisor == null ? "Bridge supervisor unavailable"
+                                        : bridgeSupervisor.diagnosticsSummary() + " · lastError=" + bridgeSupervisor.lastError())
+                                : "Bridge recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
             }
             if (droidConflict) {
                 droidRemoteVerified = false;
                 setDroidPersistentState("EXTERNAL_CONFLICT",
                         "One of the legacy Termux DroidMCP ports (33395/38879/44611) is occupied; Buddy stopped only its own duplicate helper.");
             } else if (!droidReady) {
-                setDroidPersistentState("DEGRADED", droidMcpSupervisor == null
-                        ? "DroidMCP supervisor unavailable"
-                        : droidMcpSupervisor.diagnosticsSummary() + " · lastError=" + droidMcpSupervisor.lastError());
+                setDroidPersistentState(droidMcpRecovery.canRetry() ? "DEGRADED" : "RETRY_LIMIT_REACHED",
+                        droidMcpRecovery.canRetry()
+                                ? (droidMcpSupervisor == null ? "DroidMCP supervisor unavailable"
+                                        : droidMcpSupervisor.diagnosticsSummary() + " · lastError=" + droidMcpSupervisor.lastError())
+                                : "DroidMCP recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
             }
             if (legacyMainConflict) {
                 setPersistentState("EXTERNAL_CONFLICT",
