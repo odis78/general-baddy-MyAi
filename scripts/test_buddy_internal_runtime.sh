@@ -70,6 +70,10 @@ grep -Fq 'RuntimeCredentialImporter.importPending(app)' app/src/main/java/app/bu
 grep -Fq 'runtime-import/control-plane-key' app/src/main/java/app/buddy/assistant/RuntimeCredentialImporter.java
 grep -Fq 'Secrets.put(context, RuntimeProcessLauncher.API_KEY_SECRET, key)' app/src/main/java/app/buddy/assistant/RuntimeCredentialImporter.java
 grep -Fq 'runtime_import_api_key' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
+grep -Fq 'runtime_restore_previous_key' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
+grep -Fq 'control_plane_api_key_backup' app/src/main/java/app/buddy/assistant/RuntimeCredentialImporter.java
+grep -Fq 'restorePreviousKey' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
+grep -Fq 'setup_control_plane_key_button' app/src/main/java/app/buddy/assistant/SetupActivity.java
 grep -Fq 'runtime_add_api_key' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
 grep -Fq 'RuntimeCredentialImporter.saveDirect(this' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
 grep -Fq 'PasswordTransformationMethod.getInstance()' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
