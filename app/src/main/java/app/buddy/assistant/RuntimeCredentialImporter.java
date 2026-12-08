@@ -49,7 +49,7 @@ final class RuntimeCredentialImporter {
     }
 
     static boolean restorePreviousKey(Context context) {
-        String previous = Secrets.get(context, RuntimeProcessLauncher.API_KEY_BACKUP_SECRET);
+        String previous = Secrets.get(context, BACKUP_SECRET);
         if (previous == null || previous.isEmpty()) return false;
         try {
             Secrets.put(context, RuntimeProcessLauncher.API_KEY_SECRET, previous);
