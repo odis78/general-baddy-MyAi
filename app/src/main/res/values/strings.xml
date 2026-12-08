@@ -3551,6 +3551,10 @@
     <string name="runtime_add_api_key_info">Enter the key directly in Buddy. It is saved in Android Keystore; no terminal or temporary plaintext file is used.</string>
     <string name="runtime_api_key_input_hint">Control Plane API Key</string>
     <string name="runtime_api_key_input_info">The key is hidden while entering. Buddy checks its format and saves it securely. Runtime status shows whether the server accepts it.</string>
+    <string name="runtime_restore_previous_key">Restore previous API Key</string>
+    <string name="runtime_restore_previous_key_info">Restore the last saved key if the replacement is not accepted by the Control Plane.</string>
+    <string name="runtime_restore_action">Restore previous key</string>
+    <string name="runtime_previous_key_restored">Previous API Key restored. Restart the internal runtime to use it.</string>
     <string name="runtime_api_key_save">Save securely</string>
     <string name="runtime_api_key_saved_direct">API Key saved securely in Android Keystore. Start or restart the internal runtime to use it.</string>
     <string name="runtime_api_key_input_invalid">The key format is invalid. Check the value and try again.</string>
