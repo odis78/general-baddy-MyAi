@@ -2,7 +2,7 @@ name: Buddy internal runtime candidate
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/buddy-internal-tunnels-recovery-20261207]
     paths:
       - "app/**"
       - "native/**"
