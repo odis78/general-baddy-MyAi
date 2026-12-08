@@ -218,7 +218,9 @@ public final class BuddyRuntimeService extends Service {
 
     private synchronized void scheduleReaAttempt(long delayMs) {
         if (helperExecutor == null || stopping || reaRetryScheduled) return;
-        if (!canRetryAnyHelper()) return;
+        // An immediate pass reconciles profile changes and records external conflicts.
+        // Delayed retries must respect each component's independent retry budget.
+        if (delayMs > 0 && !canRetryAnyHelper()) return;
         reaRetryScheduled = true;
         reaRetryTask = helperExecutor.schedule(() -> {
             synchronized (BuddyRuntimeService.this) { reaRetryScheduled = false; }
@@ -425,12 +427,14 @@ public final class BuddyRuntimeService extends Service {
                         reaPreference && !legacyReaConflict && reaChannelConfigured
                                 ? R.string.runtime_notification_ready_with_rea
                                 : R.string.runtime_notification_ready));
-                startReaMonitor();
             } else if (nextHelperDelay != Long.MAX_VALUE) {
                 updateNotification(getString(R.string.runtime_notification_rea_retry,
                         Math.max(1, TimeUnit.MILLISECONDS.toSeconds(nextHelperDelay))));
                 scheduleReaAttempt(nextHelperDelay);
             }
+            // Keep watching even when a helper is blocked by a legacy port or has exhausted retries.
+            // This lets the service notice when the conflict clears or a manual cycle resets budgets.
+            startReaMonitor();
         } catch (Exception e) {
             if (stopping) return;
             String message = safeMessage(e);
