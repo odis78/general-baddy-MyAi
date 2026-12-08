@@ -358,8 +358,19 @@ final class ReaRuntimeInstaller {
 
     /** Compatibility entrypoint; the two payload installations remain separate transactions. */
     static synchronized void ensureHelperServers(Context context) throws Exception {
-        ensureBridgeServer(context);
-        ensureDroidMcpServer(context);
+        Exception bridgeFailure = null;
+        try {
+            ensureBridgeServer(context);
+        } catch (Exception error) {
+            bridgeFailure = error;
+        }
+        try {
+            ensureDroidMcpServer(context);
+        } catch (Exception droidFailure) {
+            if (bridgeFailure != null) droidFailure.addSuppressed(bridgeFailure);
+            throw droidFailure;
+        }
+        if (bridgeFailure != null) throw bridgeFailure;
     }
 
     private static void ensureHelperServer(Context context, String assetName, String stagedName,
