@@ -190,20 +190,33 @@ jobs:
           test -n "$APK" && test -s "$APK"
           TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           "$TOOLS/aapt" dump badging "$APK" | grep -F "package: name='app.buddy.assistant.internal'"
-          "$TOOLS/apksigner" verify --verbose "$APK"
           mkdir -p signing-baseline/unpacked
           unzip -oq signing-baseline/buddy-internal-runtime.apk -d signing-baseline/unpacked
           BASELINE_APK="signing-baseline/unpacked/buddy-internal-runtime.apk"
           test -s "$BASELINE_APK"
-          "$TOOLS/apksigner" verify --verbose "$BASELINE_APK"
+          set +e
+          CURRENT_VERIFY_OUTPUT="$("$TOOLS/apksigner" verify --verbose "$APK" 2>&1)"
+          CURRENT_VERIFY_STATUS=$?
+          BASELINE_VERIFY_OUTPUT="$("$TOOLS/apksigner" verify --verbose "$BASELINE_APK" 2>&1)"
+          BASELINE_VERIFY_STATUS=$?
           BASELINE_CERT_OUTPUT="$("$TOOLS/apksigner" verify --print-certs "$BASELINE_APK" 2>&1)"
+          BASELINE_CERT_STATUS=$?
           CURRENT_CERT_OUTPUT="$("$TOOLS/apksigner" verify --print-certs "$APK" 2>&1)"
-          printf '%s\n' 'BASELINE_APKSIGNER_CERTIFICATE_OUTPUT_BEGIN'
+          CURRENT_CERT_STATUS=$?
+          set -e
+          printf 'CURRENT_VERIFY_STATUS=%s\n' "$CURRENT_VERIFY_STATUS"
+          printf '%s\n' "$CURRENT_VERIFY_OUTPUT"
+          printf 'BASELINE_VERIFY_STATUS=%s\n' "$BASELINE_VERIFY_STATUS"
+          printf '%s\n' "$BASELINE_VERIFY_OUTPUT"
+          printf 'BASELINE_CERT_STATUS=%s\n' "$BASELINE_CERT_STATUS"
           printf '%s\n' "$BASELINE_CERT_OUTPUT"
-          printf '%s\n' 'BASELINE_APKSIGNER_CERTIFICATE_OUTPUT_END'
-          printf '%s\n' 'CURRENT_APKSIGNER_CERTIFICATE_OUTPUT_BEGIN'
+          printf 'CURRENT_CERT_STATUS=%s\n' "$CURRENT_CERT_STATUS"
           printf '%s\n' "$CURRENT_CERT_OUTPUT"
-          printf '%s\n' 'CURRENT_APKSIGNER_CERTIFICATE_OUTPUT_END'
+          if [ "$CURRENT_VERIFY_STATUS" -ne 0 ] || [ "$BASELINE_VERIFY_STATUS" -ne 0 ] \
+              || [ "$BASELINE_CERT_STATUS" -ne 0 ] || [ "$CURRENT_CERT_STATUS" -ne 0 ]; then
+            echo "APK verification or signer extraction failed; refusing to publish the candidate."
+            exit 1
+          fi
           BASELINE_CERT="$(printf '%s\n' "$BASELINE_CERT_OUTPUT" | sed -nE 's/.*certificate[[:space:]]+SHA-256[[:space:]]+digest:[[:space:]]*([[:xdigit:]:]+).*/\1/ip' | head -n1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
           CURRENT_CERT="$(printf '%s\n' "$CURRENT_CERT_OUTPUT" | sed -nE 's/.*certificate[[:space:]]+SHA-256[[:space:]]+digest:[[:space:]]*([[:xdigit:]:]+).*/\1/ip' | head -n1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
           if [ -z "$BASELINE_CERT" ] || [ -z "$CURRENT_CERT" ]; then
