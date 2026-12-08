@@ -11,10 +11,42 @@ import java.util.Arrays;
 
 /** Imports a one-time private migration file into Android Keystore without displaying its contents. */
 final class RuntimeCredentialImporter {
-    enum Result { IMPORTED, NOT_FOUND, INVALID, FAILED }
+    enum Result { IMPORTED, SAVED, NOT_FOUND, INVALID, FAILED }
 
     private RuntimeCredentialImporter() {}
 
+    /** Saves a user-entered key directly to Android Keystore; no terminal or staging file is involved. */
+    static Result saveDirect(Context context, String supplied) {
+        if (supplied == null) return Result.INVALID;
+        String key = supplied.trim();
+        final String prefix = "CONTROL_PLANE_API_KEY=";
+        if (key.startsWith(prefix)) key = key.substring(prefix.length()).trim();
+        if (key.length() < 20 || key.length() > 8192) return Result.INVALID;
+        for (int i = 0; i < key.length(); i++) {
+            if (Character.isWhitespace(key.charAt(i)) || Character.isISOControl(key.charAt(i))) return Result.INVALID;
+        }
+        try {
+            Secrets.put(context, RuntimeProcessLauncher.API_KEY_SECRET, key);
+            erasePendingFile(new File(context.getFilesDir(), "runtime-import/control-plane-key"));
+            return Result.SAVED;
+        } catch (Exception ignored) {
+            return Result.FAILED;
+        } finally {
+            key = null;
+        }
+    }
+
+    private static void erasePendingFile(File file) {
+        if (!file.isFile()) return;
+        try {
+            long length = file.length();
+            try (FileOutputStream out = new FileOutputStream(file, false)) {
+                byte[] zeros = new byte[(int) Math.min(Math.max(length, 1), 8192)];
+                out.write(zeros); out.flush(); out.getFD().sync(); Arrays.fill(zeros, (byte) 0);
+            }
+        } catch (Exception ignored) { return; }
+        file.delete();
+    }
     static Result importPending(Context context) {
         File file = new File(context.getFilesDir(), "runtime-import/control-plane-key");
         if (!file.isFile()) return Result.NOT_FOUND;
