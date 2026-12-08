@@ -114,7 +114,7 @@ final class ReaRuntimeInstaller {
                 + "cleanup_skill_stage() { rc=$?; trap - EXIT; "
                 + "if [ \"$rc\" -ne 0 ]; then failure=\"$(mktemp /root/.buddy-rea-skill-stage-failure.XXXXXX 2>/dev/null || true)\"; "
                 + "if [ -n \"$failure\" ]; then echo \"exit=$rc stage=$stage backup=$backup\" > \"$failure\" || true; fi; fi; "
-                + "if [ -n \"$backup\" ] && [ -d \"$backup\" ] && [ -z \"$(ls -A \"$backup\" 2>/dev/null)\" ]; then rmdir \"$backup\" || true; fi; "
+                + "if [ -n \"$backup\" ] && [ -d \"$backup\" ] && [ -z \"$(ls -A \"$backup\" 2>/dev/null)\" ]; then  : fi; "
                 + "if [ -n \"$stage\" ] && [ \"$preserve_stage\" -eq 0 ]; then rm -rf \"$stage\" || true; fi; exit \"$rc\"; }; "
                 + "trap cleanup_skill_stage EXIT; "
                 + "stage=\"$(mktemp -d /root/.buddy-rea-skill-stage.XXXXXX)\"; "
@@ -443,7 +443,7 @@ final class ReaRuntimeInstaller {
                 + "cleanup_stage() { rc=$?; trap - EXIT; "
                 + "if [ \"$rc\" -ne 0 ]; then failure=\"$(mktemp /root/.buddy-runtime-stage-failure.XXXXXX 2>/dev/null || true)\"; "
                 + "if [ -n \"$failure\" ]; then echo \"exit=$rc stage=$stage backup=$backup\" > \"$failure\" || true; fi; fi; "
-                + "if [ \"$rc\" -ne 0 ] && [ -n \"$backup\" ] && [ -d \"$backup\" ] && [ -z \"$(ls -A \"$backup\" 2>/dev/null)\" ]; then rmdir \"$backup\" || true; fi; "
+                + "if [ \"$rc\" -ne 0 ] && [ -n \"$backup\" ] && [ -d \"$backup\" ] && [ -z \"$(ls -A \"$backup\" 2>/dev/null)\" ]; then  : fi; "
                 + "if [ \"$preserve_stage\" -eq 0 ]; then rm -rf \"$stage\" || true; fi; exit \"$rc\"; }; "
                 + "trap cleanup_stage EXIT; "
                 + "backup=\"$(mktemp -d /root/.buddy-runtime-backup.XXXXXX)\"; "
@@ -481,7 +481,7 @@ final class ReaRuntimeInstaller {
                 + "if [ -e /root/rea ] && ! mv /root/rea \"$stage/failed-rea\"; then rollback_failed=1; fi; "
                 + "if [ -e \"$backup/rea\" ] && ! mv \"$backup/rea\" /root/rea; then rollback_failed=1; fi; "
                 + "if [ \"$rollback_failed\" -ne 0 ]; then preserve_stage=1; fi; exit 1; fi; "
-                + "if [ -z \"$(ls -A \"$backup\" 2>/dev/null)\" ]; then rmdir \"$backup\" || true; backup=none; fi; "
+                + "if [ -z \"$(ls -A \"$backup\" 2>/dev/null)\" ]; then backup=none; fi; "
                 + "printf '%s\\n' 'REA_RUNTIME_INSTALL_COMMITTED=1' "
                 + "'PREVIOUS_RUNTIME_BACKUP='\"$backup\"";
     }
