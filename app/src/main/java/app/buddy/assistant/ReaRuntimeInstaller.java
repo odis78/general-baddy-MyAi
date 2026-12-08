@@ -136,7 +136,7 @@ final class ReaRuntimeInstaller {
                 + "src_hash=\"$(cd \"$src\" && find . -type f -exec sha256sum {} \\; | sort | sha256sum)\"; "
                 + "dst_hash=\"$(cd \"$dst\" && find . -type f -exec sha256sum {} \\; | sort | sha256sum)\"; "
                 + "test \"$src_hash\" = \"$dst_hash\"; "
-                + ":"; 
+                + ":" +
                 + "printf '%s\\n' 'REA_SKILL_READY=reverse-engineer-anything'";
         String output = Linux.exec(context, command, 45);
         if (!output.contains("REA_SKILL_READY=reverse-engineer-anything")
@@ -297,7 +297,7 @@ final class ReaRuntimeInstaller {
                  + "if [ -e /root/rea-source ]; then mv /root/rea-source \"$stage/failed-rea-source\" || preserve_stage=1; fi; "
                  + "if [ -n \"$backup\" ] && [ -e \"$backup/rea-source\" ]; then "
                  + "mv \"$backup/rea-source\" /root/rea-source || preserve_stage=1; fi; exit 1; fi; "
-                + ":"; 
+                + ":" +
                 + "echo REA_SOURCE_RECOVERED=" + REA_SOURCE_COMMIT;
         String output = Linux.exec(context, repair, 180);
         if (!output.contains("REA_SOURCE_RECOVERED=" + REA_SOURCE_COMMIT)
@@ -322,7 +322,7 @@ final class ReaRuntimeInstaller {
                 + "else rm -f \"$dst\" || true; fi; "
                 + "elif [ -n \"$backup\" ]; then :; fi; fi; "
                 + "if [ -n \"$tmp\" ]; then rm -f \"$tmp\" || true; fi; "
-                + "if [ -n \"$tmp\" ]; then rm -f \"$tmp\" || true; fi; exit \"$rc\"; }; "
+                + "exit \"$rc\"; }; "
                 + "trap cleanup_probe_install EXIT; "
                 + "if [ -L \"$dst\" ]; then echo 'Refusing REA probe symlink'; exit 1; fi; "
                 + "if [ -f \"$dst\" ] && [ \"$(sha256sum \"$dst\" | cut -d ' ' -f1)\" = \"$expected\" ]; then "
@@ -368,7 +368,7 @@ final class ReaRuntimeInstaller {
                 + "if [ -n \"$backup\" ]; then :; fi; }; "
                 + "install_helper /root/tmp/termux-bridge-0.1.3.mjs /root/bridge/server/index.mjs " + BRIDGE_SHA256 + "; "
                 + "install_helper /root/tmp/droidmcp-filesystem-0.4.0.mjs /root/droidmcp/server/index.mjs " + DROIDMCP_SHA256 + "; "
-                + ":"; 
+                + ":" +
                 + "printf '%s\\n' 'HELPER_SERVERS_READY=bridge-0.1.3;droidmcp-0.4.0'";
         String output;
         try {
