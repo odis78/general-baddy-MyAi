@@ -269,32 +269,22 @@ public final class BuddyRuntimeService extends Service {
                     if (!hasLegacyMainConflict() && !hasLegacyReaConflict()) scheduleAttempt(0);
                 }
             }
-            // Continue below: Bridge and DroidMCP are independent tunnels and must not wait for the main route.
+            // Install each helper payload in its own transaction so one failure cannot block the other.
+            boolean bridgePayloadReady = true;
             try {
-                ReaRuntimeInstaller.ensureHelperServers(getApplicationContext());
-            } catch (Exception helperError) {
-                String detail = safeMessage(helperError);
-                setBridgePersistentState("ERROR", "Bridge payload repair failed: " + detail);
-                setDroidPersistentState("ERROR", "DroidMCP payload repair failed: " + detail);
-                if (hasLegacyReaConflict()) {
-                    setReaPersistentState("EXTERNAL_CONFLICT",
-                            "Legacy REA-Termux-Android is active on port 41145; internal rea channel remains withheld. Helper payload repair is pending: " + detail);
-                } else if (desiredReaChannel && reaChannelConfigured) {
-                    setReaPersistentState("CHANNEL_CONFIGURED",
-                            "REA 6.5.0 remains configured and verified; optional helper payload repair is pending: " + detail);
-                } else if (desiredReaChannel) {
-                    setReaPersistentState("INSTALL_READY",
-                            "REA 6.5.0 is verified; main tunnel channel activation is pending. Helper payload repair: " + detail);
-                } else {
-                    setReaPersistentState("DISABLED",
-                            "Original REA 6.5.0 is installed and verified; its tunnel channel is disabled. Optional helper repair is pending: " + detail);
-                }
-                scheduleAttempt(0);
-                long delay = reaRecovery.nextDelayMillis();
-                scheduleReaAttempt(delay);
-                return;
+                ReaRuntimeInstaller.ensureBridgeServer(getApplicationContext());
+            } catch (Exception bridgePayloadError) {
+                bridgePayloadReady = false;
+                setBridgePersistentState("ERROR", "Bridge payload repair failed: " + safeMessage(bridgePayloadError));
             }
-            boolean sourceReady = !hasLegacyBridgeConflict();
+            boolean droidPayloadReady = true;
+            try {
+                ReaRuntimeInstaller.ensureDroidMcpServer(getApplicationContext());
+            } catch (Exception droidPayloadError) {
+                droidPayloadReady = false;
+                setDroidPersistentState("ERROR", "DroidMCP payload repair failed: " + safeMessage(droidPayloadError));
+            }
+            boolean sourceReady = bridgePayloadReady && !hasLegacyBridgeConflict();
             if (sourceReady) {
                 try {
                     ReaRuntimeInstaller.ensureSourceCheckout(getApplicationContext());
@@ -345,7 +335,7 @@ public final class BuddyRuntimeService extends Service {
             }
             if (stopping || Thread.currentThread().isInterrupted()) return;
             boolean droidReady;
-            if (hasLegacyDroidMcpConflict()) {
+            if (!droidPayloadReady) {\n                if (droidMcpSupervisor.isProcessAlive()) droidMcpSupervisor.stop();\n                droidRemoteVerified = false;\n                droidReady = false;\n            } else if (hasLegacyDroidMcpConflict()) {
                 if (droidMcpSupervisor.isProcessAlive()) droidMcpSupervisor.stop();
                 droidRemoteVerified = false;
                 setDroidPersistentState("EXTERNAL_CONFLICT",
