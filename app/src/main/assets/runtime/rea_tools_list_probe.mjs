@@ -25,11 +25,11 @@ try {
   const prompts = promptResult.prompts ?? [];
   if (tools.length !== 207) throw new Error("Expected 207 public REA 6.5.0 tools, got " + tools.length);
   if (prompts.length !== 6) throw new Error("Expected 6 public REA 6.5.0 prompts, got " + prompts.length);
-  if (!tools.some(tool => tool.name === "list_documents")) {
-    throw new Error("Required read-only list_documents tool is missing");
+  if (!tools.some(tool => tool.name === "binary_session")) {
+    throw new Error("Required read-only binary_session tool is missing");
   }
-  const callResult = await client.callTool({ name: "list_documents", arguments: {} });
-  if (callResult.isError) throw new Error("Read-only list_documents callTool failed");
+  const callResult = await client.callTool({ name: "binary_session", arguments: {} });
+  if (callResult.isError) throw new Error("Read-only binary_session callTool failed");
   const bytes = Buffer.byteLength(JSON.stringify(tools), "utf8");
   const largestToolBytes = tools.reduce((largest, tool) =>
     Math.max(largest, Buffer.byteLength(JSON.stringify(tool), "utf8")), 0);
@@ -39,7 +39,7 @@ try {
   console.log(JSON.stringify({
     tools: tools.length,
     prompts: prompts.length,
-    callTool: "list_documents",
+    callTool: "binary_session",
     callToolOk: true,
     catalogBytes: bytes,
     largestToolBytes,
