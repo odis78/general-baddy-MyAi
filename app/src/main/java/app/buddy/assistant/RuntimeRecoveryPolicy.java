@@ -1,7 +1,8 @@
 package app.buddy.assistant;
 
-/** Deterministic capped exponential backoff for independent runtime restarts. */
+/** Deterministic exponential backoff with a finite retry budget for each recovery cycle. */
 final class RuntimeRecoveryPolicy {
+    static final int MAX_ATTEMPTS = 8;
     private final long initialDelayMs;
     private final long maxDelayMs;
     private int failures;
@@ -15,6 +16,7 @@ final class RuntimeRecoveryPolicy {
     }
 
     synchronized long nextDelayMillis() {
+        if (failures >= MAX_ATTEMPTS) return maxDelayMs;
         int shift = Math.min(failures, 30);
         long delay = initialDelayMs > (Long.MAX_VALUE >> shift)
                 ? Long.MAX_VALUE : initialDelayMs << shift;
@@ -22,6 +24,8 @@ final class RuntimeRecoveryPolicy {
         return Math.min(delay, maxDelayMs);
     }
 
+    synchronized boolean canRetry() { return failures < MAX_ATTEMPTS; }
+    synchronized boolean isExhausted() { return failures >= MAX_ATTEMPTS; }
     synchronized void reset() { failures = 0; }
     synchronized int failures() { return failures; }
 }
