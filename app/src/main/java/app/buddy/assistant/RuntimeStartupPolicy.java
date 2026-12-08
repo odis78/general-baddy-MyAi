@@ -1,10 +1,10 @@
 package app.buddy.assistant;
 
-/** Startup ordering rules that keep the main ChatGPT tunnel from restarting during first-run setup. */
+/** Keeps the base Buddy tunnel independent while treating REA as an optional integrated channel. */
 final class RuntimeStartupPolicy {
-    static boolean deferMainUntilReaReady(
+    static boolean shouldEnableReaChannel(
             boolean reaEnabled, boolean reaRuntimeReady, boolean legacyReaConflict) {
-        return reaEnabled && (legacyReaConflict || !reaRuntimeReady);
+        return reaEnabled && reaRuntimeReady && !legacyReaConflict;
     }
 
     private RuntimeStartupPolicy() { }
@@ -14,5 +14,4 @@ final class RuntimeStartupPolicy {
                                                      boolean configuredReaChannel) {
         return processAlive && desiredReaChannel != configuredReaChannel;
     }
-
 }
