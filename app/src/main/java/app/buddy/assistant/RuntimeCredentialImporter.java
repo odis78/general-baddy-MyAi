@@ -78,19 +78,18 @@ final class RuntimeCredentialImporter {
         if (!file.isFile()) return Result.NOT_FOUND;
 
         byte[] bytes = null;
+        byte[] chunk = new byte[1024];
         String key = null;
         try {
             long initialLength = file.length();
             if (initialLength < 20 || initialLength > 8192) {
-                file.delete();
-                return Result.INVALID;
+                return erasePendingFile(file) ? Result.INVALID : Result.FAILED;
             }
-            ByteArrayOutputStream buffer = new ByteArrayOutputStream((int) file.length());
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream((int) initialLength);
             try (FileInputStream in = new FileInputStream(file)) {
-                byte[] chunk = new byte[1024];
                 int count;
                 while ((count = in.read(chunk)) != -1) {
-                    if (buffer.size() + count > 8192) return Result.INVALID;
+                    if (buffer.size() + count > 8192) return erasePendingFile(file) ? Result.INVALID : Result.FAILED;
                     buffer.write(chunk, 0, count);
                 }
             }
@@ -99,16 +98,15 @@ final class RuntimeCredentialImporter {
             Arrays.fill(bytes, (byte) 0);
             bytes = null;
             if (key.isEmpty()) {
-                file.delete();
-                return Result.NOT_FOUND;
+                return erasePendingFile(file) ? Result.NOT_FOUND : Result.FAILED;
             }
 
             final String prefix = "CONTROL_PLANE_API_KEY=";
             if (key.startsWith(prefix)) key = key.substring(prefix.length()).trim();
-            if (key.length() < 20 || key.length() > 8192) return Result.INVALID;
+            if (key.length() < 20 || key.length() > 8192) return erasePendingFile(file) ? Result.INVALID : Result.FAILED;
             for (int i = 0; i < key.length(); i++) {
                 if (Character.isWhitespace(key.charAt(i)) || Character.isISOControl(key.charAt(i))) {
-                    return Result.INVALID;
+                    return erasePendingFile(file) ? Result.INVALID : Result.FAILED;
                 }
             }
 
@@ -133,6 +131,7 @@ final class RuntimeCredentialImporter {
             return Result.FAILED;
         } finally {
             if (bytes != null) Arrays.fill(bytes, (byte) 0);
+            Arrays.fill(chunk, (byte) 0);
             key = null;
         }
     }
