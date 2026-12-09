@@ -39,9 +39,13 @@ public final class GTControlCenter {
         CircuitBreaker breaker = requireBreaker(componentId);
         breaker.recordFailure(signature, nowMillis);
         RecoveryPolicy.Decision decision = recoveryPolicy.decide(error, attemptsAlreadyMade);
-        if (!decision.retry) return new RecoveryPolicy.Decision(false, true, 0);
-        if (!breaker.mayProbe(nowMillis)) return new RecoveryPolicy.Decision(false, true, 0);
+        if (!decision.retry || breaker.state() == CircuitBreaker.State.OPEN)
+            return new RecoveryPolicy.Decision(false, true, 0);
         return decision;
+    }
+
+    public synchronized boolean mayAttempt(String componentId, long nowMillis) {
+        return requireBreaker(componentId).mayProbe(nowMillis);
     }
 
     public synchronized void onSuccess(String componentId) { requireBreaker(componentId).recordSuccess(); }
