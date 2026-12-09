@@ -114,6 +114,10 @@ public final class BuddyRuntimeService extends Service {
             setPersistentState("RETRY_LIMIT_REACHED", "Main tunnel recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
             return;
         }
+        enqueueMainAttempt(delayMs);
+    }
+
+    private void enqueueMainAttempt(long delayMs) {
         retryScheduled = true;
         retryTask = executor.schedule(() -> {
             synchronized (BuddyRuntimeService.this) { retryScheduled = false; }
@@ -136,7 +140,9 @@ public final class BuddyRuntimeService extends Service {
         long delay = recovery.nextDelayMillis();
         updateNotification(getString(R.string.runtime_notification_retry,
                 Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
-        scheduleAttempt(delay);
+        // This retry already consumed its budget entry. Enqueue directly so the
+        // eighth and final permitted attempt is not rejected by scheduleAttempt().
+        enqueueMainAttempt(delay);
     }
 
     /**
@@ -228,17 +234,15 @@ public final class BuddyRuntimeService extends Service {
                 startMonitor();
             } else {
                 String lastError = supervisor.lastError();
-                long delay = recovery.nextDelayMillis();
                 if (lastError.contains("occupied by a different Buddy build")) {
                     setPersistentState("EXTERNAL_CONFLICT", lastError);
                     updateNotification(getString(R.string.runtime_notification_external_conflict));
+                    scheduleAttempt(TimeUnit.SECONDS.toMillis(30));
                 } else {
                     setPersistentState("WAITING", supervisor.diagnosticsSummary()
-                            + " · reconnectAttempt=" + recovery.failures() + " · lastError=" + lastError);
-                    updateNotification(getString(R.string.runtime_notification_retry,
-                            Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
+                            + " · reconnectAttempt=" + (recovery.failures() + 1) + " · lastError=" + lastError);
+                    scheduleMainRetry();
                 }
-                scheduleAttempt(delay);
             }
         } catch (IllegalStateException e) {
             String message = safeMessage(e);
@@ -252,10 +256,7 @@ public final class BuddyRuntimeService extends Service {
             String message = safeMessage(e);
             setPersistentState("ERROR", supervisor.diagnosticsSummary() + " · reconnectAttempt=" + recovery.failures() + " · lastError=" + message);
             Log.w(TAG, "Tunnel Client start failed: " + message);
-            long delay = recovery.nextDelayMillis();
-            updateNotification(getString(R.string.runtime_notification_retry,
-                    Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
-            scheduleAttempt(delay);
+            scheduleMainRetry();
         }
     }
 
@@ -429,7 +430,6 @@ public final class BuddyRuntimeService extends Service {
             if (stopping || Thread.currentThread().isInterrupted()) return;
             boolean desiredReaChannel = RuntimeStartupPolicy.shouldEnableReaChannel(
                     reaPreference, reaRuntimeReady, legacyReaConflict, reaChannelConfigured);
-            boolean mainReadyForReaProfile = supervisor != null && supervisor.isReady();
             boolean reaProfileMismatch = reaChannelConfigured != desiredReaChannel;
             if (reaProfileMismatch && !hasLegacyMainConflict() && !legacyReaConflict) {
                 // Profile state is owned by the main executor. Never publish "not configured"
