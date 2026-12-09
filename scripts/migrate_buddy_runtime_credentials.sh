@@ -5,7 +5,7 @@ set -euo pipefail
 umask 077
 
 NEW_PACKAGE="${NEW_PACKAGE:-app.buddy.assistant.internal}"
-ENV_FILE="${CONTROL_PLANE_ENV_FILE:-$HOME/.config/rea-tunnel/runtime.env}"
+ENV_FILE="${CONTROL_PLANE_ENV_FILE:-$HOME/.config/termux-bridge/runtime.env}"
 
 command -v adb >/dev/null 2>&1 || { echo "adb is required in Termux"; exit 1; }
 adb get-state >/dev/null 2>&1 || { echo "ADB device is not connected"; exit 1; }
@@ -37,8 +37,8 @@ run_as_shell() {
 
 # Stage the existing control-plane key directly into the new app's private files.
 # The file is imported into Android Keystore by RuntimeSettingsActivity and deleted.
-# The verified source is ~/.config/rea-tunnel/runtime.env. The termux-bridge
-# runtime.env has a malformed variable name and must not be used as a fallback.
+# The documented Buddy Control Plane key source is ~/.config/termux-bridge/runtime.env.
+# The separate ~/.config/rea-tunnel/runtime.env belongs to the REA runtime and must not be substituted.
 control_key="${CONTROL_PLANE_API_KEY:-}"
 if [ -z "$control_key" ] && [ -f "$ENV_FILE" ]; then
   if ! control_key="$(bash -c 'set -a; . "$1" >/dev/null 2>&1 || exit $?; set +a; printf "%s" "${CONTROL_PLANE_API_KEY:-}"' _ "$ENV_FILE")"; then
