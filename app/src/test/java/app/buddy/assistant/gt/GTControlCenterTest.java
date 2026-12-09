@@ -18,6 +18,17 @@ public class GTControlCenterTest {
         assertFalse(d.retry);
         assertTrue(d.openCircuit);
     }
+    @Test public void repeatedFailureOpensCircuitUntilCooldown() {
+        GTControlCenter control = new GTControlCenter(ComponentRegistry.internalBuddyTopology(),
+                new RecoveryPolicy(4,1000,8000), 2, 5000);
+        assertTrue(control.mayAttempt("profile-buddy", 100));
+        assertTrue(control.onFailure("profile-buddy", RecoveryPolicy.ErrorClass.TRANSIENT, 0, "timeout", 100).retry);
+        RecoveryPolicy.Decision opened = control.onFailure("profile-buddy",
+                RecoveryPolicy.ErrorClass.TRANSIENT, 1, "timeout", 200);
+        assertFalse(opened.retry);
+        assertFalse(control.mayAttempt("profile-buddy", 5199));
+        assertTrue(control.mayAttempt("profile-buddy", 5200));
+    }
     @Test public void successResetsBreaker() {
         GTControlCenter control = new GTControlCenter(ComponentRegistry.internalBuddyTopology());
         control.onFailure("profile-buddy", RecoveryPolicy.ErrorClass.TRANSIENT, 0, "timeout", 100L);
