@@ -13,6 +13,10 @@ public class ComponentRegistryTest {
         assertNotNull(registry.get("profile-rea"));
         assertEquals("http://127.0.0.1:8766/mcp", registry.get("buddy-mcp").endpoint);
     }
+    @Test public void helperLaunchOrderMatchesHistoricalLauncher() {
+        assertEquals(java.util.Arrays.asList("profile-bridge","profile-droidmcp","profile-rea"),
+                ComponentRegistry.helperProfileLaunchOrder());
+    }
     private static int count(ComponentRegistry registry, String prefix) {
         int result = 0;
         for (String id : registry.ids()) if (id.startsWith(prefix)) result++;
