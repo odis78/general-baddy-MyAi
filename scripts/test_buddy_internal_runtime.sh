@@ -6,6 +6,9 @@ cd "$ROOT"
 MCP="app/src/main/java/app/buddy/assistant/McpServer.java"
 LAUNCHER="app/src/main/java/app/buddy/assistant/RuntimeProcessLauncher.java"
 PROFILE="app/src/main/java/app/buddy/assistant/RuntimeProfileWriter.java"
+POLICY="app/src/main/java/app/buddy/assistant/RuntimeStartupPolicy.java"
+RECOVERY="app/src/main/java/app/buddy/assistant/RuntimeRecoveryPolicy.java"
+REA_PROBE="app/src/main/assets/runtime/rea_tools_list_probe.mjs"
 LINUX="app/src/main/java/app/buddy/assistant/Linux.java"
 SERVICE="app/src/main/java/app/buddy/assistant/BuddyRuntimeService.java"
 REA_INSTALLER="app/src/main/java/app/buddy/assistant/ReaRuntimeInstaller.java"
@@ -40,6 +43,9 @@ grep -Fq 'hasLegacyBridgeConflict()' "$SERVICE"
 grep -Fq 'private boolean hasLegacyBridgeConflict()' "$SERVICE"
 grep -Fq 'hasLegacyDroidMcpConflict()' "$SERVICE"
 grep -Fq 'RuntimeHelperBootstrap' "$SERVICE"
+grep -Fq 'ensureBridgeServer(getApplicationContext())' "$SERVICE"
+grep -Fq 'ensureDroidMcpServer(getApplicationContext())' "$SERVICE"
+grep -Fq 'private static void ensureHelperServer(' "$REA_INSTALLER"
 grep -Fq 'bridgeSupervisor.isMcpDiscovered(6)' "$SERVICE"
 grep -Fq 'droidMcpSupervisor.isMcpDiscovered(5)' "$SERVICE"
 grep -Fq 'occupied by a different Buddy build' app/src/main/java/app/buddy/assistant/RuntimeSupervisor.java
@@ -48,10 +54,51 @@ grep -Fq '41145' "$SERVICE"
 grep -Fq 'static boolean hasLegacyReaConflict()' "$SERVICE"
 grep -Fq 'hasLegacyReaConflict()' "$LAUNCHER"
 ! grep -Fq 'shouldRestartMainToEnableRea' app/src/main/java/app/buddy/assistant/RuntimeStartupPolicy.java
-grep -Fq 'deferMainUntilReaReady' "$SERVICE"
-grep -Fq 'deferMainUntilReaReady' app/src/main/java/app/buddy/assistant/RuntimeStartupPolicy.java
+! grep -Fq 'deferMainUntilReaReady' "$SERVICE"
+! grep -Fq 'deferMainUntilReaReady' "$POLICY"
+grep -Fq 'shouldEnableReaChannel' "$SERVICE"
+grep -Fq 'shouldEnableReaChannel' "$POLICY"
+grep -Fq 'return reaEnabled && reaRuntimeReady && !legacyReaConflict;' "$POLICY"
+grep -Fq 'base Buddy tunnel and independent helpers will continue' "$SERVICE"
+grep -Fq 'MAX_ATTEMPTS = 8' "$RECOVERY"
+grep -Fq 'canRetry()' "$RECOVERY"
+grep -Fq 'peekNextDelayMillis()' "$RECOVERY"
+grep -Fq 'RETRY_LIMIT_REACHED' "$SERVICE"
+grep -Fq 'private RuntimeRecoveryPolicy bridgeRecovery' "$SERVICE"
+grep -Fq 'private RuntimeRecoveryPolicy droidMcpRecovery' "$SERVICE"
+grep -Fq 'private RuntimeRecoveryPolicy helperOrchestrationRecovery' "$SERVICE"
+grep -Fq 'bridgeRecovery.nextDelayMillis()' "$SERVICE"
+grep -Fq 'droidMcpRecovery.nextDelayMillis()' "$SERVICE"
+grep -Fq 'orchestrationRetryNeeded' "$SERVICE"
+droid_start_line="$(grep -n 'boolean droidReady;' "$SERVICE" | head -n1 | cut -d: -f1)"
+bridge_source_line="$(grep -n 'ensureSourceCheckout(getApplicationContext())' "$SERVICE" | head -n1 | cut -d: -f1)"
+test "$droid_start_line" -lt "$bridge_source_line"
+grep -Fq 'reaRecovery.nextDelayMillis()' "$SERVICE"
+grep -Fq 'canRetryAnyHelper()' "$SERVICE"
+grep -Fq 'private synchronized void scheduleMainRetry(boolean fromActiveAttempt)' "$SERVICE"
+grep -Fq '(mainAttemptRunning && !fromActiveAttempt)' "$SERVICE"
+! grep -Fq 'scheduleAttempt(recovery.nextDelayMillis())' "$SERVICE"
+grep -Fq 'private boolean mainAttemptRunning;' "$SERVICE"
+grep -Fq 'retryScheduled || mainAttemptRunning' "$SERVICE"
+grep -Fq 'enqueueMainAttempt(TimeUnit.SECONDS.toMillis(30))' "$SERVICE"
+grep -Fq 'private boolean reaAttemptRunning;' "$SERVICE"
+grep -Fq 'reaRetryScheduled || reaAttemptRunning' "$SERVICE"
+grep -Fq 'private synchronized void enqueueReaAttempt(long delayMs)' "$SERVICE"
+grep -Fq 'enqueueReaAttempt(nextHelperDelay)' "$SERVICE"
+grep -Fq 'executor == null || stopping || retryScheduled || recovery == null' "$SERVICE"
+grep -Fq 'recovery.nextDelayMillis()' "$SERVICE"
+grep -Fq 'enqueueMainAttempt(delay)' "$SERVICE"
+grep -Fq 'private synchronized void scheduleReaProfileReconcile()' "$SERVICE"
+grep -Fq 'if (supervisor.isProcessAlive()) supervisor.stop();' "$SERVICE"
+grep -Fq 'mainRemoteVerified = false;' "$SERVICE"
+grep -Fq 'client.listPrompts()' "$REA_PROBE"
+grep -Fq 'prompts.length !== 6' "$REA_PROBE"
+grep -Fq 'tools.length !== 207' "$REA_PROBE"
+grep -Fq 'client.callTool({ name: "binary_session", arguments: {} })' "$REA_PROBE"
 grep -Fq 'static boolean isInstalled(Context context)' "$REA_INSTALLER"
 grep -Fq 'static boolean isReady(Context context)' "$REA_INSTALLER"
+! grep -Fq 'node --check \"$tmp\"' "$REA_INSTALLER"
+test "$(grep -Fc 'node --check \"$src\";' "$REA_INSTALLER")" -eq 2
 grep -Fq 'markerValue.equals(verifiedRuntimeMarker)' "$REA_INSTALLER"
 grep -Fq 'reaChannelConfigured ? 207 : 0' "$SERVICE"
 grep -Fq 'isMcpDiscovered(expectedMainTools)' "$SERVICE"
@@ -70,7 +117,16 @@ grep -Fq 'RuntimeCredentialImporter.importPending(app)' app/src/main/java/app/bu
 grep -Fq 'runtime-import/control-plane-key' app/src/main/java/app/buddy/assistant/RuntimeCredentialImporter.java
 grep -Fq 'Secrets.put(context, RuntimeProcessLauncher.API_KEY_SECRET, key)' app/src/main/java/app/buddy/assistant/RuntimeCredentialImporter.java
 grep -Fq 'runtime_import_api_key' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
-! grep -Eq 'ClipboardManager|copySavedApiKey|EditText' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
+grep -Fq 'runtime_restore_previous_key' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
+grep -Fq 'control_plane_api_key_backup' app/src/main/java/app/buddy/assistant/RuntimeCredentialImporter.java
+grep -Fq 'restorePreviousKey' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
+grep -Fq 'setup_control_plane_key_button' app/src/main/java/app/buddy/assistant/SetupActivity.java
+grep -Fq 'runtime_add_api_key' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
+grep -Fq 'RuntimeCredentialImporter.saveDirect(this' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
+grep -Fq 'PasswordTransformationMethod.getInstance()' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
+grep -Fq 'Secrets.put(context, RuntimeProcessLauncher.API_KEY_SECRET, key)' app/src/main/java/app/buddy/assistant/RuntimeCredentialImporter.java
+grep -Fq 'setup_control_plane_key_button' app/src/main/java/app/buddy/assistant/SetupActivity.java
+! grep -Eq 'ClipboardManager|copySavedApiKey' app/src/main/java/app/buddy/assistant/RuntimeSettingsActivity.java
 grep -Fq 'applicationIdSuffix = ".internal"' app/build.gradle.kts
 grep -Fq 'android:authorities="${applicationId}.files"' "$MANIFEST"
 grep -Fq 'getPackageName() + ".files"' app/src/main/java/app/buddy/assistant/FilesProvider.java
@@ -100,6 +156,6 @@ grep -Fq 'args.confirmed !== true' "$BRIDGE"
 test "$(sha256sum "$BRIDGE" | awk '{print $1}')" = "de8b033446e82b3e54570d681151cae5a8df2ef16e22f5d9bcc2757ecd0bb292"
 test "$(sha256sum "$DROID" | awk '{print $1}')" = "75156254216e1b524d9e5eaac03fe113b432529a9bd1009e8698558c8d03a265"
 test "$(sha256sum app/src/main/assets/runtime/rea-package-lock.json | awk '{print $1}')" = "0482085372c563c99b32519f51339eb280adc2bd83efdba6a8efd7cd4a49e9f0"
-test "$(sha256sum app/src/main/assets/runtime/rea_tools_list_probe.mjs | awk '{print $1}')" = "e5c2d2776e6179925da832d7c1176ecd26f0434c3182d9e8686e6bd8f13f469d"
+test "$(sha256sum app/src/main/assets/runtime/rea_tools_list_probe.mjs | awk '{print $1}')" = "f07c976c693e933a7c8b7e418fb609e1c4f7be231c0381bc81f31e5aa5368ec4"
 
 echo "Buddy internal runtime source and asset checks passed."

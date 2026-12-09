@@ -103,7 +103,7 @@ val buddyRuntimePayloads = mapOf(
     "src/main/assets/runtime/rea-package-lock.json" to "0482085372c563c99b32519f51339eb280adc2bd83efdba6a8efd7cd4a49e9f0",
     "src/main/assets/runtime/termux-bridge-0.1.3.mjs" to "de8b033446e82b3e54570d681151cae5a8df2ef16e22f5d9bcc2757ecd0bb292",
     "src/main/assets/runtime/droidmcp-filesystem-0.4.0.mjs" to "75156254216e1b524d9e5eaac03fe113b432529a9bd1009e8698558c8d03a265",
-    "src/main/assets/runtime/rea_tools_list_probe.mjs" to "e5c2d2776e6179925da832d7c1176ecd26f0434c3182d9e8686e6bd8f13f469d"
+    "src/main/assets/runtime/rea_tools_list_probe.mjs" to "f07c976c693e933a7c8b7e418fb609e1c4f7be231c0381bc81f31e5aa5368ec4"
 )
 val verifyBuddyRuntimePayloads = tasks.register("verifyBuddyRuntimePayloads") {
     doLast {
@@ -113,7 +113,7 @@ val verifyBuddyRuntimePayloads = tasks.register("verifyBuddyRuntimePayloads") {
             val digest = MessageDigest.getInstance("SHA-256").digest(payload.readBytes())
             val actualSha256 = digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
             require(actualSha256 == expectedSha256) {
-                "Buddy runtime payload SHA-256 mismatch: $relativePath"
+                "Buddy runtime payload SHA-256 mismatch: $relativePath (expected=$expectedSha256 actual=$actualSha256)"
             }
         }
         println("BUDDY_RUNTIME_PAYLOADS_VERIFIED=6")
