@@ -140,8 +140,9 @@ public final class BuddyRuntimeService extends Service {
      * The monitor can observe the same degraded state many times before a delayed
      * retry runs; it must not exhaust the budget for a single pending retry.
      */
-    private synchronized void scheduleMainRetry() {
-        if (executor == null || stopping || retryScheduled || recovery == null) return;
+    private synchronized void scheduleMainRetry(boolean fromActiveAttempt) {
+        if (executor == null || stopping || retryScheduled || recovery == null
+                || (mainAttemptRunning && !fromActiveAttempt)) return;
         if (!recovery.canRetry()) {
             setPersistentState("RETRY_LIMIT_REACHED",
                     "Main tunnel recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
@@ -207,13 +208,13 @@ public final class BuddyRuntimeService extends Service {
             if (ready && !supervisor.isMcpDiscovered(expectedMainTools)) {
                 mainRemoteVerified = false;
                 setPersistentState("DEGRADED", supervisor.diagnosticsSummary() + " · MCP initialize/tools/list not yet complete");
-                scheduleMainRetry();
+                scheduleMainRetry(true);
                 return;
             }
             if (ready && !mainRemoteVerified && !supervisor.isRemoteConnected(expectedMainTools)) {
                 setPersistentState("CONTROL_PLANE_WAITING",
                         supervisor.diagnosticsSummary() + " · waiting for the first accepted remote response");
-                scheduleMainRetry();
+                scheduleMainRetry(true);
                 return;
             }
             if (ready && !mainRemoteVerified) mainRemoteVerified = true;
@@ -221,7 +222,7 @@ public final class BuddyRuntimeService extends Service {
                 mainRemoteVerified = false;
                 setPersistentState("CONTROL_PLANE_WAITING",
                         supervisor.diagnosticsSummary() + " · prior remote response verified; control-plane polling is not fresh");
-                scheduleMainRetry();
+                scheduleMainRetry(true);
                 return;
             }
             if (ready) {
@@ -251,7 +252,7 @@ public final class BuddyRuntimeService extends Service {
                 } else {
                     setPersistentState("WAITING", supervisor.diagnosticsSummary()
                             + " · reconnectAttempt=" + (recovery.failures() + 1) + " · lastError=" + lastError);
-                    scheduleMainRetry();
+                    scheduleMainRetry(true);
                 }
             }
         } catch (IllegalStateException e) {
@@ -266,7 +267,7 @@ public final class BuddyRuntimeService extends Service {
             String message = safeMessage(e);
             setPersistentState("ERROR", supervisor.diagnosticsSummary() + " · reconnectAttempt=" + recovery.failures() + " · lastError=" + message);
             Log.w(TAG, "Tunnel Client start failed: " + message);
-            scheduleMainRetry();
+            scheduleMainRetry(true);
         }
     }
 
@@ -621,7 +622,7 @@ public final class BuddyRuntimeService extends Service {
                 setPersistentState("DEGRADED", supervisor == null
                         ? "Main supervisor unavailable" : supervisor.lastError());
                 if (!legacyReaConflict && !reaNeedsBootstrap && recovery != null) {
-                    scheduleMainRetry();
+                    scheduleMainRetry(false);
                 }
             }
             if (!legacyMainConflict && reaProfileMismatch) {
@@ -689,7 +690,7 @@ public final class BuddyRuntimeService extends Service {
             if (processReady && mcpDiscovered && mainRemoteVerified && pollingFresh) return;
             String message = supervisor.lastError();
             setPersistentState("DEGRADED", supervisor.diagnosticsSummary() + " · reconnectAttempt=" + recovery.failures() + " · lastError=" + message);
-            scheduleMainRetry();
+            scheduleMainRetry(false);
         }, 15, 15, TimeUnit.SECONDS);
     }
 
