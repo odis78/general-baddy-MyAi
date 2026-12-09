@@ -75,11 +75,11 @@ grep -Fq 'applicationIdSuffix = ".internal"' app/build.gradle.kts
 grep -Fq 'android:authorities="${applicationId}.files"' "$MANIFEST"
 grep -Fq 'getPackageName() + ".files"' app/src/main/java/app/buddy/assistant/FilesProvider.java
 grep -Fq 'app.buddy.assistant.internal' scripts/migrate_buddy_runtime_credentials.sh
-grep -Fq 'ENV_FILE="${CONTROL_PLANE_ENV_FILE:-$HOME/.config/rea-tunnel/runtime.env}"' scripts/migrate_buddy_runtime_credentials.sh
+grep -Fq 'ENV_FILE="${CONTROL_PLANE_ENV_FILE:-$HOME/.config/termux-bridge/runtime.env}"' scripts/migrate_buddy_runtime_credentials.sh
 grep -Fq 'shared_prefs/buddy.xml' scripts/migrate_buddy_runtime_credentials.sh
 ! grep -Fq 'shared_prefs/prefs.xml' scripts/migrate_buddy_runtime_credentials.sh
 grep -Fq 'bg_shell bg_shell_ask dev bg_default' scripts/migrate_buddy_runtime_credentials.sh
-! grep -Fq 'ENV_FILE="${CONTROL_PLANE_ENV_FILE:-$HOME/.config/termux-bridge/runtime.env}"' scripts/migrate_buddy_runtime_credentials.sh
+! grep -Fq 'ENV_FILE="${CONTROL_PLANE_ENV_FILE:-$HOME/.config/rea-tunnel/runtime.env}"' scripts/migrate_buddy_runtime_credentials.sh
 
 # The migration path must not print or trace credential values.
 bash -n scripts/migrate_buddy_runtime_credentials.sh
