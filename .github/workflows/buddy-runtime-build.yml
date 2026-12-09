@@ -230,6 +230,19 @@ jobs:
           mkdir -p dist
           cp "$APK" dist/buddy-internal-runtime-preview.apk
           sha256sum dist/buddy-internal-runtime-preview.apk | tee dist/apk-sha256.txt
+          SOURCE_HEAD_SHA="${{ github.event.pull_request.head.sha || github.sha }}"
+          BUILD_VERSION="$(sed -nE 's/.*VERSION = "([^"]+)".*/\\1/p' app/src/main/java/app/buddy/assistant/BuildInfo.java)"
+          BUILD_VERSION_CODE="$(sed -nE 's/.*VERSION_CODE = ([0-9]+).*/\\1/p' app/src/main/java/app/buddy/assistant/BuildInfo.java)"
+          {
+            echo "SOURCE_HEAD_SHA=$SOURCE_HEAD_SHA"
+            echo "CHECKOUT_SHA=$(git rev-parse HEAD)"
+            echo "WORKFLOW_RUN_ID=$GITHUB_RUN_ID"
+            echo "WORKFLOW_RUN_NUMBER=$GITHUB_RUN_NUMBER"
+            echo "VERSION=$BUILD_VERSION"
+            echo "VERSION_CODE=$BUILD_VERSION_CODE"
+            echo "APK_SHA256=$(cut -d' ' -f1 dist/apk-sha256.txt)"
+            echo "APK_SIGNER_SHA256=$(cat dist/apk-signer-sha256.txt)"
+          } > dist/build-provenance.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: buddy-internal-runtime-preview
@@ -237,6 +250,7 @@ jobs:
             dist/buddy-internal-runtime-preview.apk
             dist/apk-sha256.txt
             dist/apk-signer-sha256.txt
+            dist/build-provenance.txt
           if-no-files-found: error
 
   # This is deliberately separate from APK self-signature verification:
