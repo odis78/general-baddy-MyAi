@@ -54,8 +54,8 @@ final class RuntimeProcessLauncher {
         File discoveryHeaderFifo = new File(runtimeDir, DISCOVERY_AUTH_HEADER_FILE);
         File binary = RuntimeBinaryLocator.locate(app);
         File config = new File(runtimeDir, profile.configFile);
-        preserveOrRejectExistingSupervisor(new File(runtimeDir, "buddy-supervisor.pid"),
-                binary, config, new File("/proc"));
+        preserveOrRejectExistingSupervisor(new File(runtimeDir, profile.launcherPidFile),
+                binary, config, new File("/proc"), profile.launchFlag);
         Process process = null;
         try {
             createSecretFifo(apiKeyFifo);
@@ -77,7 +77,7 @@ final class RuntimeProcessLauncher {
             chmod(config, 0600, "Buddy runtime profile permissions could not be secured");
             ensureSecureFile(new File(runtimeDir, "launcher.log"));
             ensureSecureFile(new File(runtimeDir, "tunnel-client.log"));
-            process = createProcessBuilder(binary, config, runtimeDir).start();
+            process = createProcessBuilder(binary, config, runtimeDir, profile).start();
             handoffSecrets(process, apiKeyFifo, apiKey, authHeaderFifo,
                     "Bearer " + buddyToken, discoveryHeaderFifo, "Bearer " + buddyToken);
             cleanupSecretFiles(runtimeDir);
@@ -153,16 +153,23 @@ final class RuntimeProcessLauncher {
     }
 
     static ProcessBuilder createProcessBuilder(File binary, File config, File runtimeDir) {
+        return createProcessBuilder(binary, config, runtimeDir, null);
+    }
+
+    static ProcessBuilder createProcessBuilder(File binary, File config, File runtimeDir,
+                                               GTProfileSpec profile) {
         if (binary == null || config == null || runtimeDir == null) {
             throw new IllegalArgumentException("Runtime launch inputs are incomplete");
         }
-        File supervisorPid = new File(runtimeDir, "buddy-supervisor.pid");
-        preserveOrRejectExistingSupervisor(supervisorPid, binary, config, new File("/proc"));
+        String launchFlag = profile == null ? "--config" : profile.launchFlag;
+        String pidName = profile == null ? "buddy-supervisor.pid" : profile.launcherPidFile;
+        File supervisorPid = new File(runtimeDir, pidName);
+        preserveOrRejectExistingSupervisor(supervisorPid, binary, config, new File("/proc"), launchFlag);
         ProcessBuilder builder = new ProcessBuilder(Arrays.asList(
                 "/system/bin/sh", "-c",
                 "umask 077; pidvar=$(printf '\044'); eval \"pid=$pidvar$pidvar\"; printf '%s\\n' \"$pid\" > \"$1\"; shift; exec \"$@\"",
                 "buddy-runtime", supervisorPid.getAbsolutePath(),
-                binary.getAbsolutePath(), "run", "--config", config.getAbsolutePath()));
+                binary.getAbsolutePath(), "run", launchFlag, config.getAbsolutePath()));
         builder.directory(runtimeDir);
         Map<String, String> env = builder.environment();
         env.clear();
@@ -193,6 +200,14 @@ final class RuntimeProcessLauncher {
      */
     static void preserveOrRejectExistingSupervisor(File pidFile, File binary, File config,
                                                     File procRoot) {
+        preserveOrRejectExistingSupervisor(pidFile, binary, config, procRoot, "--config");
+    }
+
+    static void preserveOrRejectExistingSupervisor(File pidFile, File binary, File config,
+                                                    File procRoot, String launchFlag) {
+        if (!"--config".equals(launchFlag) && !"--profile-file".equals(launchFlag)) {
+            throw new IllegalArgumentException("Unsupported Tunnel Client profile launch flag");
+        }
         if (pidFile == null || !pidFile.exists()) return;
         long pid = -1;
         try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(pidFile))) {
@@ -217,7 +232,7 @@ final class RuntimeProcessLauncher {
                 if (args.length >= 4
                         && binary.getAbsolutePath().equals(args[0])
                         && "run".equals(args[1])
-                        && "--config".equals(args[2])
+                        && launchFlag.equals(args[2])
                         && config.getAbsolutePath().equals(args[3])) {
                     throw new IllegalStateException("Buddy Tunnel Client is already running with this runtime profile (PID " + pid + ")");
                 }
