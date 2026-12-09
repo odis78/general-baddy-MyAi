@@ -97,7 +97,7 @@ jobs:
             test "$(node --version)" = "v26.13.1"
             probe_mjs="$(mktemp "${TMPDIR:-/tmp}/buddy-runtime-probe.mjs.installing.XXXXXX")"
             probe_log="$probe_mjs.log"
-            printf '%s\\n' 'export const stagedProbe = true;' > "$probe_mjs"
+            printf "export const stagedProbe = true;\n" > "$probe_mjs"
             if node --check "$probe_mjs" >"$probe_log" 2>&1; then
               echo "EXTENSIONLESS_NODE_CHECK=ACCEPTED"
             else
