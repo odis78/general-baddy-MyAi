@@ -146,4 +146,24 @@ public class RuntimeProcessLauncherTest {
             dir.delete();
         }
     }
+
+    @Test public void honorsProfileSpecificLaunchFlagAndPidMarker() throws Exception {
+        File dir = Files.createTempDirectory("buddy-rea-profile").toFile();
+        File binary = new File(dir, "libtunnel-client.so");
+        File config = new File(dir, "rea-android.yaml");
+        try {
+            Files.write(binary.toPath(), new byte[]{1});
+            app.buddy.assistant.gt.GTProfileSpec profile =
+                    app.buddy.assistant.gt.GTProfileSpec.get("profile-rea");
+            ProcessBuilder builder = RuntimeProcessLauncher.createProcessBuilder(binary, config, dir, profile);
+            assertTrue(builder.command().contains("--profile-file"));
+            assertTrue(builder.command().contains(config.getAbsolutePath()));
+            assertTrue(builder.command().contains(new File(dir, profile.launcherPidFile).getAbsolutePath()));
+            assertFalse(builder.command().contains("--config"));
+        } finally {
+            File[] files = dir.listFiles();
+            if (files != null) for (File file : files) file.delete();
+            dir.delete();
+        }
+    }
 }
