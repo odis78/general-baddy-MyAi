@@ -126,8 +126,8 @@ final class RuntimeProcessLauncher {
         File binary = RuntimeBinaryLocator.locate(app);
         RuntimeBinaryLocator.locateProot(app);
         File config = new File(runtimeDir, profile.configFile);
-        preserveOrRejectExistingSupervisor(new File(runtimeDir, "buddy-supervisor.pid"),
-                binary, config, new File("/proc"));
+        preserveOrRejectExistingSupervisor(new File(runtimeDir, profile.launcherPidFile),
+                binary, config, new File("/proc"), profile.launchFlag);
         Process process = null;
         try {
             createSecretFifo(apiKeyFifo);
@@ -135,7 +135,7 @@ final class RuntimeProcessLauncher {
             chmod(config, 0600, "stdio MCP runtime profile permissions could not be secured");
             ensureSecureFile(new File(runtimeDir, "launcher.log"));
             ensureSecureFile(new File(runtimeDir, "tunnel-client.log"));
-            process = createProcessBuilder(binary, config, runtimeDir).start();
+            process = createProcessBuilder(binary, config, runtimeDir, profile).start();
             // Stdio MCP children have no HTTP Authorization header; only the control-plane key is handed off.
             handoffSecrets(process, apiKeyFifo, apiKey, null, null, null, null);
             cleanupSecretFiles(runtimeDir);
