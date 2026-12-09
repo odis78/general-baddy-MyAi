@@ -190,3 +190,21 @@ Therefore the artifact from run 48329496765 is a CI preview only, not a final re
 - Run 48340971407 (commit a7a1dcb...) had passed the static source audit; Alpine helper and Tunnel Client jobs were still running when checked.
 - Run 48341171086 (commit 372871d...) was queued and includes the startup-policy, three-profile, REA cleanup hardening and added static checks.
 - No APK from these changes has yet passed the complete release gate. No phone installation or live runtime mutation was performed.
+
+
+## 13. Independent helper recovery and current CI checkpoint (2026-12-09)
+
+### Additional startup defect corrected
+- Inspection of `BuddyRuntimeService.attemptReaStart()` showed that a failure in `ReaRuntimeInstaller.ensureReady()` escaped to the outer catch and prevented Bridge and DroidMCP startup from being attempted.
+- This contradicted the topology: Bridge and DroidMCP are independent helper tunnels and must not be gated by the optional REA channel.
+- The service now records the REA install/probe error, leaves the REA channel disabled until verified, and continues into the separate helper asset/source/startup path. Bridge and DroidMCP retain their own health and conflict checks.
+- Added static audit assertions for the independent recovery path. The latest source audit has passed with these assertions.
+
+### CI results
+- Run 48340971407, commit a7a1dcb07005d89f950c26fb4b3c532a4834b4eb: source audit, Alpine ARM64 REA/helper smoke, Tunnel Client ARM64 build, APK build and release gate all passed.
+- Its APK was `app.buddy.assistant.internal`, version `2.7.2-internal`, versionCode 421, SHA-256 `02076f5152df777c7e80664476c9214589879b65570183040b7bc748c45c1f50`.
+- That artifact predates the subsequent REA/Bridge/DroidMCP decoupling commit and is retained only as an intermediate CI checkpoint. It is not the latest candidate and must not be installed as the final build.
+- Run 48341726862 failed only in the added static audit because the grep pattern for the shell fallback was over-escaped. The pattern was corrected in commit cbd8c23434b998a01a4ed9e755ec6aba78f33014.
+- Latest run 48341888505, commit cbd8c23434b998a01a4ed9e755ec6aba78f33014: source audit passed; Alpine REA/helper smoke passed; Tunnel Client ARM64 build was still running at the time of this update. APK build and release gate remain pending.
+
+No phone installation, signing-key change, live app change, API-key change, or tunnel mutation was performed.
