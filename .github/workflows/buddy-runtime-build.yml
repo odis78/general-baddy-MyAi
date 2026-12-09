@@ -95,6 +95,16 @@ jobs:
             set -eux
             apk add --no-cache nodejs-current npm python3 make g++ linux-headers git android-tools >/dev/null
             test "$(node --version)" = "v26.13.1"
+            staged_mjs="$(mktemp "${TMPDIR:-/tmp}/buddy-runtime-probe.mjs.installing.XXXXXX")"
+            staged_log="$staged_mjs.log"
+            printf 'export const stagedProbe = true;\\n' > "$staged_mjs"
+            if node --check "$staged_mjs" >"$staged_log" 2>&1; then
+              echo "Expected Node.js to reject an extensionless staged .mjs path"
+              cat "$staged_log"
+              exit 1
+            fi
+            grep -Fq "ERR_UNKNOWN_FILE_EXTENSION" "$staged_log" || { cat "$staged_log"; exit 1; }
+            rm -f "$staged_mjs" "$staged_log"
             ! command -v java
             mkdir -p /tmp/rea-package /root/rea
             npm pack rea-agents@6.5.0 --pack-destination /tmp/rea-package >/dev/null
