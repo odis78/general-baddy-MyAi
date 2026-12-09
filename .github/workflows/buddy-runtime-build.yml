@@ -95,6 +95,16 @@ jobs:
             set -eux
             apk add --no-cache nodejs-current npm python3 make g++ linux-headers git android-tools >/dev/null
             test "$(node --version)" = "v26.13.1"
+            probe_mjs="$(mktemp "${TMPDIR:-/tmp}/buddy-runtime-probe.mjs.installing.XXXXXX")"
+            probe_log="$probe_mjs.log"
+            printf '%s\\n' 'export const stagedProbe = true;' > "$probe_mjs"
+            if node --check "$probe_mjs" >"$probe_log" 2>&1; then
+              echo "EXTENSIONLESS_NODE_CHECK=ACCEPTED"
+            else
+              echo "EXTENSIONLESS_NODE_CHECK=REJECTED"
+            fi
+            cat "$probe_log"
+            rm -f "$probe_mjs" "$probe_log"
             stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/buddy-runtime-stage.XXXXXX")"
             stage_src=/work/app/src/main/assets/runtime/termux-bridge-0.1.3.mjs
             stage_dst="$stage_dir/index.mjs"
