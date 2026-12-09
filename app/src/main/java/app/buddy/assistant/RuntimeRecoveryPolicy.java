@@ -1,6 +1,6 @@
 package app.buddy.assistant;
 
-/** Deterministic capped exponential backoff for independent runtime restarts. */
+/** Deterministic capped exponential backoff for independent runtime components. */
 final class RuntimeRecoveryPolicy {
     private final long initialDelayMs;
     private final long maxDelayMs;
@@ -14,11 +14,20 @@ final class RuntimeRecoveryPolicy {
         this.maxDelayMs = maxDelayMs;
     }
 
+    synchronized long peekNextDelayMillis() {
+        return calculateDelay(failures);
+    }
+
     synchronized long nextDelayMillis() {
-        int shift = Math.min(failures, 30);
+        long delay = calculateDelay(failures);
+        failures++;
+        return delay;
+    }
+
+    private long calculateDelay(int failureCount) {
+        int shift = Math.min(failureCount, 30);
         long delay = initialDelayMs > (Long.MAX_VALUE >> shift)
                 ? Long.MAX_VALUE : initialDelayMs << shift;
-        failures++;
         return Math.min(delay, maxDelayMs);
     }
 
