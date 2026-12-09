@@ -31,6 +31,9 @@ public final class BuddyRuntimeService extends Service {
     private RuntimeSupervisor bridgeSupervisor;
     private RuntimeSupervisor droidMcpSupervisor;
     private RuntimeRecoveryPolicy recovery;
+    private RuntimeRecoveryPolicy bridgeRecovery;
+    private RuntimeRecoveryPolicy droidMcpRecovery;
+    private RuntimeRecoveryPolicy helperOrchestrationRecovery;
     private ScheduledFuture<?> monitorTask;
     private ScheduledFuture<?> retryTask;
     private ScheduledFuture<?> reaMonitorTask;
@@ -77,6 +80,9 @@ public final class BuddyRuntimeService extends Service {
         });
         recovery = new RuntimeRecoveryPolicy(1000, 60000);
         reaRecovery = new RuntimeRecoveryPolicy(5000, 120000);
+        bridgeRecovery = new RuntimeRecoveryPolicy(2000, 60000);
+        droidMcpRecovery = new RuntimeRecoveryPolicy(2000, 60000);
+        helperOrchestrationRecovery = new RuntimeRecoveryPolicy(5000, 120000);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -298,7 +304,7 @@ public final class BuddyRuntimeService extends Service {
                             "Original REA 6.5.0 is installed and verified; its tunnel channel is disabled. Optional helper repair is pending: " + detail);
                 }
                 scheduleAttempt(0);
-                long delay = reaRecovery.nextDelayMillis();
+                long delay = helperOrchestrationRecovery.nextDelayMillis();
                 scheduleReaAttempt(delay);
                 return;
             }
@@ -389,7 +395,10 @@ public final class BuddyRuntimeService extends Service {
             }
             if (stopping || Thread.currentThread().isInterrupted()) return;
             if (bridgeReady && droidReady) {
-                if (reaRuntimeReady) reaRecovery.reset();
+                bridgeRecovery.reset();
+                droidMcpRecovery.reset();
+                helperOrchestrationRecovery.reset();
+                if (reaRuntimeReady || !reaPreference || hasLegacyReaConflict()) reaRecovery.reset();
                 boolean legacyReaConflict = hasLegacyReaConflict();
                 if (legacyReaConflict) {
                     setReaPersistentState("EXTERNAL_CONFLICT",
@@ -411,9 +420,13 @@ public final class BuddyRuntimeService extends Service {
                         reaPreference && !legacyReaConflict && reaChannelConfigured
                                 ? R.string.runtime_notification_ready_with_rea
                                 : R.string.runtime_notification_ready));
+                if (reaPreference && !reaRuntimeReady && !legacyReaConflict) {
+                    scheduleReaAttempt(reaRecovery.nextDelayMillis());
+                }
                 startReaMonitor();
             } else {
-                long delay = reaRecovery.nextDelayMillis();
+                long delay = nextHelperRecoveryDelay(
+                        bridgeReady, droidReady, reaPreference && !reaRuntimeReady);
                 updateNotification(getString(R.string.runtime_notification_rea_retry,
                         Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
                 scheduleReaAttempt(delay);
@@ -430,11 +443,39 @@ public final class BuddyRuntimeService extends Service {
                 setReaPersistentState("ERROR", message);
             }
             Log.w(TAG, "Buddy-local helper bootstrap failed: " + message);
-            long delay = reaRecovery.nextDelayMillis();
+            long delay = helperOrchestrationRecovery.nextDelayMillis();
             updateNotification(getString(R.string.runtime_notification_rea_retry,
                     Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
             scheduleReaAttempt(delay);
         }
+    }
+
+
+    private long nextHelperRecoveryDelay(boolean bridgeReady, boolean droidReady, boolean reaNeedsRecovery) {
+        long delay = Long.MAX_VALUE;
+        if (bridgeReady) bridgeRecovery.reset();
+        else delay = Math.min(delay, hasLegacyBridgeConflict()
+                ? TimeUnit.SECONDS.toMillis(30) : bridgeRecovery.nextDelayMillis());
+        if (droidReady) droidMcpRecovery.reset();
+        else delay = Math.min(delay, hasLegacyDroidMcpConflict()
+                ? TimeUnit.SECONDS.toMillis(30) : droidMcpRecovery.nextDelayMillis());
+        if (reaNeedsRecovery) {
+            delay = Math.min(delay, hasLegacyReaConflict()
+                    ? TimeUnit.SECONDS.toMillis(30) : reaRecovery.nextDelayMillis());
+        } else {
+            reaRecovery.reset();
+        }
+        if (delay == Long.MAX_VALUE) return helperOrchestrationRecovery.nextDelayMillis();
+        return Math.min(delay, helperOrchestrationRecovery.peekNextDelayMillis());
+    }
+
+    private long peekHelperRecoveryDelay(boolean bridgeReady, boolean droidReady) {
+        long delay = helperOrchestrationRecovery.peekNextDelayMillis();
+        if (!bridgeReady) delay = Math.min(delay, hasLegacyBridgeConflict()
+                ? TimeUnit.SECONDS.toMillis(30) : bridgeRecovery.peekNextDelayMillis());
+        if (!droidReady) delay = Math.min(delay, hasLegacyDroidMcpConflict()
+                ? TimeUnit.SECONDS.toMillis(30) : droidMcpRecovery.peekNextDelayMillis());
+        return delay;
     }
 
     private void startReaMonitor() {
@@ -521,16 +562,15 @@ public final class BuddyRuntimeService extends Service {
                     scheduleAttempt(recovery.nextDelayMillis());
                 }
             }
-            if (reaNeedsBootstrap || (!legacyMainConflict && !legacyReaConflict && reaProfileMismatch)) {
+            if (reaNeedsBootstrap) {
+                long delay = legacyReaConflict
+                        ? helperOrchestrationRecovery.peekNextDelayMillis()
+                        : reaRecovery.peekNextDelayMillis();
+                scheduleReaAttempt(delay);
+            } else if (!legacyMainConflict && !legacyReaConflict && reaProfileMismatch) {
                 scheduleReaAttempt(0);
-            } else if (!legacyReaConflict && !legacyMainConflict && !(reaProfileMismatch && !mainReady)) {
-                long delay = reaRecovery.nextDelayMillis();
-                updateNotification(getString(R.string.runtime_notification_rea_retry,
-                        Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
-                scheduleReaAttempt(delay);
             } else if (!bridgeReady || !droidReady) {
-                long delay = reaRecovery.nextDelayMillis();
-                scheduleReaAttempt(delay);
+                scheduleReaAttempt(peekHelperRecoveryDelay(bridgeReady, droidReady));
             }
         }, 30, 30, TimeUnit.SECONDS);
     }
