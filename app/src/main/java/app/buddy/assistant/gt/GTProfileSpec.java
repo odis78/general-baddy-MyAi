@@ -9,10 +9,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Canonical description of each historical GT remote Tunnel Client profile.
- *
- * Paths here are app-private runtime-relative paths, not Termux paths. This model
- * deliberately does not contain credential values or infer credential sharing.
+ * Canonical description of active internal Buddy Tunnel Client profiles.
+ * REA is intentionally not a profile: it is a stdio channel inside profile-buddy.
+ * The historical REA-Termux-Android tunnel ID is reserve-only and is not launched.
  */
 public final class GTProfileSpec {
     public final String id;
@@ -46,7 +45,7 @@ public final class GTProfileSpec {
         this.launchFlag = launchFlag;
         this.localMcpTarget = localMcpTarget;
         this.helperLaunchOrder = helperLaunchOrder;
-        if (helperLaunchOrder < 0 || helperLaunchOrder > 3) {
+        if (helperLaunchOrder < 0 || helperLaunchOrder > 2) {
             throw new IllegalArgumentException("Invalid helper launch order for " + id);
         }
         if (("profile-buddy".equals(id)) != (localMcpTarget != null)) {
@@ -74,11 +73,6 @@ public final class GTProfileSpec {
                 "droidmcp-tunnel", "stdio-mcp.yaml", "health.url",
                 "buddy-supervisor.pid", "tunnel-client.pid",
                 "--config", null, 2));
-        profiles.add(new GTProfileSpec(
-                "profile-rea", "tunnel_6b0070cbe1508191b1b1463fa6ffeaa2",
-                "rea-android-tunnel", "rea-android.yaml", "health.url",
-                "buddy-supervisor.pid", "tunnel-client.pid",
-                "--profile-file", null, 3));
         validateUnique(profiles);
         PROFILES = Collections.unmodifiableList(profiles);
         Map<String, GTProfileSpec> byId = new LinkedHashMap<>();
