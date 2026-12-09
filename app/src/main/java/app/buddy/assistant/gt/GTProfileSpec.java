@@ -32,6 +32,9 @@ public final class GTProfileSpec {
                           String launchFlag, String localMcpTarget, int helperLaunchOrder) {
         this.id = require(id, "id");
         this.tunnelId = require(tunnelId, "tunnelId");
+        if (!this.tunnelId.matches("tunnel_[a-fA-F0-9]{32}")) {
+            throw new IllegalArgumentException("Invalid remote tunnel id for " + id);
+        }
         this.runtimeDirectory = requireRelative(runtimeDirectory, "runtimeDirectory");
         this.configFile = requireRelative(configFile, "configFile");
         this.healthUrlFile = requireRelative(healthUrlFile, "healthUrlFile");
@@ -99,11 +102,27 @@ public final class GTProfileSpec {
         Set<String> ids = new HashSet<>();
         Set<String> tunnelIds = new HashSet<>();
         Set<String> runtimeDirs = new HashSet<>();
+        Set<String> configPaths = new HashSet<>();
+        Set<String> healthPaths = new HashSet<>();
+        Set<String> launcherPidPaths = new HashSet<>();
+        Set<String> tunnelPidPaths = new HashSet<>();
         for (GTProfileSpec spec : profiles) {
             if (!ids.add(spec.id)) throw new IllegalArgumentException("Duplicate profile id: " + spec.id);
             if (!tunnelIds.add(spec.tunnelId)) throw new IllegalArgumentException("Duplicate tunnel id: " + spec.tunnelId);
             if (!runtimeDirs.add(spec.runtimeDirectory)) throw new IllegalArgumentException(
                     "Duplicate runtime directory: " + spec.runtimeDirectory);
+            if (!configPaths.add(spec.runtimeDirectory + "/" + spec.configFile)) {
+                throw new IllegalArgumentException("Duplicate profile config path: " + spec.id);
+            }
+            if (!healthPaths.add(spec.runtimeDirectory + "/" + spec.healthUrlFile)) {
+                throw new IllegalArgumentException("Duplicate health URL path: " + spec.id);
+            }
+            if (!launcherPidPaths.add(spec.runtimeDirectory + "/" + spec.launcherPidFile)) {
+                throw new IllegalArgumentException("Duplicate launcher PID path: " + spec.id);
+            }
+            if (!tunnelPidPaths.add(spec.runtimeDirectory + "/" + spec.tunnelPidFile)) {
+                throw new IllegalArgumentException("Duplicate Tunnel Client PID path: " + spec.id);
+            }
         }
     }
 
