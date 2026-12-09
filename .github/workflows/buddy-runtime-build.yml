@@ -258,6 +258,7 @@ jobs:
     needs: [android-apk]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: buddy-internal-runtime-preview
@@ -277,38 +278,7 @@ jobs:
           profile: pixel_5
           emulator-options: -no-snapshot-load -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
-          script: |
-            set -euo pipefail
-            mkdir -p dist
-            APK="$GITHUB_WORKSPACE/candidate/buddy-internal-runtime-preview.apk"
-            test -s "$APK"
-            test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "35"
-            adb install "$APK"
-            adb shell pm path app.buddy.assistant.internal | tee dist/package-path.txt
-            adb logcat -c
-            adb shell am force-stop app.buddy.assistant.internal
-            adb shell am start -W -n app.buddy.assistant.internal/app.buddy.assistant.MainActivity | tee dist/activity-start.txt
-            grep -F "Status: ok" dist/activity-start.txt
-            for attempt in $(seq 1 30); do
-              if adb shell pidof app.buddy.assistant.internal >/dev/null 2>&1; then break; fi
-              sleep 1
-            done
-            adb shell pidof app.buddy.assistant.internal | tee dist/app-pid.txt
-            adb shell dumpsys package app.buddy.assistant.internal > dist/package-dump.txt
-            grep -F "versionCode=422" dist/package-dump.txt
-            grep -F "versionName=2.7.3-internal" dist/package-dump.txt
-            adb shell dumpsys activity activities > dist/activities.txt
-            grep -F "app.buddy.assistant.internal/app.buddy.assistant.MainActivity" dist/activities.txt
-            adb shell uiautomator dump /sdcard/buddy-window.xml
-            adb pull /sdcard/buddy-window.xml dist/window.xml
-            adb exec-out screencap -p > dist/emulator-screen.png
-            adb logcat -d -v threadtime > dist/logcat.txt
-            if grep -E "FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError|NoClassDefFoundError" dist/logcat.txt; then
-              echo "ANDROID_EMULATOR_SMOKE=FAIL"
-              exit 1
-            fi
-            adb shell pidof app.buddy.assistant.internal
-            echo "ANDROID_EMULATOR_SMOKE=PASS"
+          script: bash "$GITHUB_WORKSPACE/scripts/android_emulator_smoke.sh"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
