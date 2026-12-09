@@ -59,6 +59,11 @@ public final class ComponentRegistry {
         return new ComponentRegistry(c);
     }
 
+    /** Script-defined GT helper launch order; deliberately not modelled as hard dependency edges. */
+    public static List<String> helperProfileLaunchOrder() {
+        return Collections.unmodifiableList(Arrays.asList("profile-bridge", "profile-droidmcp", "profile-rea"));
+    }
+
     private static ComponentSpec spec(String id, String title, String category, String detail,
                                       EvidenceStatus evidence, Set<String> dependencies) {
         return new ComponentSpec(id, title, category, detail, evidence, dependencies, false, null);
