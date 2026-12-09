@@ -166,4 +166,24 @@ public class RuntimeProcessLauncherTest {
             dir.delete();
         }
     }
+
+    @Test public void bridgeProfileUsesItsCanonicalConfigFlagAndPidFile() throws Exception {
+        File dir = Files.createTempDirectory("buddy-bridge-profile").toFile();
+        File binary = new File(dir, "libtunnel-client.so");
+        File config = new File(dir, "stdio-mcp.yaml");
+        try {
+            Files.write(binary.toPath(), new byte[]{1});
+            app.buddy.assistant.gt.GTProfileSpec profile =
+                    app.buddy.assistant.gt.GTProfileSpec.get("profile-bridge");
+            ProcessBuilder builder = RuntimeProcessLauncher.createProcessBuilder(binary, config, dir, profile);
+            assertTrue(builder.command().contains("--config"));
+            assertTrue(builder.command().contains(config.getAbsolutePath()));
+            assertTrue(builder.command().contains(new File(dir, profile.launcherPidFile).getAbsolutePath()));
+            assertFalse(builder.command().contains("--profile-file"));
+        } finally {
+            File[] files = dir.listFiles();
+            if (files != null) for (File file : files) file.delete();
+            dir.delete();
+        }
+    }
 }
