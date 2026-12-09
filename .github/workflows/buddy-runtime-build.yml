@@ -29,6 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           bash -n scripts/migrate_buddy_runtime_credentials.sh
+          bash -n scripts/android_emulator_11_scenarios.sh
           bash scripts/test_buddy_internal_runtime.sh
           python3 -m py_compile scripts/patch_tunnel_client_runtime.py
           grep -F 'PORT = 8766' app/src/main/java/app/buddy/assistant/McpServer.java
