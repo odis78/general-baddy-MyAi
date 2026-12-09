@@ -109,3 +109,29 @@ Not yet verified:
 - Actual Android candidate process/port state and ordinary ChatGPT read_screen E2E.
 
 No cleanup or destructive migration has been performed as part of this audit.
+
+
+## 8. Additional historical launch and credential evidence
+
+A deeper read of the old GT source `TermuxCommandSpec.BUDDY_LAUNCH_SCRIPT` confirms the Buddy launcher's concrete contract:
+
+- Tunnel Client binary: `~/tunnel-client-android-build-v0.0.19/bin/tunnel-client-android-arm64`.
+- Buddy profile: `~/.config/tunnel-client-buddy/buddy-myai.yaml`.
+- Buddy PID and health URL files: `~/.config/tunnel-client-buddy/buddy-myai.pid` and `~/.config/tunnel-client-buddy/health.url`.
+- Launch argv: `run --config <buddy-myai.yaml> --pid.file <buddy-myai.pid> --health.url-file <health.url> --log.file <tunnel-client.log>`.
+- Buddy's historical launcher reads `CONTROL_PLANE_API_KEY` from `~/.config/termux-bridge/runtime.env`. Buddy MCP auth is resolved separately from `BUDDY_AUTH_HEADER`, `BUDDY_TOKEN`, or the protected `buddy.token` file. It normalizes the MCP header to Bearer format and rejects insecure env/token file permissions and unsupported shell interpolation.
+- The old launcher checks the exact executable and `--config` path before accepting an existing PID. It refuses an unrelated process and only removes a stale PID marker after confirming that the PID is absent.
+
+This is stronger evidence than the earlier path-only audit, but it does not reveal the complete helper launcher script. The source's `TUNNELS_SCRIPT_AUDIT` operation reads `~/bin/tunnels` from the live Termux home; that live script was not available through the current GitHub source snapshot in this audit.
+
+## 9. Credential separation is a release blocker
+
+The old GT registry and audit identify separate Bridge and REA runtime environment files, and the historical audit explicitly records that their Control Plane key values differ. The Buddy launch script itself references the Bridge runtime env file for its Control Plane key, while Buddy MCP authentication is a separate credential.
+
+The candidate Android launcher currently obtains one value from `Secrets.get(..., "tunnel_control_plane_api_key")` and passes that same secret to Buddy, Bridge and DroidMCP stdio profiles. A future REA launcher built by copying `startStdioConfigured()` would also inherit that shared key unless deliberately redesigned.
+
+Do not implement REA by simply cloning the Bridge launcher. Before enabling four-profile cutover, define profile-specific credential bindings and migrate each existing credential into Android Keystore under its own alias, preserving the historical distinction. Never copy raw values into source, generated YAML, logs, or CI artifacts. The old Buddy MCP Bearer token remains a distinct secret from every Control Plane key.
+
+## 10. Candidate evidence labels
+
+The candidate registry currently labels the Buddy Tunnel Client profile itself `CONFIRMED_WORKING`, although the current candidate service has not yet demonstrated the profile under GT ownership. That label overstates candidate runtime evidence. The remote tunnel resource ID may remain historically confirmed, but the candidate local profile must be labelled configured/unverified until a live Android health and remote-delivery test proves it.
