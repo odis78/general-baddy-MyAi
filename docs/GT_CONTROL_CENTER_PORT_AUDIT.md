@@ -163,3 +163,30 @@ Latest inspected successful CI build before the topology correction:
 - The build still embeds REA 6.5.0 and Tunnel Client 0.0.19. Newer upstream versions have not been compatibility-tested in this branch.
 
 Therefore the artifact from run 48329496765 is a CI preview only, not a final release APK.
+
+
+## 12. Regression investigation and corrective work (2026-12-09)
+
+### Confirmed CI regression
+- Workflow run 48335553716 failed in `RuntimeProcessLauncherTest.honorsProfileSpecificLaunchFlagAndPidMarker` (83 tests completed, 1 failed).
+- The failing test still requested `profile-rea` and expected `--profile-file`, while the intended topology had already been changed to three active profiles.
+- Inspection found a real inconsistency: `ComponentRegistry` described three active remote profiles, but `GTProfileSpec` still exposed four, including active `profile-rea`. The earlier static audit checked only the component registry and missed this second source of truth.
+- Corrected `GTProfileSpec` to expose exactly Buddy, Bridge and DroidMCP; retained the former REA tunnel ID as `LEGACY_REA_TUNNEL_ID` only. Updated launcher and profile tests and extended static audit to guard both registries.
+- This is a source-level correction; it is not yet build-verified until the latest workflow finishes.
+
+### Confirmed startup-order defect
+- Source inspection found `BuddyRuntimeService.attemptStart()` returned early while REA was installing or while the legacy REA port was occupied.
+- This contradicted the required behavior: the Buddy main tunnel must start independently, while REA remains an optional channel and recovers separately.
+- Changed `RuntimeStartupPolicy.deferMainUntilReaReady()` to never defer the main route and updated its unit test to cover REA-not-ready and legacy-conflict cases.
+- The caller's existing independent REA retry path remains in place. CI must verify the change.
+
+### REA skill-install rollback hardening
+- The device previously reported: `REA bundled workflow installation failed: /bin/sh: backup: parameter not set [exit 2]`.
+- The failure is confirmed; its exact shell scope/root cause is not yet proven from the available device log.
+- Hardened the EXIT cleanup trap in `ensureBundledSkill()` with safe default expansions for `backup`, `stage` and `preserve_stage`, so cleanup does not fail merely because one of those variables is unset in the trap's shell context.
+- Added a static regression assertion. This is a defensive fix awaiting the latest CI and a later live-device runtime test.
+
+### CI state at this audit update
+- Run 48340971407 (commit a7a1dcb...) had passed the static source audit; Alpine helper and Tunnel Client jobs were still running when checked.
+- Run 48341171086 (commit 372871d...) was queued and includes the startup-policy, three-profile, REA cleanup hardening and added static checks.
+- No APK from these changes has yet passed the complete release gate. No phone installation or live runtime mutation was performed.
