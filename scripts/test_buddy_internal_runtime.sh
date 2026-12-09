@@ -58,7 +58,7 @@ grep -Fq 'hasLegacyReaConflict()' "$LAUNCHER"
 grep -Fq 'deferMainUntilReaReady' "$SERVICE"
 grep -Fq 'deferMainUntilReaReady' app/src/main/java/app/buddy/assistant/RuntimeStartupPolicy.java
 grep -Fq 'not a prerequisite for the main tunnel' app/src/main/java/app/buddy/assistant/RuntimeStartupPolicy.java
-grep -Fq 'backup=\\"${backup-}\\"' "$REA_INSTALLER"
+grep -Fq 'backup=\"${backup-}\"' "$REA_INSTALLER"
 grep -Fq 'mainTunnelNeverWaitsForOptionalReaSetupOrLegacyReaPort' app/src/test/java/app/buddy/assistant/RuntimeStartupPolicyTest.java
 grep -Fq 'static boolean isInstalled(Context context)' "$REA_INSTALLER"
 grep -Fq 'static boolean isReady(Context context)' "$REA_INSTALLER"
