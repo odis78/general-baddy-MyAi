@@ -231,8 +231,8 @@ jobs:
           cp "$APK" dist/buddy-internal-runtime-preview.apk
           sha256sum dist/buddy-internal-runtime-preview.apk | tee dist/apk-sha256.txt
           SOURCE_HEAD_SHA="${{ github.event.pull_request.head.sha || github.sha }}"
-          BUILD_VERSION="$(sed -nE 's/.*VERSION = "([^"]+)".*/\\1/p' app/src/main/java/app/buddy/assistant/BuildInfo.java)"
-          BUILD_VERSION_CODE="$(sed -nE 's/.*VERSION_CODE = ([0-9]+).*/\\1/p' app/src/main/java/app/buddy/assistant/BuildInfo.java)"
+          BUILD_VERSION="$(sed -nE 's/.*VERSION = "([^"]+)".*/\1/p' app/src/main/java/app/buddy/assistant/BuildInfo.java)"
+          BUILD_VERSION_CODE="$(sed -nE 's/.*VERSION_CODE = ([0-9]+).*/\1/p' app/src/main/java/app/buddy/assistant/BuildInfo.java)"
           {
             echo "SOURCE_HEAD_SHA=$SOURCE_HEAD_SHA"
             echo "CHECKOUT_SHA=$(git rev-parse HEAD)"
