@@ -51,7 +51,9 @@ adb shell am force-stop "$PKG"
 launch_app
 record "cold-start-after-force-stop"
 
-# Scenario 3: kill only the app process, then let Android restart it.
+# Scenario 3: move Buddy to background, kill its cached process, then relaunch.
+adb shell input keyevent 3
+sleep 2
 adb shell am kill "$PKG" || true
 launch_app
 record "process-death-and-relaunch"
@@ -128,7 +130,12 @@ TOKEN="$(adb shell run-as "$PKG" cat shared_prefs/buddy.xml | tr -d '\r' | sed -
 adb forward tcp:18766 tcp:8766 >/dev/null
 adb forward tcp:18765 tcp:8765 >/dev/null
 for PORT in 18766 18765; do
-  READY="$(curl --fail --silent --show-error -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/readyz")"
+  READY=""
+  for n in $(seq 1 30); do
+    READY="$(curl --fail --silent -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/readyz" 2>/dev/null || true)"
+    echo "$READY" | grep -q '"ready":true' && break
+    sleep 2
+  done
   echo "$READY" | grep -q '"ready":true' || fail "MCP readiness failed on forwarded port $PORT"
   HEALTH="$(curl --fail --silent --show-error -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/health")"
   echo "$HEALTH" | grep -q '"ok":true' || fail "MCP health failed on forwarded port $PORT"
