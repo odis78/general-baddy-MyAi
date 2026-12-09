@@ -43,6 +43,7 @@ public final class BuddyRuntimeService extends Service {
     private final RuntimeLifecycleGate helperLifecycle = new RuntimeLifecycleGate();
     private boolean retryScheduled;
     private boolean reaRetryScheduled;
+    private boolean reaProfileReconcileScheduled;
     private volatile boolean reaChannelConfigured;
     private volatile boolean mainRemoteVerified;
     private volatile boolean bridgeRemoteVerified;
@@ -120,6 +121,46 @@ public final class BuddyRuntimeService extends Service {
         }, delayMs, TimeUnit.MILLISECONDS);
     }
 
+    /**
+     * Consume one retry budget entry only when no main retry is already queued.
+     * The monitor can observe the same degraded state many times before a delayed
+     * retry runs; it must not exhaust the budget for a single pending retry.
+     */
+    private synchronized void scheduleMainRetry() {
+        if (executor == null || stopping || retryScheduled || recovery == null) return;
+        if (!recovery.canRetry()) {
+            setPersistentState("RETRY_LIMIT_REACHED",
+                    "Main tunnel recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
+            return;
+        }
+        long delay = recovery.nextDelayMillis();
+        updateNotification(getString(R.string.runtime_notification_retry,
+                Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
+        scheduleAttempt(delay);
+    }
+
+    /**
+     * All main tunnel profile mutations are serialized on the main supervisor
+     * executor. Stop the old process before publishing a different REA profile.
+     */
+    private synchronized void scheduleReaProfileReconcile() {
+        if (executor == null || stopping || reaProfileReconcileScheduled) return;
+        reaProfileReconcileScheduled = true;
+        executor.execute(() -> {
+            try {
+                if (stopping || supervisor == null) return;
+                if (supervisor.isProcessAlive()) supervisor.stop();
+                reaChannelConfigured = false;
+                mainRemoteVerified = false;
+                scheduleAttempt(0);
+            } finally {
+                synchronized (BuddyRuntimeService.this) {
+                    reaProfileReconcileScheduled = false;
+                }
+            }
+        });
+    }
+
     private void attemptStart() {
         if (stopping || supervisor == null) return;
         try {
@@ -148,24 +189,23 @@ public final class BuddyRuntimeService extends Service {
             if (supervisor.isProcessAlive()) reaChannelConfigured = desiredReaChannel;
             int expectedMainTools = reaChannelConfigured ? 207 : 0;
             if (ready && !supervisor.isMcpDiscovered(expectedMainTools)) {
+                mainRemoteVerified = false;
                 setPersistentState("DEGRADED", supervisor.diagnosticsSummary() + " · MCP initialize/tools/list not yet complete");
-                updateNotification(getString(R.string.runtime_notification_retry, 30));
-                scheduleAttempt(TimeUnit.SECONDS.toMillis(30));
+                scheduleMainRetry();
                 return;
             }
             if (ready && !mainRemoteVerified && !supervisor.isRemoteConnected(expectedMainTools)) {
                 setPersistentState("CONTROL_PLANE_WAITING",
                         supervisor.diagnosticsSummary() + " · waiting for the first accepted remote response");
-                updateNotification(getString(R.string.runtime_notification_retry, 30));
-                scheduleAttempt(TimeUnit.SECONDS.toMillis(30));
+                scheduleMainRetry();
                 return;
             }
             if (ready && !mainRemoteVerified) mainRemoteVerified = true;
             if (ready && !supervisor.isControlPlanePolling(expectedMainTools)) {
+                mainRemoteVerified = false;
                 setPersistentState("CONTROL_PLANE_WAITING",
                         supervisor.diagnosticsSummary() + " · prior remote response verified; control-plane polling is not fresh");
-                updateNotification(getString(R.string.runtime_notification_retry, 30));
-                scheduleAttempt(TimeUnit.SECONDS.toMillis(30));
+                scheduleMainRetry();
                 return;
             }
             if (ready) {
@@ -391,19 +431,10 @@ public final class BuddyRuntimeService extends Service {
                     reaPreference, reaRuntimeReady, legacyReaConflict, reaChannelConfigured);
             boolean mainReadyForReaProfile = supervisor != null && supervisor.isReady();
             boolean reaProfileMismatch = reaChannelConfigured != desiredReaChannel;
-            if (reaProfileMismatch) {
-                if (RuntimeStartupPolicy.shouldRestartForReaChannelChange(
-                        mainReadyForReaProfile, desiredReaChannel, reaChannelConfigured) && executor != null) {
-                    executor.execute(() -> {
-                        if (stopping || supervisor == null) return;
-                        if (supervisor.isReady()) supervisor.stop();
-                        reaChannelConfigured = false;
-                        scheduleAttempt(0);
-                    });
-                } else {
-                    reaChannelConfigured = false;
-                    if (!hasLegacyMainConflict() && !hasLegacyReaConflict()) scheduleAttempt(0);
-                }
+            if (reaProfileMismatch && !hasLegacyMainConflict() && !legacyReaConflict) {
+                // Profile state is owned by the main executor. Never publish "not configured"
+                // while a live process may still be running the previous profile.
+                scheduleReaProfileReconcile();
             }
             if (stopping || Thread.currentThread().isInterrupted()) return;
             helperOrchestrationRecovery.reset();
@@ -628,14 +659,14 @@ public final class BuddyRuntimeService extends Service {
                 return;
             }
             int expectedMainTools = reaChannelConfigured ? 207 : 0;
-            if (supervisor.isReady() && supervisor.isMcpDiscovered(expectedMainTools)
-                    && mainRemoteVerified && supervisor.isControlPlanePolling(expectedMainTools)) return;
+            boolean processReady = supervisor.isReady();
+            boolean mcpDiscovered = processReady && supervisor.isMcpDiscovered(expectedMainTools);
+            boolean pollingFresh = processReady && supervisor.isControlPlanePolling(expectedMainTools);
+            if (!processReady || !mcpDiscovered || !pollingFresh) mainRemoteVerified = false;
+            if (processReady && mcpDiscovered && mainRemoteVerified && pollingFresh) return;
             String message = supervisor.lastError();
             setPersistentState("DEGRADED", supervisor.diagnosticsSummary() + " · reconnectAttempt=" + recovery.failures() + " · lastError=" + message);
-            long delay = recovery.nextDelayMillis();
-            updateNotification(getString(R.string.runtime_notification_retry,
-                    Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
-            scheduleAttempt(delay);
+            scheduleMainRetry();
         }, 15, 15, TimeUnit.SECONDS);
     }
 
