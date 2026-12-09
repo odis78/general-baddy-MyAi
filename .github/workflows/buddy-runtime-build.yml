@@ -94,6 +94,7 @@ jobs:
           docker run --rm --platform linux/arm64 -v "$PWD:/work" -w /work alpine:3.24.2 sh -c '
             set -eux
             apk add --no-cache nodejs-current npm python3 make g++ linux-headers git android-tools >/dev/null
+            test "$(node --version)" = "v26.13.1"
             ! command -v java
             mkdir -p /tmp/rea-package /root/rea
             npm pack rea-agents@6.5.0 --pack-destination /tmp/rea-package >/dev/null
