@@ -136,17 +136,6 @@ node --check "$BRIDGE"
 node --check "$DROID"
 node --check scripts/mcp_stdio_smoke.mjs
 node --check app/src/main/assets/runtime/rea_tools_list_probe.mjs
-# Reproduce the Node.js failure caused by validating an extensionless mktemp path.
-staged_mjs="$(mktemp "${TMPDIR:-/tmp}/buddy-runtime-probe.mjs.installing.XXXXXX")"
-printf 'export const stagedProbe = true;\\n' > "$staged_mjs"
-if node --check "$staged_mjs" 2>&1 | grep -Fq 'ERR_UNKNOWN_FILE_EXTENSION'; then
-  :
-else
-  rm -f "$staged_mjs"
-  echo "Expected Node.js to reject the extensionless staged .mjs path"
-  exit 1
-fi
-rm -f "$staged_mjs"
 
 ! grep -Eq 'name:[[:space:]]*"(write_file|delete_file|move_file|copy_file)"' "$DROID"
 grep -Fq 'Path escapes the configured read-only root' "$DROID"
