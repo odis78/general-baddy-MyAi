@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/buddy-gt-control-center-port-20261209
+      - feature/buddy-2.8.0-gtcc-integration-20261209
     paths:
       - "app/**"
       - "native/**"
