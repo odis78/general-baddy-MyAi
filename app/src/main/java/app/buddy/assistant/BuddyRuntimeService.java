@@ -431,7 +431,7 @@ public final class BuddyRuntimeService extends Service {
             boolean desiredReaChannel = RuntimeStartupPolicy.shouldEnableReaChannel(
                     reaPreference, reaRuntimeReady, legacyReaConflict);
             boolean reaProfileMismatch = reaChannelConfigured != desiredReaChannel;
-            if (reaProfileMismatch && !hasLegacyMainConflict() && !legacyReaConflict) {
+            if (reaProfileMismatch && !hasLegacyMainConflict()) {
                 // Profile state is owned by the main executor. Never publish "not configured"
                 // while a live process may still be running the previous profile.
                 scheduleReaProfileReconcile();
@@ -601,7 +601,7 @@ public final class BuddyRuntimeService extends Service {
                     scheduleAttempt(recovery.nextDelayMillis());
                 }
             }
-            if (!reaNeedsBootstrap && !legacyMainConflict && !legacyReaConflict && reaProfileMismatch) {
+            if (!legacyMainConflict && reaProfileMismatch) {
                 scheduleReaAttempt(0);
             } else {
                 long delay = Long.MAX_VALUE;
