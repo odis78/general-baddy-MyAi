@@ -555,6 +555,7 @@
     <string name="chat_stop">Остановить</string>
     <!-- Status while an agent works and has no step to show yet (chat strip, the bubble's status pill). -->
     <string name="chat_working">Работает…</string>
+    <string name="chat_waiting_model">Ждёт ответа %1$s · %2$s</string>
 
     <!-- Chat screen: composer and empty chat -->
     <!-- Read by TalkBack for the paperclip button. -->
@@ -584,6 +585,9 @@
     <string name="chat_model">Модель</string>
     <string name="chat_agent_help">Передайте этот чат другому агенту со следующего сообщения. Он получит разговор до этого момента как текст, но не шаги и файлы, которые помнил прежний агент.</string>
     <string name="hub_agent_switched">Переключено на %1$s. Он получит разговор со следующим сообщением.</string>
+    <string name="hub_agent_later">Переключится на %1$s, когда этот запуск завершится.</string>
+    <string name="hub_model_later">Модель сменится, когда этот запуск завершится.</string>
+    <string name="chat_agent_help_busy">Ещё работает: ваш выбор вступит в силу, когда этот запуск завершится. Новый агент получает разговор до этого момента как текст, без шагов и файлов, которые держал в уме прежний агент.</string>
     <!-- Hint of the box for typing any model id. %1$s = an example model id (not translated). -->
     <string name="chat_model_other_hint">другая… например, %1$s</string>
     <!-- Button, verb: use the model typed in the box. Keep short. -->
@@ -678,7 +682,7 @@
     <string name="chat_edited">изменено</string>
     <string name="setup_voice_pause">Прекращать слушать после паузы</string>
     <string name="setup_voice_auto">Авто</string>
-    <string name="setup_voice_pause_info">Buddy останавливается и отправляет, когда услышанные слова не меняются столько времени, даже если рядом музыка или шум. Авто: решает голосовой движок, а он ждёт тишины.</string>
+    <string name="setup_voice_pause_info">Buddy останавливается и отправляет, когда услышанные слова не меняются столько времени, даже если рядом музыка или шум. Авто: решает голосовой движок, а он ждёт тишины. Микрофон рядом с полем ввода не останавливается на паузе: он записывает, пока вы его не остановите.</string>
     <string name="setup_voice_max">Самая длинная запись</string>
     <string name="setup_voice_no_limit">Без ограничения</string>
     <string name="chat_copy_whole_reply">Копировать весь ответ</string>
@@ -1349,7 +1353,7 @@
     <!-- Spoken aloud to preview the chosen ChatGPT voice. Mixing two languages is on purpose (it shows the voice switches languages): keep a greeting in another language. -->
     <string name="setup_voice_sample">Hello! Привет, я Buddy. Вот так звучит мой голос.</string>
     <string name="setup_languages">Языки</string>
-    <string name="setup_languages_hint">Нажмите, чтобы выбрать языки, на которых вы говорите. Чтобы сделать язык основным, нажмите на него и удерживайте. В чате нажмите и удерживайте микрофон, чтобы сменить язык.</string>
+    <string name="setup_languages_hint">Нажмите, чтобы выбрать языки, на которых вы говорите. Чтобы сделать язык основным, нажмите на него и удерживайте. В чате нажмите на код языка рядом с микрофоном, чтобы сменить язык.</string>
     <!-- Sheet title. %1$s = agent name (Claude Code or Codex). -->
     <string name="setup_sign_in_first">Сначала войдите в %1$s</string>
     <!-- %1$s = Claude Code. -->
@@ -1985,6 +1989,7 @@
         <item quantity="other">%1$d проверки не прошли</item>
     </plurals>
     <string name="tools_step_loop">Остановлено: одно и то же действие %1$d раз подряд похоже на зацикливание.</string>
+    <string name="chat_step_refused">%1$s (Buddy отказал, не выполнено)</string>
     <!-- Background mode -->
     <string name="background_title">Фоновый режим</string>
     <string name="background_row">Агенты работают на отдельном экране, пока вы пользуетесь телефоном</string>
@@ -2227,6 +2232,7 @@
     <string name="onphone_dev_gpu">GPU</string>
     <string name="onphone_dev_cpu">CPU</string>
     <string name="onphone_runs_on_info">«Авто» берёт самое быстрое из того, что запустится: NPU, затем GPU, затем CPU.</string>
+    <string name="onphone_npu_too_big">Возможно, модель слишком велика для NPU: в разделе %1$s выберите для %2$s значение %3$s.</string>
     <string name="onphone_ran_on">В прошлый раз: %s.</string>
     <string name="onphone_not_snapdragon">На этом телефоне модели работают на CPU: движок для NPU и GPU — для телефонов на Snapdragon.</string>
     <string name="onphone_models">Модели</string>
@@ -3060,7 +3066,6 @@
     <string name="team_show_all">Показать всё</string>
     <string name="team_started_busy">Команда включена. Лидер ещё работал, поэтому получит вопросы со следующим шагом.</string>
     <string name="team_started_busy_agent">Команда включена. Лидер ещё работал, поэтому выбранные для него агент и модель не изменены (смените их вверху, когда он закончит).</string>
-    <string name="team_changed_busy_agent">Лидер ещё работал, поэтому выбранные для него агент и модель не изменены (смените их вверху, когда он закончит).</string>
     <string name="team_carry_on">%1$s ответил: лидер продолжает.</string>
     <string name="background_type_code">Buddy не получил код подключения. Если окно «Подключить устройство с помощью кода» открыто, не закрывайте его и введите здесь 6-значный код.</string>
     <string name="background_no_code">Оно ещё не открыто</string>
@@ -3237,6 +3242,10 @@
     <string name="auto_note_all_out_mixed">Авто: у всех бесплатных агентов исчерпан лимит. %1$s вернётся примерно через %2$s, а остальных Buddy пробует каждый час. Он продолжит с первым вернувшимся.</string>
     <string name="auto_note_all_out_hourly">Авто: у всех бесплатных агентов исчерпан лимит. Никто не указал время, поэтому Buddy пробует их каждый час и продолжит с первым вернувшимся.</string>
     <string name="auto_note_busy">Авто: %1$s сейчас перегружен. Продолжает %2$s.</string>
+    <string name="auto_skip">Дальше</string>
+    <string name="auto_skip_desc">Перейти к следующему агенту</string>
+    <string name="auto_note_skipped">Auto: %1$s долго не отвечал, вы его пропустили. Продолжает %2$s.</string>
+    <string name="auto_note_skipped_after">Auto: %1$s долго не отвечал, вы его пропустили. %2$s продолжит с этого места и не будет повторять шаги.</string>
     <string name="auto_note_all_busy">Авто: все бесплатные агенты сейчас перегружены или исчерпали лимит. Buddy пробует снова каждую минуту и продолжит с первым, кто ответит.</string>
     <string name="auto_waiting_card">Авто ждёт бесплатного агента.</string>
     <string name="auto_last_tried">Последняя попытка: %1$s.</string>
@@ -3307,51 +3316,18 @@
     <string name="signin_key_saved_muse">Работает с добавленным вами API-ключом Meta.</string>
     <string name="signin_muse_account">Работает с вашим аккаунтом Meta.</string>
 
-    <!-- Private credential migration -->
-    <string name="runtime_import_api_key">Импортировать существующий ключ Control Plane из Termux</string>
-    <string name="runtime_import_api_key_info">Одноразовый приватный файл будет импортирован в Android Keystore и удалён. Секрет не отображается и не копируется.</string>
-    <string name="runtime_key_imported">Ключ Control Plane безопасно импортирован.</string>
-    <string name="runtime_key_import_file_missing">Приватный файл миграции не найден. Сначала запустите скрипт переноса в Termux.</string>
-    <string name="runtime_key_import_invalid">Приватный файл миграции некорректен. Ключ не сохранён.</string>
-    <string name="runtime_key_import_failed">Не удалось безопасно импортировать ключ. Приватный файл сохранён для повторной попытки.</string>
-
-    <!-- Internal Buddy runtime -->
-    <string name="runtime_settings_title">Автономная Buddy</string>
-    <string name="runtime_settings_info">Buddy запускает Tunnel Client 0.0.19, REA 6.5.0, Bridge 0.1.3 и read-only DroidMCP 0.4.0 внутри собственного Alpine/PRoot Linux. MCP Buddy: 127.0.0.1:%1$d/mcp. REA работает каналом `rea` внутри основного Buddy-туннеля, а не четвёртым туннелем; старый ID REA-Termux-Android не изменяется и остаётся резервом. Bridge и DroidMCP сохраняют свои ID. Исторический экран Doctor от 20 ноября показывал 208 инструментов / 6 prompts; текущие Alpine CLI Doctor и публичный tools/list показывают 207 / 6. Фиктивный инструмент не добавляется. Termux для обычной работы не нужен.</string>
-    <string name="runtime_bridge_status_label">Buddy Linux Bridge 0.1.3 (внутренний)</string>
-    <string name="runtime_droid_status_label">Buddy Linux DroidMCP read-only (внутренний)</string>
-    <string name="runtime_rea_status_label">REA внутри Buddy</string>
-    <string name="runtime_notification_external_conflict">Обнаружен старый Buddy или Termux endpoint. Buddy не создаёт дубликат и не останавливает его. Внутренние службы ждут и повторяют попытку. Сохраняйте текущий маршрут, пока внутренняя сборка не проверена.</string>
-    <string name="runtime_api_key_label">API-ключ управляющего сервера туннеля</string>
-    <string name="runtime_api_key_hint">Импортируйте существующий ключ из Termux. Секрет не вставляется в чат и не отображается.</string>
-    <string name="runtime_api_key_saved">Ключ Control Plane импортирован и зашифрован в Android Keystore.</string>
-    <string name="runtime_auto_start">Запускать после перезагрузки</string>
-    <string name="runtime_auto_start_info">Запуск выполняется по возможности. Android может задержать его, если ограничена фоновая работа Buddy.</string>
-    <string name="runtime_setup_and_start">Запустить внутренний runtime</string>
-    <string name="runtime_stop">Остановить runtime</string>
-    <string name="runtime_status">Состояние runtime</string>
-    <string name="runtime_status_not_configured">Не настроено</string>
-    <string name="runtime_status_detail">Состояние: %1$s</string>
-    <string name="runtime_notification_title">Автономная Buddy</string>
-    <string name="runtime_notification_channel">Автономная Buddy</string>
-    <string name="runtime_notification_channel_description">Поддерживает авторизованное соединение Buddy с ChatGPT.</string>
-    <string name="runtime_notification_starting">Запускаю защищённое соединение…</string>
-    <string name="runtime_notification_ready">Соединение с ChatGPT активно</string>
-    <string name="runtime_notification_ready_with_rea">Buddy, внутренние Bridge и read-only DroidMCP подключены; канал REA настроен</string>
-    <string name="runtime_notification_rea_installing">Buddy подключён. %1$s</string>
-    <string name="runtime_notification_rea_retry">Buddy активен. Повтор запуска помощников через %1$d с.</string>
-    <string name="runtime_notification_retry">Соединение не готово. Повтор через %1$d с.</string>
-    <string name="runtime_notification_setup">Запустите приватный скрипт переноса в Termux, затем откройте настройки Buddy Runtime. Tunnel ID и порты управляются автоматически.</string>
-    <string name="runtime_notification_stop">Остановить</string>
-    <string name="runtime_toast_saved">Настройки runtime сохранены.</string>
-    <string name="runtime_toast_started">Запрос на запуск runtime отправлен.</string>
-    <string name="runtime_toast_stopped">Запрос на остановку runtime отправлен.</string>
-    <string name="runtime_missing_api_key">Запустите приватный скрипт переноса в Termux, затем снова откройте настройки Buddy Runtime.</string>
-    <string name="runtime_api_key_not_saved">Ключ Control Plane ещё не импортирован.</string>
-    <string name="runtime_grant_file_access">Разрешить доступ ко всем файлам</string>
-    <string name="runtime_file_access_settings_unavailable">Не удалось открыть настройки доступа ко всем файлам Android.</string>
-    <string name="runtime_bridge_status_detail">Bridge: %1$s</string>
-    <string name="runtime_droid_status_detail">DroidMCP: %1$s</string>
-    <string name="runtime_rea_status_detail">REA: %1$s</string>
-    <string name="runtime_settings_subtitle">Управление внутренними MCP-серверами Buddy</string>
+    <!-- the composer's mic by hand (ManualMic, VoiceBar) -->
+    <string name="voice_bar_delete">Удалить запись</string>
+    <string name="voice_bar_slide_cancel">Проведите для отмены</string>
+    <string name="voice_bar_lock">Проведите вверх, чтобы заблокировать</string>
+    <string name="voice_bar_pause">Пауза</string>
+    <string name="voice_bar_resume">Продолжить</string>
+    <string name="voice_bar_pause_info">Пауза: слова попадают в поле; Продолжить — диктовать дальше</string>
+    <string name="voice_bar_undo">Отменить последнюю диктовку</string>
+    <string name="voice_bar_redo">Повторить</string>
+    <string name="voice_bar_to_end">К последним словам</string>
+    <string name="voice_bar_no_words">Слова не распознаны</string>
+    <string name="voice_bar_hold_hint">Удерживайте для записи, отпустите для отправки</string>
+    <string name="voice_bar_language">Язык, который слушает микрофон: %1$s</string>
+    <string name="voice_bar_too_long">Запись приостановлена через %1$d минут. Нажмите «Продолжить», чтобы диктовать дальше.</string>
 </resources>

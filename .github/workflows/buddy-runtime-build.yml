@@ -39,6 +39,8 @@ jobs:
           bash -n scripts/migrate_buddy_runtime_credentials.sh
           bash scripts/test_buddy_internal_runtime.sh
           bash scripts/test_gt_control_center_port.sh
+          bash tools/voice-test.sh
+          bash tools/lite-history-test.sh
           python3 -m py_compile scripts/patch_tunnel_client_runtime.py
           grep -F 'PORT = 8766' app/src/main/java/app/buddy/assistant/McpServer.java
           grep -F 'applicationIdSuffix = ".internal"' app/build.gradle.kts
