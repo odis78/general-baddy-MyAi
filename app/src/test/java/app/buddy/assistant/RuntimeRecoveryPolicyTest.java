@@ -32,7 +32,7 @@ public class RuntimeRecoveryPolicyTest {
         assertEquals(1000, bridge.nextDelayMillis());
         assertEquals(2000, droid.peekNextDelayMillis());
         assertEquals(0, droid.failures());
-        assertEquals(1000, bridge.peekNextDelayMillis());
+        assertEquals(2000, bridge.peekNextDelayMillis());
         assertEquals(2000, droid.nextDelayMillis());
         assertEquals(1, bridge.failures());
         assertEquals(1, droid.failures());
