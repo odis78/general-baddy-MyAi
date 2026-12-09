@@ -80,6 +80,8 @@ grep -Fq 'tools.length !== 207' "$REA_PROBE"
 grep -Fq 'client.callTool({ name: "binary_session", arguments: {} })' "$REA_PROBE"
 grep -Fq 'static boolean isInstalled(Context context)' "$REA_INSTALLER"
 grep -Fq 'static boolean isReady(Context context)' "$REA_INSTALLER"
+! grep -Fq 'node --check \"$tmp\"' "$REA_INSTALLER"
+test "$(grep -Fc 'node --check \"$src\";' "$REA_INSTALLER")" -eq 2
 grep -Fq 'markerValue.equals(verifiedRuntimeMarker)' "$REA_INSTALLER"
 grep -Fq 'reaChannelConfigured ? 207 : 0' "$SERVICE"
 grep -Fq 'isMcpDiscovered(expectedMainTools)' "$SERVICE"
