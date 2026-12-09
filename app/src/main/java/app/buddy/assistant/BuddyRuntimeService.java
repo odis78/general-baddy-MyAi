@@ -186,7 +186,7 @@ public final class BuddyRuntimeService extends Service {
                 return;
             }
             boolean reaReadyForChannel = ReaRuntimeInstaller.isReady(this);
-            boolean desiredReaChannel = RuntimeStartupPolicy.shouldEnableReaChannel(reaPreference, reaReadyForChannel, legacyReaConflict, reaChannelConfigured);
+            boolean desiredReaChannel = RuntimeStartupPolicy.shouldEnableReaChannel(reaPreference, reaReadyForChannel, legacyReaConflict);
             if (RuntimeStartupPolicy.shouldRestartForReaChannelChange(
                     supervisor.isProcessAlive(), desiredReaChannel, reaChannelConfigured)) supervisor.stop();
             if (!supervisor.isReady()) mainRemoteVerified = false;
@@ -429,7 +429,7 @@ public final class BuddyRuntimeService extends Service {
             }
             if (stopping || Thread.currentThread().isInterrupted()) return;
             boolean desiredReaChannel = RuntimeStartupPolicy.shouldEnableReaChannel(
-                    reaPreference, reaRuntimeReady, legacyReaConflict, reaChannelConfigured);
+                    reaPreference, reaRuntimeReady, legacyReaConflict);
             boolean reaProfileMismatch = reaChannelConfigured != desiredReaChannel;
             if (reaProfileMismatch && !hasLegacyMainConflict() && !legacyReaConflict) {
                 // Profile state is owned by the main executor. Never publish "not configured"
