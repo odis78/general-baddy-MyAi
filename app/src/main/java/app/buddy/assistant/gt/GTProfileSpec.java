@@ -23,15 +23,13 @@ public final class GTProfileSpec {
     public final String launcherPidFile;
     public final String tunnelPidFile;
     public final String launchFlag;
-    public final String channel;
     public final String localMcpTarget;
     public final int helperLaunchOrder;
 
     private GTProfileSpec(String id, String tunnelId, String runtimeDirectory,
                           String configFile, String healthUrlFile,
                           String launcherPidFile, String tunnelPidFile,
-                          String launchFlag, String channel,
-                          String localMcpTarget, int helperLaunchOrder) {
+                          String launchFlag, String localMcpTarget, int helperLaunchOrder) {
         this.id = require(id, "id");
         this.tunnelId = require(tunnelId, "tunnelId");
         this.runtimeDirectory = requireRelative(runtimeDirectory, "runtimeDirectory");
@@ -43,7 +41,6 @@ public final class GTProfileSpec {
             throw new IllegalArgumentException("Unsupported launch flag for " + id);
         }
         this.launchFlag = launchFlag;
-        this.channel = require(channel, "channel");
         this.localMcpTarget = localMcpTarget;
         this.helperLaunchOrder = helperLaunchOrder;
         if (helperLaunchOrder < 0 || helperLaunchOrder > 3) {
@@ -63,22 +60,22 @@ public final class GTProfileSpec {
                 "profile-buddy", "tunnel_6b02e7e420948191a1829df4a5373d20",
                 "tunnel-client", "buddy-myai.yaml", "health.url",
                 "buddy-supervisor.pid", "tunnel-client.pid",
-                "--config", "main", "http://127.0.0.1:8766/mcp", 0));
+                "--config", "http://127.0.0.1:8766/mcp", 0));
         profiles.add(new GTProfileSpec(
                 "profile-bridge", "tunnel_6ae28b8f01788191b42901f090964502",
                 "bridge-tunnel", "stdio-mcp.yaml", "health.url",
                 "buddy-supervisor.pid", "tunnel-client.pid",
-                "--config", "bridge", null, 1));
+                "--config", null, 1));
         profiles.add(new GTProfileSpec(
                 "profile-droidmcp", "tunnel_6af1637e86788191aa429d5518d41938",
                 "droidmcp-tunnel", "stdio-mcp.yaml", "health.url",
                 "buddy-supervisor.pid", "tunnel-client.pid",
-                "--config", "droidmcp", null, 2));
+                "--config", null, 2));
         profiles.add(new GTProfileSpec(
                 "profile-rea", "tunnel_6b0070cbe1508191b1b1463fa6ffeaa2",
                 "rea-android-tunnel", "rea-android.yaml", "health.url",
                 "buddy-supervisor.pid", "tunnel-client.pid",
-                "--profile-file", "main", null, 3));
+                "--profile-file", null, 3));
         validateUnique(profiles);
         PROFILES = Collections.unmodifiableList(profiles);
         Map<String, GTProfileSpec> byId = new LinkedHashMap<>();
