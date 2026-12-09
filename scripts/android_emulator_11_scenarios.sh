@@ -150,6 +150,11 @@ grep -Fq 'tunnel_6af1637e86788191aa429d5518d41938' app/src/main/java/app/buddy/a
 grep -Fq 'channel: rea' app/src/main/java/app/buddy/assistant/RuntimeProfileWriter.java
 grep -Fq 'startBridgeConfigured' app/src/main/java/app/buddy/assistant/RuntimeProcessLauncher.java
 grep -Fq 'startDroidMcpConfigured' app/src/main/java/app/buddy/assistant/RuntimeProcessLauncher.java
+grep -Fq 'static final int PORT = 8767;' app/src/main/java/app/buddy/assistant/SshServer.java
+grep -Fq 'return RuntimeHealthProbe.isLoopbackPortOpen(41145);' app/src/main/java/app/buddy/assistant/BuddyRuntimeService.java
+grep -Fq 'return RuntimeHealthProbe.isLoopbackPortOpen(18080);' app/src/main/java/app/buddy/assistant/BuddyRuntimeService.java
+grep -Fq 'int[] legacyPorts = {33395, 38879, 44611};' app/src/main/java/app/buddy/assistant/BuddyRuntimeService.java
+grep -Fq 'int[] legacyPorts = {39073, 8766, 18766, 18767, 18768, 18769};' app/src/main/java/app/buddy/assistant/BuddyRuntimeService.java
 bash scripts/test_buddy_internal_runtime.sh
 record "live-mcp-ports-and-tunnel-topology-audit"
 echo "BUDDY_EMULATOR_SCENARIOS_PASSED=$PASS/11"
