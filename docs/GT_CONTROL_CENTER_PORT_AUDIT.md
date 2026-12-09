@@ -1,0 +1,111 @@
+# GT Control Center port and conflict audit
+
+Date: 2026-12-09
+Candidate branch: feature/buddy-gt-control-center-port-20261209
+Audited candidate source baseline: 0b6ad1590f2fca9465ec777b544f64d800e860db
+Reference GT source: odis78/Buddy-MyAI, project/jiti-control-center
+
+Status: evidence reconciliation in progress. This document is not an authorization to delete user data, legacy app data, credentials, or rollback files.
+
+## 1. Historical GT topology recovered from source
+
+The old GT Control Center is a four-profile controller, not merely a three-profile helper launcher:
+
+| Logical profile | Remote tunnel ID | Historical Termux config | Historical health URL file | Historical PID file |
+|---|---|---|---|---|
+| Buddy | tunnel_6b02e7e420948191a1829df4a5373d20 | ~/.config/tunnel-client-buddy/buddy-myai.yaml | ~/.config/tunnel-client-buddy/health.url | ~/.config/tunnel-client-buddy/buddy-myai.pid |
+| Bridge | tunnel_6ae28b8f01788191b42901f090964502 | ~/.config/tunnel-client-bridge-013/bridge-013.yaml | ~/.local/state/tunnels/bridge-013.health.url | ~/.local/state/tunnels/bridge-013.pid |
+| DroidMCP | tunnel_6af1637e86788191aa429d5518d41938 | ~/droidmcp-stage-v0.4.0/profile-dedicated/droidmcp-filesystem.yaml | ~/.local/state/tunnels/droidmcp.health.url | ~/.local/state/tunnels/droidmcp.pid |
+| REA Android | tunnel_6b0070cbe1508191b1b1463fa6ffeaa2 | ~/.config/rea-tunnel/profile/rea-android.yaml | ~/.local/state/tunnels/rea-android.health.url | ~/.local/state/tunnels/rea-android.pid |
+
+Historical helper launch order in ~/bin/tunnels is Bridge -> DroidMCP -> REA Android. Shutdown is reverse order. This is an operational launch sequence, not proof of hard dependency edges. Buddy is separately started after its local MCP readiness check.
+
+The exact profile command contract differs: Buddy and Bridge use --config; REA Android uses --profile-file. DroidMCP uses --config and has no env file. Bridge historically reads ~/.config/termux-bridge/runtime.env; REA Android reads ~/.config/rea-tunnel/runtime.env. Those two control-plane key values were explicitly different in the historical audit and must never be substituted for one another.
+
+## 2. Local endpoints and port identity
+
+| Endpoint | Port | Meaning | Candidate handling |
+|---|---:|---|---|
+| Buddy MCP primary | 8766 | Authenticated local HTTP MCP listener | Canonical target for Buddy profile |
+| Buddy MCP compatibility | 8765 | Compatibility listener using same handler | Secondary compatibility only; not tunnel target |
+| Buddy old Tunnel Client health | 39073 | Historical health URL observed in 22-Nov runbook | Must not be hard-coded as a current health endpoint |
+| Buddy SSH | 8767 | Optional Buddy Linux SSH service | Not a tunnel MCP endpoint |
+| Bridge legacy health conflict | 18080 | Legacy Termux Bridge health listener | Conflict detector only; not the new MCP endpoint |
+| DroidMCP legacy conflict set | 33395, 38879, 44611 | Legacy Termux DroidMCP ports | Conflict detector only; not new MCP endpoints |
+| REA Android legacy conflict | 41145 | Legacy Termux REA health/listener conflict | Must be absent before enabling a replacement REA route |
+
+Important: historical GT Termux health probes read each profile's health URL from its own URL file. The candidate YAML examples use listen_addr 127.0.0.1:0, which asks the OS for an ephemeral port. Therefore 39073/18080/33395/38879/44611/41145 are not a valid universal hard-coded port map for the new internal profiles. The implementation must read the generated health URL, validate loopback address and port, and probe that exact URL. The Buddy MCP target remains explicitly 127.0.0.1:8766/mcp; 8765 is compatibility only.
+
+Bridge, DroidMCP and REA are stdio MCP command profiles. They do not require inventing separate fixed local TCP MCP ports. Their Tunnel Client health endpoints are independently allocated and recorded in their profile-specific health URL files.
+
+## 3. Confirmed architectural conflict in candidate baseline
+
+The candidate baseline contains two incompatible topology descriptions:
+
+1. docs/INTERNAL_TUNNEL_RECOVERY.md describes the later internal-runtime design: Buddy + Bridge + DroidMCP Tunnel Client profiles, with REA as a second `rea` channel inside Buddy. REA-Termux-Android is described there as legacy fallback only.
+2. app/src/main/java/app/buddy/assistant/gt/ComponentRegistry.java describes four remote profiles, including a separate REA Android tunnel with ID tunnel_6b0070cbe1508191b1b1463fa6ffeaa2.
+3. RuntimeProfileWriter.renderBuddyProfile() and RuntimeProcessLauncher.startConfigured() still support launching REA as a channel inside the Buddy profile.
+4. BuddyRuntimeService still owns RuntimeSupervisor instances and separate recovery/scheduler paths; GTControlCenter is not yet the process fleet owner.
+
+This is a release blocker. Do not delete or activate either REA route until the selected topology is reconciled against the old GT runbook, historical profile YAML, launcher script, and observed successful ChatGPT/REA operation.
+
+The user's latest requested target is to reproduce the old GT Control Center's four-profile behavior inside Buddy, while eliminating Termux as a runtime dependency. The implementation must preserve that target unless evidence from the exact known-good runbook proves a different topology was actually used at the successful checkpoint.
+
+## 4. Process and profile identity requirements
+
+A port-open result or PID file is not proof of ownership. For each Tunnel Client process, the new manager must verify:
+- exact executable path and pinned Tunnel Client version/hash;
+- exact profile argument and config path (including --profile-file for REA);
+- process start-time identity to detect PID reuse;
+- the profile-specific health URL file and its loopback host/valid port;
+- healthz, readyz, control-plane poll freshness;
+- MCP initialize and exact tool catalog where applicable.
+
+Never kill a process solely because it occupies a port. A conflicting listener must be classified by PID/executable/config identity. Stop only a process proven to belong to the candidate package and profile.
+
+## 5. Legacy files and cleanup policy
+
+Do not blindly delete historical Termux files, profile YAML, env files, PID markers, health URL files, logs, source checkouts, or app data. Some are rollback evidence and some contain credentials. They must not be copied into the APK or committed.
+
+At cutover:
+- the new app owns only its private runtime directory and processes it created;
+- old Termux Tunnel Client processes are stopped only after exact process/profile identity verification and explicit cutover approval;
+- legacy REA-Termux-Android and duplicate helper routes must not remain active alongside their replacements;
+- stale PID/health files are quarantined or removed only inside a proven owned runtime directory after checking that no process owns them;
+- preserve the old Buddy TEST224 app and backup untouched for rollback;
+- do not delete Termux itself or user files as a way to hide conflicts.
+
+## 6. Required automated consistency checks before APK release
+
+- Single source of truth for tunnel IDs, MCP target URLs, profile paths, health URL paths, PID paths and command flags.
+- Parse each generated YAML and assert exact tunnel ID, channel, MCP URL, auth file references, health URL file, PID file, and command.
+- Assert Buddy profile targets 127.0.0.1:8766/mcp, never 8765 or 39073.
+- Assert no fixed legacy health port is treated as a new profile's health port when listen_addr is 127.0.0.1:0.
+- Assert REA is launched exactly once in the selected topology.
+- Assert each remote tunnel ID maps to exactly one active local profile.
+- Assert no two active profiles share a PID file, health URL file, profile config, or runtime directory.
+- Assert helper launch order Bridge -> DroidMCP -> REA; stop order is reverse; Buddy remains independently gated by authenticated local MCP readiness.
+- Assert no Termux package, RUN_COMMAND permission/service, or Termux filesystem path is required by the runtime executor.
+- Assert all state transitions and recovery are owned by one GT manager and one scheduler.
+- Failure-injection tests: occupied port, stale/reused PID, wrong executable, wrong config path, missing health URL, wrong target port, missing credential, auth rejection, stale control-plane poll, transient network loss, helper crash, process start timeout, reboot/service recreation.
+- Android device acceptance: app startup, all profile health checks, no duplicate process/port, reboot/network recovery, ordinary ChatGPT read_screen E2E.
+
+## 7. Current verified vs unverified
+
+Verified from source:
+- Buddy MCP listener constants are 8766 primary and 8765 compatibility.
+- Buddy profile fixture targets 8766.
+- Historical GT has four remote tunnel IDs and exact profile config/health/PID paths above.
+- Old helper launch order is Bridge -> DroidMCP -> REA.
+- Candidate RuntimeProcessLauncher currently starts Buddy, Bridge and DroidMCP; REA remains embedded in Buddy profile.
+- Candidate BuddyRuntimeService still contains old supervisors and separate recovery scheduling.
+- Candidate GTControlCenter is not yet wired to the service.
+
+Not yet verified:
+- The actual 22-Nov contents of all four live profile YAML files.
+- The exact historical contents and env-variable mapping of ~/bin/tunnels, including all start_one/status_one details.
+- The precise successful-run mapping of each helper tunnel ID to its old health URL/port.
+- Whether the intended final REA route must be separate or embedded; current source evidence conflicts as documented above.
+- Actual Android candidate process/port state and ordinary ChatGPT read_screen E2E.
+
+No cleanup or destructive migration has been performed as part of this audit.
