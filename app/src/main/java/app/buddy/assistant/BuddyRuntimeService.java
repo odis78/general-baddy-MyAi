@@ -247,7 +247,7 @@ public final class BuddyRuntimeService extends Service {
                 if (lastError.contains("occupied by a different Buddy build")) {
                     setPersistentState("EXTERNAL_CONFLICT", lastError);
                     updateNotification(getString(R.string.runtime_notification_external_conflict));
-                    scheduleAttempt(TimeUnit.SECONDS.toMillis(30));
+                    enqueueMainAttempt(TimeUnit.SECONDS.toMillis(30));
                 } else {
                     setPersistentState("WAITING", supervisor.diagnosticsSummary()
                             + " · reconnectAttempt=" + (recovery.failures() + 1) + " · lastError=" + lastError);
