@@ -97,7 +97,7 @@ jobs:
             test "$(node --version)" = "v26.13.1"
             staged_mjs="$(mktemp "${TMPDIR:-/tmp}/buddy-runtime-probe.mjs.installing.XXXXXX")"
             staged_log="$staged_mjs.log"
-            printf 'export const stagedProbe = true;\\n' > "$staged_mjs"
+            printf '%s\\n' 'export const stagedProbe = true;' > "$staged_mjs"
             if node --check "$staged_mjs" >"$staged_log" 2>&1; then
               echo "Expected Node.js to reject an extensionless staged .mjs path"
               cat "$staged_log"
