@@ -147,19 +147,23 @@ public class RuntimeProcessLauncherTest {
         }
     }
 
-    @Test public void honorsProfileSpecificLaunchFlagAndPidMarker() throws Exception {
-        File dir = Files.createTempDirectory("buddy-rea-profile").toFile();
+    @Test public void reaUsesBuddyProfileInsteadOfFourthTunnel() throws Exception {
+        File dir = Files.createTempDirectory("buddy-rea-channel").toFile();
         File binary = new File(dir, "libtunnel-client.so");
-        File config = new File(dir, "rea-android.yaml");
+        File config = new File(dir, "buddy-myai.yaml");
         try {
             Files.write(binary.toPath(), new byte[]{1});
             app.buddy.assistant.gt.GTProfileSpec profile =
-                    app.buddy.assistant.gt.GTProfileSpec.get("profile-rea");
+                    app.buddy.assistant.gt.GTProfileSpec.get("profile-buddy");
+            assertEquals(3, app.buddy.assistant.gt.GTProfileSpec.all().size());
+            assertNull(app.buddy.assistant.gt.GTProfileSpec.get("profile-rea"));
+            assertEquals("tunnel_6b0070cbe1508191b1b1463fa6ffeaa2",
+                    app.buddy.assistant.gt.GTProfileSpec.LEGACY_REA_TUNNEL_ID);
             ProcessBuilder builder = RuntimeProcessLauncher.createProcessBuilder(binary, config, dir, profile);
-            assertTrue(builder.command().contains("--profile-file"));
+            assertTrue(builder.command().contains("--config"));
             assertTrue(builder.command().contains(config.getAbsolutePath()));
             assertTrue(builder.command().contains(new File(dir, profile.launcherPidFile).getAbsolutePath()));
-            assertFalse(builder.command().contains("--config"));
+            assertFalse(builder.command().contains("--profile-file"));
         } finally {
             File[] files = dir.listFiles();
             if (files != null) for (File file : files) file.delete();
