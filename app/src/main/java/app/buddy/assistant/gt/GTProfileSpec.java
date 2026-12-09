@@ -118,7 +118,7 @@ public final class GTProfileSpec {
     private static String requireRelative(String value, String field) {
         require(value, field);
         if (value.startsWith("/") || value.contains("..") || value.indexOf('\\') >= 0
-                || value.indexOf('\\n') >= 0 || value.indexOf('\\r') >= 0) {
+                || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
             throw new IllegalArgumentException(field + " must be a safe relative path");
         }
         return value;
