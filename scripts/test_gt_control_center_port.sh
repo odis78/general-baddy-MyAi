@@ -16,19 +16,24 @@ if grep -R -nE 'com\\.termux|RUN_COMMAND|TERMUX_PACKAGE|RunCommandService' "$GT"
   exit 1
 fi
 
-# Historical GT topology: Buddy plus three independent helper profiles.
-for id in profile-buddy profile-bridge profile-droidmcp profile-rea; do
+# Active internal topology is Buddy + Bridge + DroidMCP. REA is embedded in Buddy.
+for id in profile-buddy profile-bridge profile-droidmcp; do
   grep -Fq "\"$id\"" "$GT/ComponentRegistry.java"
 done
+if grep -Eq '"(profile-rea|remote-rea)"' "$GT/ComponentRegistry.java"; then
+  echo "REA must remain a channel inside the Buddy profile, not a fourth tunnel" >&2
+  exit 1
+fi
+grep -Fq 'rea-channel' "$GT/ComponentRegistry.java"
+grep -Fq 'tunnel_6b0070cbe1508191b1b1463fa6ffeaa2' "$GT/ComponentRegistry.java"
 for id in \
   tunnel_6b02e7e420948191a1829df4a5373d20 \
   tunnel_6ae28b8f01788191b42901f090964502 \
-  tunnel_6af1637e86788191aa429d5518d41938 \
-  tunnel_6b0070cbe1508191b1b1463fa6ffeaa2; do
+  tunnel_6af1637e86788191aa429d5518d41938; do
   grep -Fq "$id" "$GT/ComponentRegistry.java"
 done
 
-grep -Fq 'profile-bridge", "profile-droidmcp", "profile-rea' "$GT/ComponentRegistry.java"
+grep -Fq 'profile-bridge", "profile-droidmcp' "$GT/ComponentRegistry.java"
 grep -Fq 'CommandGate.locked()' "$GT/GTControlCenter.java"
 grep -Fq 'SecretRedactor.redact' "$GT/DiagnosticEvent.java"
 grep -Fq 'SecretRedactor.redact' "$GT/RuntimeSnapshot.java"
