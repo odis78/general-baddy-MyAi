@@ -42,7 +42,9 @@ public final class BuddyRuntimeService extends Service {
     private volatile boolean stopping;
     private final RuntimeLifecycleGate helperLifecycle = new RuntimeLifecycleGate();
     private boolean retryScheduled;
+    private boolean mainAttemptRunning;
     private boolean reaRetryScheduled;
+    private boolean reaAttemptRunning;
     private boolean reaProfileReconcileScheduled;
     private volatile boolean reaChannelConfigured;
     private volatile boolean mainRemoteVerified;
@@ -109,7 +111,7 @@ public final class BuddyRuntimeService extends Service {
     }
 
     private synchronized void scheduleAttempt(long delayMs) {
-        if (executor == null || stopping || retryScheduled) return;
+        if (executor == null || stopping || retryScheduled || mainAttemptRunning) return;
         if (recovery != null && !recovery.canRetry()) {
             setPersistentState("RETRY_LIMIT_REACHED", "Main tunnel recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
             return;
@@ -117,11 +119,19 @@ public final class BuddyRuntimeService extends Service {
         enqueueMainAttempt(delayMs);
     }
 
-    private void enqueueMainAttempt(long delayMs) {
+    private synchronized void enqueueMainAttempt(long delayMs) {
+        if (executor == null || stopping || retryScheduled) return;
         retryScheduled = true;
         retryTask = executor.schedule(() -> {
-            synchronized (BuddyRuntimeService.this) { retryScheduled = false; }
-            attemptStart();
+            synchronized (BuddyRuntimeService.this) {
+                retryScheduled = false;
+                mainAttemptRunning = true;
+            }
+            try {
+                attemptStart();
+            } finally {
+                synchronized (BuddyRuntimeService.this) { mainAttemptRunning = false; }
+            }
         }, delayMs, TimeUnit.MILLISECONDS);
     }
 
@@ -182,7 +192,7 @@ public final class BuddyRuntimeService extends Service {
                 setPersistentState("EXTERNAL_CONFLICT",
                         "Another Buddy MCP endpoint is already listening; no duplicate main tunnel was started.");
                 updateNotification(getString(R.string.runtime_notification_external_conflict));
-                scheduleAttempt(TimeUnit.SECONDS.toMillis(30));
+                enqueueMainAttempt(TimeUnit.SECONDS.toMillis(30));
                 return;
             }
             boolean reaReadyForChannel = ReaRuntimeInstaller.isReady(this);
@@ -261,14 +271,27 @@ public final class BuddyRuntimeService extends Service {
     }
 
     private synchronized void scheduleReaAttempt(long delayMs) {
-        if (helperExecutor == null || stopping || reaRetryScheduled) return;
+        if (helperExecutor == null || stopping || reaRetryScheduled || reaAttemptRunning) return;
         // An immediate pass reconciles profile changes and records external conflicts.
-        // Delayed retries must respect each component's independent retry budget.
+        // Delayed monitor passes must respect each component's independent retry budget.
         if (delayMs > 0 && !canRetryAnyHelper()) return;
+        enqueueReaAttempt(delayMs);
+    }
+
+    /** Queue a retry whose component/orchestration budget has already been consumed. */
+    private synchronized void enqueueReaAttempt(long delayMs) {
+        if (helperExecutor == null || stopping || reaRetryScheduled) return;
         reaRetryScheduled = true;
         reaRetryTask = helperExecutor.schedule(() -> {
-            synchronized (BuddyRuntimeService.this) { reaRetryScheduled = false; }
-            attemptReaStart();
+            synchronized (BuddyRuntimeService.this) {
+                reaRetryScheduled = false;
+                reaAttemptRunning = true;
+            }
+            try {
+                attemptReaStart();
+            } finally {
+                synchronized (BuddyRuntimeService.this) { reaAttemptRunning = false; }
+            }
         }, delayMs, TimeUnit.MILLISECONDS);
     }
 
@@ -484,7 +507,7 @@ public final class BuddyRuntimeService extends Service {
             } else if (nextHelperDelay != Long.MAX_VALUE) {
                 updateNotification(getString(R.string.runtime_notification_rea_retry,
                         Math.max(1, TimeUnit.MILLISECONDS.toSeconds(nextHelperDelay))));
-                scheduleReaAttempt(nextHelperDelay);
+                enqueueReaAttempt(nextHelperDelay);
             }
             // Keep watching even when a helper is blocked by a legacy port or has exhausted retries.
             // This lets the service notice when the conflict clears or a manual cycle resets budgets.
@@ -499,11 +522,11 @@ public final class BuddyRuntimeService extends Service {
                 setReaPersistentState("BOOTSTRAP_INTERRUPTED", message);
             }
             Log.w(TAG, "Buddy-local helper bootstrap interrupted: " + message);
-            long delay = helperOrchestrationRecovery.nextDelayMillis();
             if (helperOrchestrationRecovery.canRetry()) {
+                long delay = helperOrchestrationRecovery.nextDelayMillis();
                 updateNotification(getString(R.string.runtime_notification_rea_retry,
                         Math.max(1, TimeUnit.MILLISECONDS.toSeconds(delay))));
-                scheduleReaAttempt(delay);
+                enqueueReaAttempt(delay);
             } else if (!reaChannelConfigured) {
                 setReaPersistentState("RETRY_LIMIT_REACHED",
                         "Helper orchestration recovery paused after " + RuntimeRecoveryPolicy.MAX_ATTEMPTS + " attempts; start Buddy again to begin a new recovery cycle.");
