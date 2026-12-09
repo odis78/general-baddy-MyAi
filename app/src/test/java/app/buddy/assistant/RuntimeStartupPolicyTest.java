@@ -4,10 +4,10 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class RuntimeStartupPolicyTest {
-    @Test public void defersCombinedMainProfileUntilReaIsReadyAndLegacyRouteIsFree() {
-        assertTrue(RuntimeStartupPolicy.deferMainUntilReaReady(true, false, false));
-        assertTrue(RuntimeStartupPolicy.deferMainUntilReaReady(true, true, true));
-        assertFalse(RuntimeStartupPolicy.deferMainUntilReaReady(true, true, false));
+    @Test public void mainTunnelNeverWaitsForOptionalReaSetupOrLegacyReaPort() {
+        assertFalse(RuntimeStartupPolicy.deferMainUntilReaReady(true, false, false));
+        assertFalse(RuntimeStartupPolicy.deferMainUntilReaReady(true, true, true));
+        assertFalse(RuntimeStartupPolicy.deferMainUntilReaReady(true, false, true));
         assertFalse(RuntimeStartupPolicy.deferMainUntilReaReady(false, false, false));
     }
 
