@@ -23,7 +23,6 @@ final class RuntimeProcessLauncher {
     static final String DEFAULT_TUNNEL_ID = "tunnel_6b02e7e420948191a1829df4a5373d20";
     static final String BRIDGE_TUNNEL_ID = "tunnel_6ae28b8f01788191b42901f090964502";
     static final String DROIDMCP_TUNNEL_ID = "tunnel_6af1637e86788191aa429d5518d41938";
-    static final String REA_TUNNEL_ID = "tunnel_6b0070cbe1508191b1b1463fa6ffeaa2";
     static final String API_KEY_FILE = "control-plane-api-key";
     static final String AUTH_HEADER_FILE = "buddy-auth-header";
     static final String DISCOVERY_AUTH_HEADER_FILE = "buddy-discovery-auth-header";
@@ -59,9 +58,19 @@ final class RuntimeProcessLauncher {
             createSecretFifo(apiKeyFifo);
             createSecretFifo(authHeaderFifo);
             createSecretFifo(discoveryHeaderFifo);
-            // GT topology keeps REA Android as its own remote profile, not a second channel
-            // hidden inside the Buddy profile. This prevents two competing ownership models.
-            RuntimeProfileWriter.writeBuddyProfile(config, tunnelId, runtimeDir);
+            java.util.List<String> reaCommand = null;
+            if (app.getSharedPreferences("runtime", Context.MODE_PRIVATE).getBoolean("rea_enabled", true)
+                    && !BuddyRuntimeService.hasLegacyReaConflict()
+                    && ReaRuntimeInstaller.isReady(app)) {
+                Map<String, String> guestEnvironment = new java.util.LinkedHashMap<>();
+                guestEnvironment.put("REA_ROOT", "/root/rea");
+                guestEnvironment.put("REA_MCP_INPUT_SCHEMA_PROFILE", "compact");
+                guestEnvironment.put("REA_MCP_OUTPUT_SCHEMA_PROFILE", "off");
+                guestEnvironment.put("REA_MCP_MAX_RESPONSE_BYTES", "10485760");
+                reaCommand = Linux.commandAt(app, "/root/rea", guestEnvironment,
+                        "/usr/bin/node", "/root/rea/scripts/rea.mjs", "mcp");
+            }
+            RuntimeProfileWriter.writeBuddyProfile(config, tunnelId, runtimeDir, reaCommand);
             chmod(config, 0600, "Buddy runtime profile permissions could not be secured");
             ensureSecureFile(new File(runtimeDir, "launcher.log"));
             ensureSecureFile(new File(runtimeDir, "tunnel-client.log"));
@@ -97,21 +106,6 @@ final class RuntimeProcessLauncher {
         java.util.List<String> command = Linux.commandAtWithStorage(app, "/storage/emulated/0", guestEnvironment,
                 "/usr/bin/node", "/root/droidmcp/server/index.mjs");
         return startStdioConfigured(app, "droidmcp-tunnel", DROIDMCP_TUNNEL_ID, "droidmcp", command);
-    }
-
-    static Process startReaConfigured(Context context) throws Exception {
-        Context app = context.getApplicationContext();
-        if (!ReaRuntimeInstaller.isReady(app)) {
-            throw new IllegalStateException("REA 6.5.0 runtime is not ready");
-        }
-        Map<String, String> guestEnvironment = new java.util.LinkedHashMap<>();
-        guestEnvironment.put("REA_ROOT", "/root/rea");
-        guestEnvironment.put("REA_MCP_INPUT_SCHEMA_PROFILE", "compact");
-        guestEnvironment.put("REA_MCP_OUTPUT_SCHEMA_PROFILE", "off");
-        guestEnvironment.put("REA_MCP_MAX_RESPONSE_BYTES", "10485760");
-        java.util.List<String> command = Linux.commandAt(app, "/root/rea", guestEnvironment,
-                "/usr/bin/node", "/root/rea/scripts/rea.mjs", "mcp");
-        return startStdioConfigured(app, "rea-tunnel", REA_TUNNEL_ID, "rea", command);
     }
 
     private static Process startStdioConfigured(Context app, String runtimeName, String tunnelId,
