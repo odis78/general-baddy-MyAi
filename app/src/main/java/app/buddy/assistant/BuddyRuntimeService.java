@@ -566,6 +566,9 @@ public final class BuddyRuntimeService extends Service {
                 long delay = legacyReaConflict
                         ? helperOrchestrationRecovery.peekNextDelayMillis()
                         : reaRecovery.peekNextDelayMillis();
+                if (!bridgeReady || !droidReady) {
+                    delay = Math.min(delay, peekHelperRecoveryDelay(bridgeReady, droidReady));
+                }
                 scheduleReaAttempt(delay);
             } else if (!legacyMainConflict && !legacyReaConflict && reaProfileMismatch) {
                 scheduleReaAttempt(0);
