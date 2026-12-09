@@ -232,13 +232,32 @@ public final class BuddyRuntimeService extends Service {
     private void attemptReaStart() {
         if (stopping || supervisor == null || helperExecutor == null) return;
         android.content.SharedPreferences prefs = getSharedPreferences("runtime", MODE_PRIVATE);
-        boolean desiredReaChannel = prefs.getBoolean("rea_enabled", true) && !hasLegacyReaConflict();
+        boolean reaPreference = prefs.getBoolean("rea_enabled", true);
+        boolean legacyReaConflictAtStart = hasLegacyReaConflict();
+        boolean reaRuntimeReady = false;
+        String reaInstallError = "";
         try {
             ReaRuntimeInstaller.ensureReady(getApplicationContext(), message -> {
                 if (!stopping) updateNotification(getString(R.string.runtime_notification_rea_installing, message));
             });
-            if (stopping || Thread.currentThread().isInterrupted()) return;
-            desiredReaChannel = prefs.getBoolean("rea_enabled", true) && !hasLegacyReaConflict();
+            reaRuntimeReady = ReaRuntimeInstaller.isReady(this);
+            if (!reaRuntimeReady) reaInstallError = "REA installer completed without a verified ready runtime";
+        } catch (Exception reaError) {
+            reaInstallError = safeMessage(reaError);
+            if (legacyReaConflictAtStart) {
+                setReaPersistentState("EXTERNAL_CONFLICT",
+                        "Legacy REA-Termux-Android is active; the optional internal REA channel remains withheld. " + reaInstallError);
+            } else if (reaPreference) {
+                setReaPersistentState("INSTALL_ERROR",
+                        "Optional REA installation/probe failed; Buddy, Bridge and DroidMCP recovery will continue independently: " + reaInstallError);
+            } else {
+                setReaPersistentState("DISABLED", "REA channel is disabled by preference.");
+            }
+            Log.w(TAG, "Optional REA runtime install failed; continuing independent helper startup: " + reaInstallError);
+        }
+        if (stopping || Thread.currentThread().isInterrupted()) return;
+        boolean desiredReaChannel = reaPreference && reaRuntimeReady && !legacyReaConflictAtStart;
+        try {
             boolean mainReadyForReaProfile = supervisor != null && supervisor.isReady();
             boolean reaProfileMismatch = reaChannelConfigured != desiredReaChannel;
             if (reaProfileMismatch) {
@@ -265,6 +284,9 @@ public final class BuddyRuntimeService extends Service {
                 if (hasLegacyReaConflict()) {
                     setReaPersistentState("EXTERNAL_CONFLICT",
                             "Legacy REA-Termux-Android is active on port 41145; internal rea channel remains withheld. Helper payload repair is pending: " + detail);
+                } else if (reaPreference && !reaRuntimeReady) {
+                    setReaPersistentState("INSTALL_ERROR",
+                            "REA installation/probe is still failing independently of helper recovery: " + reaInstallError + " · helper repair: " + detail);
                 } else if (desiredReaChannel && reaChannelConfigured) {
                     setReaPersistentState("CHANNEL_CONFIGURED",
                             "REA 6.5.0 remains configured and verified; optional helper payload repair is pending: " + detail);
@@ -367,7 +389,7 @@ public final class BuddyRuntimeService extends Service {
             }
             if (stopping || Thread.currentThread().isInterrupted()) return;
             if (bridgeReady && droidReady) {
-                reaRecovery.reset();
+                if (reaRuntimeReady) reaRecovery.reset();
                 boolean legacyReaConflict = hasLegacyReaConflict();
                 boolean reaPreference = prefs.getBoolean("rea_enabled", true);
                 if (legacyReaConflict) {
@@ -376,6 +398,9 @@ public final class BuddyRuntimeService extends Service {
                 } else if (!reaPreference) {
                     setReaPersistentState("DISABLED",
                             "Original REA 6.5.0 is installed and verified; its main-tunnel channel is disabled by preference.");
+                } else if (!reaRuntimeReady) {
+                    setReaPersistentState("INSTALL_ERROR",
+                            "REA 6.5.0 install/probe is not ready; independent Buddy, Bridge and DroidMCP routes continue. " + reaInstallError);
                 } else if (reaChannelConfigured) {
                     setReaPersistentState("CHANNEL_CONFIGURED",
                             "REA 6.5.0 is configured as the main tunnel's rea channel; live tools/list 207/207 and 6/6 prompts · " + supervisor.diagnosticsSummary());
