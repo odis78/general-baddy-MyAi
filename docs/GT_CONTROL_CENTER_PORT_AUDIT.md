@@ -49,7 +49,7 @@ The candidate baseline contains two incompatible topology descriptions:
 
 This is a release blocker. Do not delete or activate either REA route until the selected topology is reconciled against the old GT runbook, historical profile YAML, launcher script, and observed successful ChatGPT/REA operation.
 
-The user's latest requested target is to reproduce the old GT Control Center's four-profile behavior inside Buddy, while eliminating Termux as a runtime dependency. The implementation must preserve that target unless evidence from the exact known-good runbook proves a different topology was actually used at the successful checkpoint.
+The user's current required target supersedes the historical four-profile layout: Buddy + Bridge + DroidMCP are the three active remote Tunnel Client profiles; REA is the `rea` stdio channel inside the main Buddy profile. The old REA-Termux-Android ID `tunnel_6b0070cbe1508191b1b1463fa6ffeaa2` is retained as reserve-only history and must not be activated as a fourth tunnel. The candidate registry and active profile catalogue were aligned to this target in commits after the audit baseline. This is a topology correction, not deletion of the historical tunnel record or Termux data.
 
 ## 4. Process and profile identity requirements
 
@@ -97,16 +97,20 @@ Verified from source:
 - Buddy profile fixture targets 8766.
 - Historical GT has four remote tunnel IDs and exact profile config/health/PID paths above.
 - Old helper launch order is Bridge -> DroidMCP -> REA.
-- Candidate RuntimeProcessLauncher currently starts Buddy, Bridge and DroidMCP; REA remains embedded in Buddy profile.
-- Candidate BuddyRuntimeService still contains old supervisors and separate recovery scheduling.
-- Candidate GTControlCenter is not yet wired to the service.
+- Candidate RuntimeProcessLauncher starts Buddy, Bridge and DroidMCP; REA remains embedded in Buddy profile.
+- Candidate GTProfileSpec now lists only the three active profiles; the legacy REA tunnel ID is retained as reserve-only in ComponentRegistry.
+- Candidate ComponentRegistry now models REA as a channel dependent on the Buddy profile.
+- Candidate BuddyRuntimeService still contains separate RuntimeSupervisor instances and recovery scheduling.
+- Candidate GTControlCenter is not yet wired to drive actual service lifecycle; its presence and unit tests do not prove ownership of runtime execution.
 
 Not yet verified:
 - The actual 22-Nov contents of all four live profile YAML files.
 - The exact historical contents and env-variable mapping of ~/bin/tunnels, including all start_one/status_one details.
 - The precise successful-run mapping of each helper tunnel ID to its old health URL/port.
-- Whether the intended final REA route must be separate or embedded; current source evidence conflicts as documented above.
+- Whether all runtime lifecycle decisions have been moved under GTControlCenter; source inspection still shows the service owns process startup/supervisors.
 - Actual Android candidate process/port state and ordinary ChatGPT read_screen E2E.
+- Current Buddy source lineage: this candidate still needs a deliberate, conflict-aware integration with upstream Buddy 2.8.0; a passing build does not establish that it contains the newest upstream UI/features.
+- APK signer continuity with the user's installed Buddy package. The CI APK is a CI-signed preview and is not install-authorized.
 
 No cleanup or destructive migration has been performed as part of this audit.
 
@@ -135,3 +139,27 @@ Do not implement REA by simply cloning the Bridge launcher. Before enabling four
 ## 10. Candidate evidence labels
 
 The candidate registry currently labels the Buddy Tunnel Client profile itself `CONFIRMED_WORKING`, although the current candidate service has not yet demonstrated the profile under GT ownership. That label overstates candidate runtime evidence. The remote tunnel resource ID may remain historically confirmed, but the candidate local profile must be labelled configured/unverified until a live Android health and remote-delivery test proves it.
+
+
+## 11. Follow-up topology correction and CI evidence (2026-12-09)
+
+The candidate was corrected to match the user's explicit current topology:
+- Active remote profiles: Buddy, Bridge and DroidMCP only.
+- REA runtime is a channel named `rea` in the Buddy profile. It is not a fourth Tunnel Client profile.
+- Legacy REA-Termux-Android tunnel ID remains documented as reserve-only.
+- `GTProfileSpec.all()` and `helperLaunchOrder()` now describe only the active profiles and helper order Bridge -> DroidMCP.
+- Component registry tests assert three remote profiles, the embedded REA channel, and absence of active `profile-rea` / `remote-rea` entries.
+- Static audit now rejects reintroduction of a separate REA profile.
+
+These changes were committed on the isolated candidate branch. The subsequent CI run must pass before this correction is considered build-verified. This correction does not yet wire GTControlCenter into BuddyRuntimeService and does not complete the full GT Control Center port.
+
+Latest inspected successful CI build before the topology correction:
+- Workflow run: 48329496765, commit cc7de32201e7b1d32cdd90dcaf4b2e8c29ce3395.
+- Source audit, Alpine ARM64 helper smoke, Tunnel Client 0.0.19 ARM64 build, APK build and release gate passed.
+- APK package: app.buddy.assistant.internal.
+- APK version reported by aapt: 2.7.2-internal, versionCode 421.
+- APK SHA-256: c76d2ad759014ce15b5e4d3d6a9a8098511e41353aa5b1eda83b0745863766ff.
+- This workflow does not run an Android emulator or real-device end-to-end runtime test. APK signature verification only proves the CI artifact is structurally signed; it does not prove signer continuity with the installed app.
+- The build still embeds REA 6.5.0 and Tunnel Client 0.0.19. Newer upstream versions have not been compatibility-tested in this branch.
+
+Therefore the artifact from run 48329496765 is a CI preview only, not a final release APK.
