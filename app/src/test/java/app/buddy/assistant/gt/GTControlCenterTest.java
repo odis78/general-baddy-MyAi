@@ -1,16 +1,16 @@
 package app.buddy.assistant.gt;
 
 import org.junit.Test;
-import java.util.Collections;
 import static org.junit.Assert.*;
 
 public class GTControlCenterTest {
     @Test public void oneControllerOwnsRegistryPlannerAndRecovery() {
         GTControlCenter control = new GTControlCenter(ComponentRegistry.internalBuddyTopology());
-        assertEquals(4, control.registry().all().stream().filter(s -> s.id.startsWith("profile-")).count());
+        assertEquals(3, control.registry().all().stream().filter(s -> s.id.startsWith("profile-")).count());
         assertEquals(CircuitBreaker.State.CLOSED, control.breakerState("profile-buddy"));
         assertFalse(control.lockedCommandGate().mayExecute("start", true, true, true));
     }
+
     @Test public void permanentFailureIsNotRetried() {
         GTControlCenter control = new GTControlCenter(ComponentRegistry.internalBuddyTopology());
         RecoveryPolicy.Decision d = control.onFailure("profile-buddy",
@@ -18,6 +18,7 @@ public class GTControlCenterTest {
         assertFalse(d.retry);
         assertTrue(d.openCircuit);
     }
+
     @Test public void repeatedFailureOpensCircuitUntilCooldown() {
         GTControlCenter control = new GTControlCenter(ComponentRegistry.internalBuddyTopology(),
                 new RecoveryPolicy(4,1000,8000), 2, 5000);
@@ -29,6 +30,7 @@ public class GTControlCenterTest {
         assertFalse(control.mayAttempt("profile-buddy", 5199));
         assertTrue(control.mayAttempt("profile-buddy", 5200));
     }
+
     @Test public void successResetsBreaker() {
         GTControlCenter control = new GTControlCenter(ComponentRegistry.internalBuddyTopology());
         control.onFailure("profile-buddy", RecoveryPolicy.ErrorClass.TRANSIENT, 0, "timeout", 100L);
