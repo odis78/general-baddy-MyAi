@@ -10,9 +10,9 @@ import java.util.Set;
 import static org.junit.Assert.*;
 
 public class GTProfileSpecTest {
-    @Test public void exposesExactlyFourHistoricalRemoteProfiles() {
+    @Test public void exposesExactlyThreeActiveRemoteProfiles() {
         List<GTProfileSpec> profiles = GTProfileSpec.all();
-        assertEquals(4, profiles.size());
+        assertEquals(3, profiles.size());
         Set<String> ids = new HashSet<>();
         Set<String> tunnelIds = new HashSet<>();
         for (GTProfileSpec spec : profiles) {
@@ -20,31 +20,30 @@ public class GTProfileSpecTest {
             assertTrue(tunnelIds.add(spec.tunnelId));
         }
         assertEquals(new HashSet<>(Arrays.asList(
-                "profile-buddy", "profile-bridge", "profile-droidmcp", "profile-rea")), ids);
+                "profile-buddy", "profile-bridge", "profile-droidmcp")), ids);
+        assertNull(GTProfileSpec.get("profile-rea"));
     }
 
-    @Test public void preservesHistoricalLaunchFlagDifferenceForRea() {
+    @Test public void activeProfilesUseTheirExpectedLaunchFlags() {
         assertEquals("--config", GTProfileSpec.get("profile-buddy").launchFlag);
         assertEquals("--config", GTProfileSpec.get("profile-bridge").launchFlag);
         assertEquals("--config", GTProfileSpec.get("profile-droidmcp").launchFlag);
-        assertEquals("--profile-file", GTProfileSpec.get("profile-rea").launchFlag);
     }
 
-    @Test public void helperLaunchOrderIsBridgeDroidThenRea() {
+    @Test public void helperLaunchOrderIsBridgeThenDroidMcp() {
         List<GTProfileSpec> helpers = GTProfileSpec.helperLaunchOrder();
-        assertEquals(Arrays.asList("profile-bridge", "profile-droidmcp", "profile-rea"),
-                Arrays.asList(helpers.get(0).id, helpers.get(1).id, helpers.get(2).id));
+        assertEquals(Arrays.asList("profile-bridge", "profile-droidmcp"),
+                Arrays.asList(helpers.get(0).id, helpers.get(1).id));
     }
 
-    @Test public void buddyUsesCanonicalMcpEndpointAndNoOtherProfileDoes() {
+    @Test public void buddyUsesCanonicalMcpEndpointAndHelpersHaveNoHttpTarget() {
         assertEquals("http://127.0.0.1:8766/mcp",
                 GTProfileSpec.get("profile-buddy").localMcpTarget);
         assertNull(GTProfileSpec.get("profile-bridge").localMcpTarget);
         assertNull(GTProfileSpec.get("profile-droidmcp").localMcpTarget);
-        assertNull(GTProfileSpec.get("profile-rea").localMcpTarget);
     }
 
-    @Test public void everyProfileHasIsolatedRuntimeAndDistinctOwnedFiles() {
+    @Test public void everyActiveProfileHasIsolatedRuntimeAndDistinctOwnedFiles() {
         Set<String> dirs = new HashSet<>();
         for (GTProfileSpec spec : GTProfileSpec.all()) {
             assertTrue(dirs.add(spec.runtimeDirectory));
