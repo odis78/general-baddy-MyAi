@@ -1,6 +1,8 @@
 package app.buddy.assistant;
 
 import android.content.Context;
+
+import app.buddy.assistant.gt.GTProfileSpec;
 import android.system.Os;
 import android.system.OsConstants;
 import android.os.Build;
@@ -20,9 +22,9 @@ import java.util.concurrent.atomic.AtomicReference;
 final class RuntimeProcessLauncher {
     static final String API_KEY_SECRET = "tunnel_control_plane_api_key";
     // Preserve the existing main tunnel identity. Test225 takes it over only after legacy health port 39073 is free.
-    static final String DEFAULT_TUNNEL_ID = "tunnel_6b02e7e420948191a1829df4a5373d20";
-    static final String BRIDGE_TUNNEL_ID = "tunnel_6ae28b8f01788191b42901f090964502";
-    static final String DROIDMCP_TUNNEL_ID = "tunnel_6af1637e86788191aa429d5518d41938";
+    static final String DEFAULT_TUNNEL_ID = GTProfileSpec.get("profile-buddy").tunnelId;
+    static final String BRIDGE_TUNNEL_ID = GTProfileSpec.get("profile-bridge").tunnelId;
+    static final String DROIDMCP_TUNNEL_ID = GTProfileSpec.get("profile-droidmcp").tunnelId;
     static final String API_KEY_FILE = "control-plane-api-key";
     static final String AUTH_HEADER_FILE = "buddy-auth-header";
     static final String DISCOVERY_AUTH_HEADER_FILE = "buddy-discovery-auth-header";
@@ -41,7 +43,8 @@ final class RuntimeProcessLauncher {
         }
         String tunnelId = app.getSharedPreferences("runtime", Context.MODE_PRIVATE)
                 .getString("tunnel_id", DEFAULT_TUNNEL_ID);
-        File runtimeDir = new File(app.getFilesDir(), "runtime/tunnel-client");
+        GTProfileSpec profile = GTProfileSpec.get("profile-buddy");
+        File runtimeDir = profileDirectory(app, profile);
         if (!runtimeDir.isDirectory() && !runtimeDir.mkdirs()) {
             throw new IOException("Buddy runtime directory could not be created");
         }
@@ -50,7 +53,7 @@ final class RuntimeProcessLauncher {
         File authHeaderFifo = new File(runtimeDir, AUTH_HEADER_FILE);
         File discoveryHeaderFifo = new File(runtimeDir, DISCOVERY_AUTH_HEADER_FILE);
         File binary = RuntimeBinaryLocator.locate(app);
-        File config = new File(runtimeDir, "buddy-myai.yaml");
+        File config = new File(runtimeDir, profile.configFile);
         preserveOrRejectExistingSupervisor(new File(runtimeDir, "buddy-supervisor.pid"),
                 binary, config, new File("/proc"));
         Process process = null;
@@ -93,7 +96,7 @@ final class RuntimeProcessLauncher {
         guestEnvironment.put("BUDDY_ANDROID_PACKAGE", app.getPackageName());
         java.util.List<String> command = Linux.commandAtWithSystem(app, "/root/rea-source", guestEnvironment,
                 "/usr/bin/node", "/root/bridge/server/index.mjs");
-        return startStdioConfigured(app, "bridge-tunnel", BRIDGE_TUNNEL_ID, "bridge", command);
+        return startStdioConfigured(app, GTProfileSpec.get("profile-bridge"), "bridge", command);
     }
 
     static Process startDroidMcpConfigured(Context context) throws Exception {
@@ -105,16 +108,16 @@ final class RuntimeProcessLauncher {
         guestEnvironment.put("DROIDMCP_ROOT", "/storage/emulated/0");
         java.util.List<String> command = Linux.commandAtWithStorage(app, "/storage/emulated/0", guestEnvironment,
                 "/usr/bin/node", "/root/droidmcp/server/index.mjs");
-        return startStdioConfigured(app, "droidmcp-tunnel", DROIDMCP_TUNNEL_ID, "droidmcp", command);
+        return startStdioConfigured(app, GTProfileSpec.get("profile-droidmcp"), "droidmcp", command);
     }
 
-    private static Process startStdioConfigured(Context app, String runtimeName, String tunnelId,
+    private static Process startStdioConfigured(Context app, GTProfileSpec profile,
                                                 String channel, java.util.List<String> command) throws Exception {
         String apiKey = Secrets.get(app, API_KEY_SECRET);
         if (apiKey == null || apiKey.trim().isEmpty()) {
             throw new IllegalStateException("Buddy Tunnel Client API key is not configured");
         }
-        File runtimeDir = new File(app.getFilesDir(), "runtime/" + runtimeName);
+        File runtimeDir = profileDirectory(app, profile);
         if (!runtimeDir.isDirectory() && !runtimeDir.mkdirs()) {
             throw new IOException("stdio MCP runtime directory could not be created");
         }
@@ -122,13 +125,13 @@ final class RuntimeProcessLauncher {
         File apiKeyFifo = new File(runtimeDir, API_KEY_FILE);
         File binary = RuntimeBinaryLocator.locate(app);
         RuntimeBinaryLocator.locateProot(app);
-        File config = new File(runtimeDir, "stdio-mcp.yaml");
+        File config = new File(runtimeDir, profile.configFile);
         preserveOrRejectExistingSupervisor(new File(runtimeDir, "buddy-supervisor.pid"),
                 binary, config, new File("/proc"));
         Process process = null;
         try {
             createSecretFifo(apiKeyFifo);
-            RuntimeProfileWriter.writeStdioProfile(config, tunnelId, channel, runtimeDir, command);
+            RuntimeProfileWriter.writeStdioProfile(config, profile.tunnelId, channel, runtimeDir, command);
             chmod(config, 0600, "stdio MCP runtime profile permissions could not be secured");
             ensureSecureFile(new File(runtimeDir, "launcher.log"));
             ensureSecureFile(new File(runtimeDir, "tunnel-client.log"));
@@ -142,6 +145,11 @@ final class RuntimeProcessLauncher {
             cleanupSecretFiles(runtimeDir);
             throw e;
         }
+    }
+
+    private static File profileDirectory(Context app, GTProfileSpec profile) {
+        if (app == null || profile == null) throw new IllegalArgumentException("Runtime profile is required");
+        return new File(new File(app.getFilesDir(), "runtime"), profile.runtimeDirectory);
     }
 
     static ProcessBuilder createProcessBuilder(File binary, File config, File runtimeDir) {
