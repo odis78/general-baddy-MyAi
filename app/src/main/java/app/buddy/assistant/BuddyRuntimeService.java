@@ -391,7 +391,6 @@ public final class BuddyRuntimeService extends Service {
             if (bridgeReady && droidReady) {
                 if (reaRuntimeReady) reaRecovery.reset();
                 boolean legacyReaConflict = hasLegacyReaConflict();
-                boolean reaPreference = prefs.getBoolean("rea_enabled", true);
                 if (legacyReaConflict) {
                     setReaPersistentState("EXTERNAL_CONFLICT",
                             "Legacy REA-Termux-Android is still active on port 41145; internal rea channel is withheld to prevent duplicate tools. Bridge and DroidMCP remain independent.");
