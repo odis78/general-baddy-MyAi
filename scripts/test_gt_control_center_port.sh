@@ -34,6 +34,20 @@ for id in \
 done
 
 grep -Fq 'profile-bridge", "profile-droidmcp' "$GT/ComponentRegistry.java"
+
+# Mirror the topology invariant in the executable Tunnel Client profile registry.
+PROFILE="app/src/main/java/app/buddy/assistant/gt/GTProfileSpec.java"
+test -s "$PROFILE"
+grep -Fq 'LEGACY_REA_TUNNEL_ID' "$PROFILE"
+grep -Fq 'profile-buddy' "$PROFILE"
+grep -Fq 'profile-bridge' "$PROFILE"
+grep -Fq 'profile-droidmcp' "$PROFILE"
+if grep -Eq '"profile-rea"|"profile-rea"|"--profile-file"' "$PROFILE"; then
+  echo "GTProfileSpec must not activate a separate REA tunnel profile" >&2
+  exit 1
+fi
+grep -Fq 'reaUsesBuddyProfileInsteadOfFourthTunnel' app/src/test/java/app/buddy/assistant/RuntimeProcessLauncherTest.java
+grep -Fq 'exposesExactlyThreeActiveRemoteProfiles' app/src/test/java/app/buddy/assistant/gt/GTProfileSpecTest.java
 grep -Fq 'CommandGate.locked()' "$GT/GTControlCenter.java"
 grep -Fq 'SecretRedactor.redact' "$GT/DiagnosticEvent.java"
 grep -Fq 'SecretRedactor.redact' "$GT/RuntimeSnapshot.java"
