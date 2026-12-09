@@ -208,3 +208,19 @@ Therefore the artifact from run 48329496765 is a CI preview only, not a final re
 - Latest run 48341888505, commit cbd8c23434b998a01a4ed9e755ec6aba78f33014: source audit passed; Alpine REA/helper smoke passed; Tunnel Client ARM64 build was still running at the time of this update. APK build and release gate remain pending.
 
 No phone installation, signing-key change, live app change, API-key change, or tunnel mutation was performed.
+
+
+## 14. Buddy 2.8.0 source integration (2026-12-09)
+
+- Integrated official Buddy source commit `b6b1e9d98397f412b715fb0e36738a70fbf34a6f` (Buddy 2.8.0) into the isolated branch `feature/buddy-2.8.0-gtcc-integration-20261209`.
+- Updated `BuildInfo` to version 2.8.0 / versionCode 428. The internal build suffix remains `-internal` and package ID remains `app.buddy.assistant.internal`.
+- Ported upstream chat restoration/draft persistence, voice-bar changes, on-phone device status (including Android version), and the LiteHistory/voice support classes, resources and tests.
+- Preserved the internal runtime overlay: authenticated Buddy MCP on 8766 with 8765 compatibility, private FilesProvider authority derived from the actual package name, DroidMCP storage bind, runtime service/boot receiver, credential import and runtime settings screen.
+- Preserved the custom internal build pipeline and the runtime-specific UI entry in McpServersActivity. Merged the upstream 2.8.0 strings with all 45 candidate-only strings (including the runtime settings and notifications).
+- Tree-level comparison against official 2.8.0: 753 upstream files are all present; there are no upstream-only files left missing. The 73 candidate-only runtime files remain. Exactly nine shared files intentionally differ from upstream because they contain the internal build/runtime overlay: build workflow, app Gradle config, AndroidManifest, BuddyService, FilesProvider, Linux, McpServer, McpServersActivity and default strings.
+- Added upstream LiteHistory and voice-rule test scripts to both build workflows.
+
+### CI
+- Workflow run for commit `b6de3916eff6f314538dcdc3389b7a9a47407760` is running. Source audit passed, including the new voice and LiteHistory tests; Alpine helper and Tunnel Client ARM64 jobs were still running at the time of this audit update.
+- No APK from the 2.8.0 integration branch is considered verified until the complete workflow and release gate pass.
+- The previous 2.7.2-internal APK is not the target artifact. No phone installation or live runtime mutation was performed.
