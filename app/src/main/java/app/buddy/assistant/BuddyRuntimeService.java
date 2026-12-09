@@ -621,7 +621,7 @@ public final class BuddyRuntimeService extends Service {
                 setPersistentState("DEGRADED", supervisor == null
                         ? "Main supervisor unavailable" : supervisor.lastError());
                 if (!legacyReaConflict && !reaNeedsBootstrap && recovery != null) {
-                    scheduleAttempt(recovery.nextDelayMillis());
+                    scheduleMainRetry();
                 }
             }
             if (!legacyMainConflict && reaProfileMismatch) {
