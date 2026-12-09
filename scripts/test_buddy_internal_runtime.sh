@@ -64,6 +64,11 @@ grep -Fq 'static boolean isInstalled(Context context)' "$REA_INSTALLER"
 grep -Fq 'static boolean isReady(Context context)' "$REA_INSTALLER"
 grep -Fq 'markerValue.equals(verifiedRuntimeMarker)' "$REA_INSTALLER"
 grep -Fq 'reaChannelConfigured ? 207 : 0' "$SERVICE"
+grep -Fq 'bridgeRecovery = new RuntimeRecoveryPolicy' "$SERVICE"
+grep -Fq 'droidMcpRecovery = new RuntimeRecoveryPolicy' "$SERVICE"
+grep -Fq 'helperOrchestrationRecovery = new RuntimeRecoveryPolicy' "$SERVICE"
+grep -Fq 'peekNextDelayMillis' app/src/main/java/app/buddy/assistant/RuntimeRecoveryPolicy.java
+grep -Fq 'componentPoliciesKeepIndependentBudgets' app/src/test/java/app/buddy/assistant/RuntimeRecoveryPolicyTest.java
 grep -Fq 'isMcpDiscovered(expectedMainTools)' "$SERVICE"
 grep -Fq 'isRemoteConnected(expectedMainTools)' "$SERVICE"
 grep -Fq 'isControlPlanePolling(expectedMainTools)' "$SERVICE"
