@@ -9,9 +9,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Canonical description of active internal Buddy Tunnel Client profiles.
- * REA is intentionally not a profile: it is a stdio channel inside profile-buddy.
- * The historical REA-Termux-Android tunnel ID is reserve-only and is not launched.
+ * Canonical app-private descriptions of the four historical GT remote profiles.
+ * These paths are new private runtime locations, not legacy Termux filesystem paths.
  */
 public final class GTProfileSpec {
     public final String id;
@@ -45,7 +44,7 @@ public final class GTProfileSpec {
         this.launchFlag = launchFlag;
         this.localMcpTarget = localMcpTarget;
         this.helperLaunchOrder = helperLaunchOrder;
-        if (helperLaunchOrder < 0 || helperLaunchOrder > 2) {
+        if (helperLaunchOrder < 0 || helperLaunchOrder > 3) {
             throw new IllegalArgumentException("Invalid helper launch order for " + id);
         }
         if (("profile-buddy".equals(id)) != (localMcpTarget != null)) {
@@ -73,6 +72,11 @@ public final class GTProfileSpec {
                 "droidmcp-tunnel", "stdio-mcp.yaml", "health.url",
                 "buddy-supervisor.pid", "tunnel-client.pid",
                 "--config", null, 2));
+        profiles.add(new GTProfileSpec(
+                "profile-rea", "tunnel_6b0070cbe1508191b1b1463fa6ffeaa2",
+                "rea-android-tunnel", "rea-android.yaml", "health.url",
+                "buddy-supervisor.pid", "tunnel-client.pid",
+                "--profile-file", null, 3));
         validateUnique(profiles);
         PROFILES = Collections.unmodifiableList(profiles);
         Map<String, GTProfileSpec> byId = new LinkedHashMap<>();
@@ -84,6 +88,7 @@ public final class GTProfileSpec {
 
     public static GTProfileSpec get(String id) { return BY_ID.get(id); }
 
+    /** Script-defined helper launch order: Bridge, DroidMCP, then REA Android. */
     public static List<GTProfileSpec> helperLaunchOrder() {
         List<GTProfileSpec> helpers = new ArrayList<>();
         for (GTProfileSpec spec : PROFILES) {
@@ -127,8 +132,8 @@ public final class GTProfileSpec {
 
     private static String requireRelative(String value, String field) {
         require(value, field);
-        if (value.startsWith("/") || value.contains("..") || value.indexOf('\\') >= 0
-                || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
+        if (value.startsWith("/") || value.contains("..") || value.indexOf('\\\\') >= 0
+                || value.indexOf('\\n') >= 0 || value.indexOf('\\r') >= 0) {
             throw new IllegalArgumentException(field + " must be a safe relative path");
         }
         return value;
