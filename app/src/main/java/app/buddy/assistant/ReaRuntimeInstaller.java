@@ -112,6 +112,7 @@ final class ReaRuntimeInstaller {
                 + "if [ \"$same\" -ne 1 ]; then "
                 + "stage=\"\"; backup=\"\"; preserve_stage=0; "
                 + "cleanup_skill_stage() { rc=$?; trap - EXIT; "
+                + "backup=\"\u0024{backup-}\"; stage=\"\u0024{stage-}\"; preserve_stage=\"\u0024{preserve_stage:-0}\"; "
                 + "if [ \"$rc\" -ne 0 ]; then failure=\"$(mktemp /root/.buddy-rea-skill-stage-failure.XXXXXX 2>/dev/null || true)\"; "
                 + "if [ -n \"$failure\" ]; then echo \"exit=$rc stage=$stage backup=$backup\" > \"$failure\" || true; fi; fi; "
                 + "if [ -n \"$backup\" ] && [ -d \"$backup\" ] && [ -z \"$(ls -A \"$backup\" 2>/dev/null)\" ]; then rmdir \"$backup\" || true; fi; "
