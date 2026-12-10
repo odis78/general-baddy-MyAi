@@ -26,6 +26,10 @@ The later internal-runtime design is the target:
 
 Do not create replacement tunnel IDs. Do not stop or alter the existing Termux routes during build and local validation. At cutover, stop the old tunnel-client processes normally so their health ports are released; Buddy detects conflicts and never kills them. The old app and profiles remain available for rollback. The legacy REA-Termux-Android route should not be active alongside the internal \`rea\` channel after cutover, or ChatGPT may show duplicate REA tools.
 
+## Required channel binding for independent helper tunnels
+
+Tunnel Client 0.0.19 requires a local `main` MCP binding for each ordinary tunnel profile. A standalone stdio command is therefore bound to `channel: main`; the profile's distinct `tunnel_id` identifies whether the remote endpoint is Bridge or DroidMCP. The names `bridge` and `droidmcp` remain component/profile labels, not substitutes for the required main channel in separate tunnel instances. REA remains the additional `rea` channel inside the primary Buddy tunnel. This follows the pinned Tunnel Client configuration contract and avoids adding duplicate MCP child processes or changing tunnel identities.
+
 ## MCP compatibility
 
 - Primary Buddy MCP endpoint: \`http://127.0.0.1:8766/mcp\`.
