@@ -4,7 +4,8 @@ package app.buddy.assistant;
 final class RuntimeStartupPolicy {
     static boolean deferMainUntilReaReady(
             boolean reaEnabled, boolean reaRuntimeReady, boolean legacyReaConflict) {
-        return reaEnabled && (legacyReaConflict || !reaRuntimeReady);
+        // REA is an optional channel inside Buddy, never a prerequisite for the main Buddy tunnel.
+        return false;
     }
 
     private RuntimeStartupPolicy() { }
