@@ -298,6 +298,13 @@ final class RuntimeProcessLauncher {
      */
     static void preserveOrRejectExistingSupervisor(File pidFile, File binary, File config,
                                                     File procRoot) {
+        preserveOrRejectExistingSupervisor(pidFile, binary, config, procRoot,
+                android.os.Process.myUid());
+    }
+
+    // Explicit UID seam keeps /proc ownership checks deterministic in local JVM tests.
+    static void preserveOrRejectExistingSupervisor(File pidFile, File binary, File config,
+                                                    File procRoot, int expectedUid) {
         if (pidFile == null) return;
         File identityFile = new File(pidFile.getParentFile(), "buddy-supervisor.identity");
         long pid = -1;
@@ -328,7 +335,7 @@ final class RuntimeProcessLauncher {
                         && "--config".equals(args[2])
                         && config.getAbsolutePath().equals(args[3])) {
                     boolean sameUid;
-                    try { sameUid = processUidMatches(processDirectory, android.os.Process.myUid()); }
+                    try { sameUid = processUidMatches(processDirectory, expectedUid); }
                     catch (IOException error) {
                         throw new IllegalStateException("Existing supervisor UID cannot be verified; refusing a duplicate runtime launch", error);
                     }
