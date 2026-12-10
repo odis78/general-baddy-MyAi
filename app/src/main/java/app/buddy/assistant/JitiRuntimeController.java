@@ -492,22 +492,20 @@ final class JitiRuntimeController {
                         : "Authenticated Buddy MCP probe did not pass");
         record("buddy-linux", Linux.installed(app) ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
                 0, Linux.installed(app) ? "Buddy Alpine/PRoot installed" : "Buddy Alpine/PRoot not installed");
+        File buddyConfig = new File(app.getFilesDir(), "runtime/tunnel-client/buddy-myai.yaml");
+        boolean activeReaChannel = profileHasReaChannel(buddyConfig);
         checkProfileState("rea-bridge", "bridge-tunnel", "stdio-mcp.yaml", 6);
         checkProfileState("droidmcp", "droidmcp-tunnel", "stdio-mcp.yaml", 5);
+        // Judge the running tunnel by the channel actually written into its active profile,
+        // not by whether this Android process has already cached REA installer verification.
         checkProfileState("buddy-tunnel", "tunnel-client", "buddy-myai.yaml",
-                reaChannelShouldBeAttached() ? 207 : 0);
+                activeReaChannel ? 207 : 0);
 
-        File buddyConfig = new File(app.getFilesDir(), "runtime/tunnel-client/buddy-myai.yaml");
         if (!app.getSharedPreferences("runtime", Context.MODE_PRIVATE).getBoolean("rea_enabled", true)) {
             record("rea-android", ComponentStatus.STOPPED, 0, "Optional REA channel disabled by user");
         } else if (LegacyRuntimeConflictDetector.hasLegacyReaConflict()) {
             record("rea-android", ComponentStatus.BLOCKED, 0, "Legacy REA tunnel conflict; optional channel withheld");
-        } else if (!ReaRuntimeInstaller.isReady(app)) {
-            record("rea-android", ComponentStatus.UNAVAILABLE, 0, "Pinned REA runtime is not currently verified");
-        } else if (!profileHasReaChannel(buddyConfig)) {
-            record("rea-android", ComponentStatus.AVAILABLE, 0,
-                    "Pinned REA runtime is ready but channel rea is not present in the active Buddy profile");
-        } else {
+        } else if (activeReaChannel) {
             RuntimeSnapshot buddy = store.snapshot("buddy-tunnel");
             if (buddy != null && buddy.status == ComponentStatus.READY
                     && RuntimeHealthProbe.isMcpDiscovered(new File(buddyConfig.getParentFile(), "health.url"), 207)) {
@@ -517,6 +515,11 @@ final class JitiRuntimeController {
                 record("rea-android", ComponentStatus.NOT_READY, 0,
                         "REA channel is configured but its live 207-tool tunnel readiness is not confirmed");
             }
+        } else if (ReaRuntimeInstaller.isReady(app)) {
+            record("rea-android", ComponentStatus.AVAILABLE, 0,
+                    "Pinned REA runtime is ready but channel rea is not yet attached to the active Buddy profile");
+        } else {
+            record("rea-android", ComponentStatus.UNAVAILABLE, 0, "Pinned REA runtime is not currently verified");
         }
     }
 
