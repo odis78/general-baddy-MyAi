@@ -98,6 +98,23 @@ It performs:
 
 The regular \`.github/workflows/build.yml\` remains the standard release/F-Droid workflow. Its apksigcopier step now adds Android build-tools to PATH so the pinned \`apksigner\` is discoverable. That workflow must still pass its own reproducibility gate; a produced APK artifact alone is not proof of a successful reproducible build.
 
+
+## Android DNS compatibility for the static Tunnel Client
+
+The pinned runtime is built as `GOOS=linux GOARCH=arm64 CGO_ENABLED=0`. On Android, that Linux static binary does not use Bionic's resolver. Android does not provide the usual `/etc/resolv.conf`; Go's pure resolver can therefore fall back to `[::1]:53`, which is not a DNS service on the device. This exactly matches the observed `api.openai.com` lookup failure and subsequent Control Plane `network_error` polling.
+
+The candidate build now vendors a narrowly scoped Android DNS adapter based on Tailscale's BSD-3-Clause `androiddns` implementation, with its license retained under `scripts/tunnel-client-runtime/androiddns/LICENSE`. The adapter is linked into the pinned Tunnel Client runtime by the build patch. It activates only when all three conditions hold: the normal resolver file is absent, Android is positively detected through `/dev/__properties__`, and `/dev/socket/dnsproxyd` accepts a connection. It then routes Go resolver queries through Android's system resolver daemon using the `resnsend` protocol. On ordinary Linux, or when the Android socket is unavailable, it leaves the default resolver untouched.
+
+This design deliberately avoids:
+- writing or bind-mounting a fake `/etc/resolv.conf`;
+- hardcoding public DNS servers;
+- changing Android Private DNS, VPN, or network settings;
+- changing tunnel IDs, API credentials, MCP channels, or the existing Buddy runtime topology.
+
+The upstream Android resolver path uses the system's default network policy, including per-network DNS and Private DNS handling. Unit tests exercise the dnsproxyd protocol and the Go `net.Resolver` integration with a local fake daemon. CI must pass these tests and rebuild the static ARM64 runtime before any APK is considered for device testing.
+
+A successful local DNS lookup is not itself proof of Control Plane authentication. After the DNS fix is built, remote polling must be observed separately; only then can any subsequent HTTP 401/403 or tunnel authorization error be diagnosed as a credential/permission issue.
+
 ## Acceptance criteria before cutover
 
 - CI workflow succeeds and provides the isolated APK artifact.
