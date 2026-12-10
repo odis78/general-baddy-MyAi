@@ -197,6 +197,12 @@ final class JitiRuntimeController {
         if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
         allReady &= startProfile("droidmcp", listener);
         checkAllInternal();
+        if (reaEnabled) {
+            RuntimeSnapshot reaSnapshot = store.snapshot("rea-android");
+            if (reaSnapshot == null || reaSnapshot.status != ComponentStatus.READY) {
+                allReady = false;
+            }
+        }
         return allReady;
     }
 
