@@ -30,4 +30,24 @@ public class ReaRuntimeInstallerShellSyntaxTest {
             assertTrue(expected.getMessage().contains("SHA-256"));
         }
     }
+    @Test public void generatedApkBootstrapCommandPassesPosixShellSyntaxCheck() throws Exception {
+        String command = ReaRuntimeInstaller.buildApkBootstrapCommand();
+        Process process = new ProcessBuilder("sh", "-n").start();
+        try (OutputStream stdin = process.getOutputStream()) {
+            stdin.write(command.getBytes(StandardCharsets.UTF_8));
+        }
+        int exitCode = process.waitFor();
+        assertEquals("Generated Alpine bootstrap must be valid POSIX shell", 0, exitCode);
+    }
+
+    @Test public void apkBootstrapUsesBoundedRetriesAndStrictCachedIndexFallback() {
+        String command = ReaRuntimeInstaller.buildApkBootstrapCommand();
+        assertTrue(command.contains("while [ \"$attempt\" -le 3 ]"));
+        assertTrue(command.contains("apk search -x"));
+        assertTrue(command.contains("nodejs-current=26.13.1-r0"));
+        assertTrue(command.contains("nodejs-current-26.13.1-r0"));
+        assertTrue(command.contains("actual_node"));
+        assertTrue(command.contains("if [ \"$actual_node\" != \"v26.13.1\" ]"));
+    }
+
 }

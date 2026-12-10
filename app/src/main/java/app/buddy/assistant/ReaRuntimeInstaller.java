@@ -16,6 +16,7 @@ final class ReaRuntimeInstaller {
     private static final String TAG = "BuddyReaInstaller";
     static final String VERSION = "6.5.0";
     static final String NODE_VERSION = "v26.13.1";
+    static final String NODE_APK_VERSION = "26.13.1-r0";
     static final int EXPECTED_TOOLS = 207;
     static final int EXPECTED_PROMPTS = 6;
     static final String PACKAGE_ASSET = "runtime/rea-agents-6.5.0.tgz";
@@ -458,6 +459,36 @@ final class ReaRuntimeInstaller {
         }
     }
 
+    static String buildApkBootstrapCommand() {
+        return "set -eu; "
+                + ": > /tmp/buddy-apk-update.log; : > /tmp/buddy-apk-install.log; "
+                + "update_ok=0; attempt=1; "
+                + "while [ \"$attempt\" -le 3 ]; do "
+                + "if apk update >> /tmp/buddy-apk-update.log 2>&1; then update_ok=1; break; fi; "
+                + "echo \"apk update attempt $attempt/3 failed\" >> /tmp/buddy-apk-update.log; "
+                + "case \"$attempt\" in 1) sleep 2;; 2) sleep 5;; esac; "
+                + "attempt=$((attempt + 1)); done; "
+                + "if [ \"$update_ok\" -ne 1 ]; then "
+                + "echo 'Fresh Alpine indexes unavailable; validating cached indexes before fallback' >> /tmp/buddy-apk-update.log; "
+                + "for pkg in npm python3 make g++ linux-headers git android-tools; do "
+                + "if ! apk search -x \"$pkg\" 2>/dev/null | grep -F \"$pkg-\" >/dev/null; then "
+                + "echo \"Required package $pkg is absent from cached Alpine indexes\"; "
+                + "tail -n 40 /tmp/buddy-apk-update.log; exit 1; fi; done; "
+                + "if ! apk search -x nodejs-current 2>/dev/null | grep -F 'nodejs-current-" + NODE_APK_VERSION + "' >/dev/null; then "
+                + "echo 'Cached Alpine indexes do not contain the pinned Node.js package " + NODE_APK_VERSION + "'; "
+                + "tail -n 40 /tmp/buddy-apk-update.log; exit 1; fi; "
+                + "echo 'Cached Alpine indexes contain every required package and the exact pinned Node.js version' "
+                + ">> /tmp/buddy-apk-update.log; fi; "
+                + "apk add --no-cache nodejs-current=" + NODE_APK_VERSION + " npm python3 make g++ linux-headers git android-tools "
+                + ">/tmp/buddy-apk-install.log 2>&1 || { tail -n 50 /tmp/buddy-apk-install.log; exit 1; }; "
+                + "actual_node=\"$(node --version)\"; "
+                + "if [ \"$actual_node\" != \"" + NODE_VERSION + "\" ]; then "
+                + "echo \"Expected Node.js " + NODE_VERSION + ", got $actual_node\"; exit 1; fi; "
+                + "actual_npm=\"$(npm --version)\"; "
+                + "if [ -z \"$actual_npm\" ]; then echo 'npm version check returned empty output'; exit 1; fi; "
+                + "command -v adb >/dev/null; adb version";
+    }
+
     private static String buildInstallCommand() {
         return "set -eu; "
                 + "stage=\"$(mktemp -d /root/.buddy-runtime-stage.XXXXXX)\"; "
@@ -471,10 +502,7 @@ final class ReaRuntimeInstaller {
                 + "trap cleanup_stage EXIT; "
                 + "backup=\"$(mktemp -d /root/.buddy-runtime-backup.XXXXXX)\"; "
                 + "mkdir -p \"$stage/new/rea\"; "
-                + "apk update >/tmp/buddy-apk-update.log 2>&1 || { tail -n 30 /tmp/buddy-apk-update.log; exit 1; }; "
-                + "apk add --no-cache nodejs-current npm python3 make g++ linux-headers git android-tools "
-                + ">/tmp/buddy-apk-install.log 2>&1 || { tail -n 40 /tmp/buddy-apk-install.log; exit 1; }; "
-                + "node --version | grep -F '" + NODE_VERSION + "' >/dev/null; "
+                + buildApkBootstrapCommand() + "; "
                 + "tar -xzf /tmp/rea-agents-6.5.0.tgz -C \"$stage/new/rea\" --strip-components=1; "
                 + "cp /tmp/rea-package-lock.json \"$stage/new/rea/package-lock.json\"; "
                 + "cp /tmp/rea_tools_list_probe.mjs \"$stage/new/rea/scripts/rea_tools_list_probe.mjs\"; "

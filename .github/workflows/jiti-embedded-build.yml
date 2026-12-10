@@ -50,6 +50,11 @@ jobs:
           assert 'remote rea channel connection is not independently verified' in source
           assert 'record("rea-android", ComponentStatus.READY' not in source, "main-channel health must never promote optional REA to READY"
           assert 'reaSnapshot.status != ComponentStatus.READY' in source, "start result must not report full success while REA channel is only locally available"
+          installer = Path("app/src/main/java/app/buddy/assistant/ReaRuntimeInstaller.java").read_text()
+          assert 'while [ \\"$attempt\\" -le 3 ]' in installer, "Alpine update retry must be bounded"
+          assert 'apk search -x' in installer, "stale-index fallback must verify package availability"
+          assert 'nodejs-current=26.13.1-r0' in installer, "Node.js package must remain pinned"
+          assert 'actual_node' in installer and 'v26.13.1' in installer, "installed Node.js version must be exact"
           print("JITI_LIFECYCLE_SOURCE_CONTRACT=PASS")
           PY
           echo "JITI_EMBEDDED_SOURCE_AUDIT=PASS"
