@@ -89,7 +89,7 @@ public class RuntimeProcessLauncherTest {
             Files.write(new File(process, "cmdline").toPath(), argv.getBytes(StandardCharsets.UTF_8));
             int uid = android.os.Process.myUid();
             Files.write(new File(process, "status").toPath(),
-                    ("Name:\\ttunnel-client\\nUid:\\t" + uid + "\\t" + uid + "\\t" + uid + "\\t" + uid + "\\n")
+                    ("Name:\ttunnel-client\nUid:\t" + uid + "\t" + uid + "\t" + uid + "\t" + uid + "\n")
                             .getBytes(StandardCharsets.UTF_8));
             try {
                 RuntimeProcessLauncher.preserveOrRejectExistingSupervisor(pid, binary, config, proc);
