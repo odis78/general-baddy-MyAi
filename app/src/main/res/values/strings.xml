@@ -3542,4 +3542,18 @@
     <string name="signin_vibe_account">Signed in with your Mistral account: Buddy got an API key for Vibe from it. What it costs depends on your plan at Mistral.</string>
     <string name="signin_key_saved_muse">Runs on the Meta API key you added.</string>
     <string name="signin_muse_account">Runs on your Meta account.</string>
+
+    <string name="control_plane_key_title">Control Plane API Key</string>
+    <string name="control_plane_key_description">Ввод и безопасная замена ключа для встроенного управления туннелями.</string>
+    <string name="control_plane_key_security">Ключ хранится зашифрованным с помощью Android Keystore. Значение не показывается, не копируется и не записывается в журнал диагностики.</string>
+    <string name="control_plane_key_hint">Вставить новый API key</string>
+    <string name="control_plane_key_save">Сохранить новый ключ</string>
+    <string name="control_plane_key_saved">Ключ сохранён в Buddy.</string>
+    <string name="control_plane_key_saved_verified">Новый ключ зашифрован и проверен в Android Keystore.</string>
+    <string name="control_plane_key_missing">Ключ ещё не добавлен.</string>
+    <string name="control_plane_key_unreadable">Запись ключа есть, но расшифровка не прошла. Можно сохранить ключ повторно.</string>
+    <string name="control_plane_key_empty">Введи новый ключ. Существующий ключ не изменён.</string>
+    <string name="control_plane_key_whitespace">В ключе обнаружены пробелы или переносы строк. Существующий ключ не изменён.</string>
+    <string name="control_plane_key_save_failed">Не удалось сохранить новый ключ. Предыдущий ключ сохранён, если он был доступен.</string>
+    <string name="control_plane_key_not_connected">Важно: экран сохраняет ключ в защищённое хранилище Buddy. Передача ключа внутренним профилям Tunnel Client будет включена вместе с интеграцией runtime-контроллера. Наличие сохранённого ключа пока не означает, что туннели авторизованы.</string>
 </resources>
