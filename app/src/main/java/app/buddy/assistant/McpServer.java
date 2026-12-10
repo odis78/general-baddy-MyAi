@@ -217,7 +217,8 @@ final class McpServer {
             } catch (IOException e) {
                 if (!running) return;
                 Log.w(TAG, "compatibility listener error, retrying", e);
-                pause(2000);
+                try { Thread.sleep(2000); }
+                catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); return; }
             } finally {
                 compatSocket = null;
             }
