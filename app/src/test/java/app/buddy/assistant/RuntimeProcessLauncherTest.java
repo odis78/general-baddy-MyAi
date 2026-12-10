@@ -25,10 +25,13 @@ public class RuntimeProcessLauncherTest {
             RuntimeProfileWriter.writeBuddyProfile(config,
                     TEST_TUNNEL_ID, dir);
             ProcessBuilder builder = RuntimeProcessLauncher.createProcessBuilder(binary, config, dir);
-            assertEquals("/system/bin/sh", builder.command().get(0));
-            assertTrue(builder.command().contains(binary.getAbsolutePath()));
-            assertTrue(builder.command().contains(new File(dir, "buddy-supervisor.pid").getAbsolutePath()));
-            assertTrue(builder.command().get(2).contains("exec"));
+            assertEquals(binary.getAbsolutePath(), builder.command().get(0));
+            assertEquals("run", builder.command().get(1));
+            assertEquals("--config", builder.command().get(2));
+            assertEquals(config.getAbsolutePath(), builder.command().get(3));
+            assertEquals(4, builder.command().size());
+            assertFalse("runtime launch must not invoke a shell", builder.command().contains("/system/bin/sh"));
+            assertFalse(new File(dir, "buddy-supervisor.pid").exists());
             assertFalse(builder.command().toString().contains(apiKey));
             assertFalse(builder.command().toString().contains(buddyToken));
             assertFalse(builder.environment().containsKey("CONTROL_PLANE_API_KEY"));
