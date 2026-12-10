@@ -232,13 +232,26 @@ public final class BuddyRuntimeService extends Service {
     private void attemptReaStart() {
         if (stopping || supervisor == null || helperExecutor == null) return;
         android.content.SharedPreferences prefs = getSharedPreferences("runtime", MODE_PRIVATE);
-        boolean desiredReaChannel = prefs.getBoolean("rea_enabled", true) && !hasLegacyReaConflict();
-        try {
-            ReaRuntimeInstaller.ensureReady(getApplicationContext(), message -> {
-                if (!stopping) updateNotification(getString(R.string.runtime_notification_rea_installing, message));
-            });
-            if (stopping || Thread.currentThread().isInterrupted()) return;
-            desiredReaChannel = prefs.getBoolean("rea_enabled", true) && !hasLegacyReaConflict();
+        boolean reaPreference = prefs.getBoolean("rea_enabled", true);
+        boolean legacyReaConflictAtStart = hasLegacyReaConflict();
+        boolean reaRuntimeReady = !reaPreference;
+        String reaRuntimeError = null;
+        if (reaPreference && !legacyReaConflictAtStart) {
+            try {
+                ReaRuntimeInstaller.ensureReady(getApplicationContext(), message -> {
+                    if (!stopping) updateNotification(getString(R.string.runtime_notification_rea_installing, message));
+                });
+                reaRuntimeReady = ReaRuntimeInstaller.isReady(getApplicationContext());
+                if (!reaRuntimeReady) reaRuntimeError = "REA 6.5.0 did not pass its installed/live readiness checks";
+            } catch (Exception reaInstallError) {
+                reaRuntimeError = safeMessage(reaInstallError);
+                setReaPersistentState("ERROR",
+                        "REA 6.5.0 channel is unavailable; Buddy main tunnel and independent helper tunnels will continue: " + reaRuntimeError);
+                Log.w(TAG, "Optional REA channel installation failed; continuing independent tunnel startup: " + reaRuntimeError);
+            }
+        }
+        if (stopping || Thread.currentThread().isInterrupted()) return;
+        boolean desiredReaChannel = reaPreference && !legacyReaConflictAtStart && reaRuntimeReady;
             boolean mainReadyForReaProfile = supervisor != null && supervisor.isReady();
             boolean reaProfileMismatch = reaChannelConfigured != desiredReaChannel;
             if (reaProfileMismatch) {
@@ -367,10 +380,13 @@ public final class BuddyRuntimeService extends Service {
             }
             if (stopping || Thread.currentThread().isInterrupted()) return;
             if (bridgeReady && droidReady) {
-                reaRecovery.reset();
+                if (reaRuntimeError == null) reaRecovery.reset();
                 boolean legacyReaConflict = hasLegacyReaConflict();
                 boolean reaPreference = prefs.getBoolean("rea_enabled", true);
-                if (legacyReaConflict) {
+                if (reaRuntimeError != null) {
+                    setReaPersistentState("ERROR",
+                            "REA 6.5.0 channel remains disabled after its install/probe failure; Buddy, Bridge and DroidMCP continue independently: " + reaRuntimeError);
+                } else if (legacyReaConflict) {
                     setReaPersistentState("EXTERNAL_CONFLICT",
                             "Legacy REA-Termux-Android is still active on port 41145; internal rea channel is withheld to prevent duplicate tools. Bridge and DroidMCP remain independent.");
                 } else if (!reaPreference) {
@@ -388,6 +404,7 @@ public final class BuddyRuntimeService extends Service {
                                 ? R.string.runtime_notification_ready_with_rea
                                 : R.string.runtime_notification_ready));
                 startReaMonitor();
+                if (reaRuntimeError != null) scheduleReaAttempt(reaRecovery.nextDelayMillis());
             } else {
                 long delay = reaRecovery.nextDelayMillis();
                 updateNotification(getString(R.string.runtime_notification_rea_retry,
