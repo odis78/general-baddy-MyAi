@@ -46,6 +46,7 @@ final class JitiRuntimeController {
 
     private static final String PREFS = "jiti_control_center";
     private static final String AUTO_RECOVERY = "auto_recovery";
+    private static final String DESIRED_RUNNING = "desired_running";
     private static final long PROFILE_WAIT_MS = 120_000L;
     private static final long MONITOR_INTERVAL_SECONDS = 60L;
 
@@ -61,6 +62,7 @@ final class JitiRuntimeController {
     private final RecoveryPolicy recovery = new RecoveryPolicy(2, 30_000L, 120_000L);
     private final CommandGate commandGate;
     private volatile boolean autoRecovery;
+    private volatile boolean desiredRunning;
     private volatile boolean closed;
 
     JitiRuntimeController(Context context) {
@@ -70,7 +72,9 @@ final class JitiRuntimeController {
                 "start.rea-bridge", "start.droidmcp", "start.buddy-tunnel",
                 "stop.rea-bridge", "stop.droidmcp", "stop.buddy-tunnel"));
         commandGate = new CommandGate(operations);
-        autoRecovery = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(AUTO_RECOVERY, false);
+        SharedPreferences preferences = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        autoRecovery = preferences.getBoolean(AUTO_RECOVERY, false);
+        desiredRunning = preferences.getBoolean(DESIRED_RUNNING, false);
         monitor.scheduleWithFixedDelay(() -> {
             if (!closed) worker.execute(this::monitorCycle);
         }, MONITOR_INTERVAL_SECONDS, MONITOR_INTERVAL_SECONDS, TimeUnit.SECONDS);
@@ -85,6 +89,8 @@ final class JitiRuntimeController {
     }
 
     void startAll(Listener listener) {
+        desiredRunning = true;
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
         submit(listener, () -> {
             requireBuddyMcp();
             requireControlPlaneKey();
@@ -139,7 +145,12 @@ final class JitiRuntimeController {
     }
 
     void stopAll(Listener listener) {
-        submit(listener, () -> stopAllInternal(listener));
+        desiredRunning = false;
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, false).apply();
+        submit(listener, () -> {
+            stopAllInternal(listener);
+            return allProfilesStopped();
+        });
     }
 
     void checkAll(Listener listener) {
@@ -151,6 +162,8 @@ final class JitiRuntimeController {
     }
 
     private boolean startAllInline(Listener listener) throws Exception {
+        desiredRunning = true;
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
         requireBuddyMcp();
         requireControlPlaneKey();
         Linux.install(app);
@@ -466,7 +479,7 @@ final class JitiRuntimeController {
     }
 
     private void monitorCycle() {
-        if (closed) return;
+        if (closed || !desiredRunning) return;
         checkAllInternal();
         if (!autoRecovery) return;
         for (String id : Arrays.asList("rea-bridge", "droidmcp", "buddy-tunnel")) {
@@ -524,6 +537,14 @@ final class JitiRuntimeController {
     private String safe(Exception error) {
         return SecretRedactor.redact(error.getClass().getSimpleName()
                 + (error.getMessage() == null ? "" : ": " + error.getMessage()));
+    }
+
+    private boolean allProfilesStopped() {
+        for (String id : Arrays.asList("rea-bridge", "droidmcp", "buddy-tunnel")) {
+            RuntimeSnapshot snapshot = store.snapshot(id);
+            if (snapshot == null || snapshot.status != ComponentStatus.STOPPED) return false;
+        }
+        return true;
     }
 
     private boolean allProfilesReady() {
