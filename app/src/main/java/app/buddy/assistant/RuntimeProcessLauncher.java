@@ -273,7 +273,7 @@ final class RuntimeProcessLauncher {
         return fields[19];
     }
 
-    private static void writePrivateAtomic(File target, String value) throws IOException {
+    static void writePrivateAtomic(File target, String value) throws IOException {
         File staging = new File(target.getParentFile(), target.getName() + ".installing");
         try (FileOutputStream output = new FileOutputStream(staging, false)) {
             output.write(value.getBytes(StandardCharsets.UTF_8));
@@ -364,7 +364,7 @@ final class RuntimeProcessLauncher {
         }
     }
 
-    private static ProcessIdentity findAnyMatchingProcess(File binary, File config, File procRoot) {
+    static ProcessIdentity findAnyMatchingProcess(File binary, File config, File procRoot) {
         if (binary == null || config == null || procRoot == null) return null;
         File[] entries = procRoot.listFiles();
         if (entries == null) return null;
@@ -388,6 +388,17 @@ final class RuntimeProcessLauncher {
             } catch (Exception ignored) { }
         }
         return found;
+    }
+
+    static ProcessIdentity adoptOrphanedSupervisor(File binary, File config, File runtimeDir) throws IOException {
+        ProcessIdentity identity = findAnyMatchingProcess(binary, config, new File("/proc"));
+        if (identity == null) return null;
+        File identityFile = new File(runtimeDir, "buddy-supervisor.identity");
+        File pidFile = new File(runtimeDir, "buddy-supervisor.pid");
+        writePrivateAtomic(identityFile, identity.pid + "\n" + identity.startTime + "\n"
+                + identity.executable + "\n" + config.getAbsolutePath() + "\n");
+        writePrivateAtomic(pidFile, identity.pid + "\n");
+        return identity;
     }
 
     static long readSupervisorPid(File runtimeDir) {
