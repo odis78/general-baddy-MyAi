@@ -87,12 +87,12 @@ public class RuntimeProcessLauncherTest {
             String argv = binary.getAbsolutePath() + "\0run\0--config\0"
                     + config.getAbsolutePath() + "\0";
             Files.write(new File(process, "cmdline").toPath(), argv.getBytes(StandardCharsets.UTF_8));
-            int uid = android.os.Process.myUid();
+            int uid = 10000;
             Files.write(new File(process, "status").toPath(),
                     ("Name:\ttunnel-client\nUid:\t" + uid + "\t" + uid + "\t" + uid + "\t" + uid + "\n")
                             .getBytes(StandardCharsets.UTF_8));
             try {
-                RuntimeProcessLauncher.preserveOrRejectExistingSupervisor(pid, binary, config, proc);
+                RuntimeProcessLauncher.preserveOrRejectExistingSupervisor(pid, binary, config, proc, uid);
                 fail("duplicate supervisor launch was accepted");
             } catch (IllegalStateException expected) {
                 assertTrue(expected.getMessage().contains("already running"));
