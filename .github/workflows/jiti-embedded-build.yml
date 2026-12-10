@@ -47,6 +47,8 @@ jobs:
           assert 'private boolean startAllInline(Listener listener) throws Exception' in source
           assert 'return startAllSequence(listener);' in source, "start and restart must share one lifecycle sequence"
           assert 'REA live 207-tool/6-prompt probe passed' in source
+          assert 'remote rea channel connection is not independently verified' in source
+          assert 'record("rea-android", ComponentStatus.READY' not in source, "main-channel health must never promote optional REA to READY"
           print("JITI_LIFECYCLE_SOURCE_CONTRACT=PASS")
           PY
           echo "JITI_EMBEDDED_SOURCE_AUDIT=PASS"
