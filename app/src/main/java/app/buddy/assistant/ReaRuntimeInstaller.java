@@ -311,7 +311,7 @@ final class ReaRuntimeInstaller {
                 + "if [ \"$rc\" -ne 0 ]; then if [ \"$published\" -eq 1 ]; then "
                 + "if [ -n \"$backup\" ] && [ -f \"$backup\" ]; then cp -p \"$backup\" \"$dst\" || true; "
                 + "else rm -f \"$dst\" || true; fi; fi; "
-                + "if [ -n \"$tmp\" ]; then rm -f \"$tmp\" || true; fi; exit \"$rc\"; }; 
+                + "if [ -n \"$tmp\" ]; then rm -f \"$tmp\" || true; fi; exit \"$rc\"; };"
                 + "trap cleanup_probe_install EXIT; "
                 + "if [ -L \"$dst\" ]; then echo 'Refusing REA probe symlink'; exit 1; fi; "
                 + "if [ -f \"$dst\" ] && [ \"$(sha256sum \"$dst\" | cut -d ' ' -f1)\" = \"$expected\" ]; then "
