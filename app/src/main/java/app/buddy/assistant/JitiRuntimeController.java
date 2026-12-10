@@ -521,13 +521,15 @@ final class JitiRuntimeController {
             if (!reaEnabled) {
                 record("rea-android", ComponentStatus.NOT_READY, 0,
                         "REA channel is still active although disabled; a controlled Buddy tunnel restart is pending");
-            } else if (buddy != null && buddy.status == ComponentStatus.READY
-                    && RuntimeHealthProbe.isMcpDiscovered(new File(buddyConfig.getParentFile(), "health.url"), 207)) {
+            } else if (ReaRuntimeInstaller.isReady(app)
+                    && buddy != null && buddy.status == ComponentStatus.READY) {
+                // Tunnel Client's /health/mcp observes channel main only. The exact
+                // REA 207-tools/6-prompts proof comes from REA's own live probe.
                 record("rea-android", ComponentStatus.READY, 0,
-                        "REA channel rea is present in the active Buddy profile and its exact 207-tool catalog is discovered");
+                        "REA live 207-tool/6-prompt probe passed and channel rea is configured in the running Buddy tunnel");
             } else {
                 record("rea-android", ComponentStatus.NOT_READY, 0,
-                        "REA channel is configured but its live 207-tool tunnel readiness is not confirmed");
+                        "REA channel is configured but its own live 207-tool/6-prompt proof or main tunnel readiness is not confirmed");
             }
         } else if (!reaEnabled) {
             record("rea-android", ComponentStatus.STOPPED, 0, "Optional REA channel disabled by user");
