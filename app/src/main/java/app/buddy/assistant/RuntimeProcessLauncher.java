@@ -140,7 +140,7 @@ final class RuntimeProcessLauncher {
             cleanupSecretFiles(runtimeDir);
             return process;
         } catch (Exception e) {
-            if (process != null) process.destroyForcibly();
+            cleanupFailedLaunch(process, runtimeDir);
             cleanupSecretFiles(runtimeDir);
             throw e;
         }
