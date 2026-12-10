@@ -189,7 +189,8 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/test_buddy_internal_runtime.sh
-          ./gradlew --no-daemon -PbuddyRuntime=true testGithubDebugUnitTest assembleGithubDebug
+          EXPECTED_TUNNEL_SHA="$(cut -d ' ' -f1 dist/tunnel-client-runtime.sha256)"
+          ./gradlew --no-daemon -PbuddyRuntime=true -PbuddyTunnelSha256="$EXPECTED_TUNNEL_SHA" testGithubDebugUnitTest assembleGithubDebug
       - name: Verify APK identity, signature and embedded runtime
         run: |
           set -euo pipefail
