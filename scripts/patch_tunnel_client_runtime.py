@@ -67,4 +67,4 @@ if import_line not in source:
     source = source.replace(import_needle, import_needle + import_line, 1)
     main.write_text(source, encoding="utf-8")
 
-print("Applied PR_SET_DUMPABLE hardening patch")
+print("Applied runtime hardening and Android DNS resolver patches")
