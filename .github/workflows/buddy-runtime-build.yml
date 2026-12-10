@@ -216,7 +216,7 @@ jobs:
           # Match the x86_64 Linux host. Android 11 Google APIs images provide ARM ABI translation.
           echo "ANDROID_EMULATOR_MODE=X86_64_HOST_AND_X86_64_GOOGLE_APIS_GUEST"
           test -e /dev/kvm
-      - name: Install, launch and inspect Buddy on Android 11 ARM64
+      - name: Install, launch and inspect Buddy on Android 11 x86_64
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 30
