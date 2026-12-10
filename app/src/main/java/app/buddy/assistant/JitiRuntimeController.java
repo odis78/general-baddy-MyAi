@@ -106,16 +106,21 @@ final class JitiRuntimeController {
             }
 
             boolean reaReady = false;
-            try {
-                progress(listener, "Проверка и установка REA 6.5.0, live probe 207 tools / 6 prompts");
-                ReaRuntimeInstaller.ensureReady(app, message -> progress(listener, message));
-                reaReady = ReaRuntimeInstaller.isReady(app);
-                if (!reaReady) throw new IllegalStateException("REA 6.5.0 live readiness probe did not pass");
-                record("rea-android", ComponentStatus.AVAILABLE, 0,
-                        "REA runtime verified; it will be attached as channel rea to Buddy main profile");
-            } catch (Exception reaError) {
-                record("rea-android", ComponentStatus.ERROR, 0,
-                        "REA channel unavailable; Buddy main tunnel may start without the optional channel: " + safe(reaError));
+            if (LegacyRuntimeConflictDetector.hasLegacyReaConflict()) {
+                record("rea-android", ComponentStatus.BLOCKED, 0,
+                        "Legacy REA-Termux-Android health port is occupied; separate legacy tunnel is not touched and rea channel is withheld");
+            } else {
+                try {
+                    progress(listener, "Проверка и установка REA 6.5.0, live probe 207 tools / 6 prompts");
+                    ReaRuntimeInstaller.ensureReady(app, message -> progress(listener, message));
+                    reaReady = ReaRuntimeInstaller.isReady(app);
+                    if (!reaReady) throw new IllegalStateException("REA 6.5.0 live readiness probe did not pass");
+                    record("rea-android", ComponentStatus.AVAILABLE, 0,
+                            "REA runtime verified; it will be attached as channel rea to Buddy main profile");
+                } catch (Exception reaError) {
+                    record("rea-android", ComponentStatus.ERROR, 0,
+                            "REA channel unavailable; Buddy main tunnel may start without the optional channel: " + safe(reaError));
+                }
             }
 
             List<String> plan = DependencyPlanner.startupOrder(registry, selectedProfiles());
@@ -173,11 +178,16 @@ final class JitiRuntimeController {
             record("droidmcp", ComponentStatus.ERROR, 0, safe(e));
         }
         boolean reaReady = false;
-        try {
-            ReaRuntimeInstaller.ensureReady(app, message -> progress(listener, message));
-            reaReady = ReaRuntimeInstaller.isReady(app);
-        } catch (Exception e) {
-            record("rea-android", ComponentStatus.ERROR, 0, "REA channel unavailable: " + safe(e));
+        if (LegacyRuntimeConflictDetector.hasLegacyReaConflict()) {
+            record("rea-android", ComponentStatus.BLOCKED, 0,
+                    "Legacy REA-Termux-Android health port is occupied; rea channel withheld");
+        } else {
+            try {
+                ReaRuntimeInstaller.ensureReady(app, message -> progress(listener, message));
+                reaReady = ReaRuntimeInstaller.isReady(app);
+            } catch (Exception e) {
+                record("rea-android", ComponentStatus.ERROR, 0, "REA channel unavailable: " + safe(e));
+            }
         }
         boolean ready = true;
         for (String id : DependencyPlanner.startupOrder(registry, selectedProfiles())) {
