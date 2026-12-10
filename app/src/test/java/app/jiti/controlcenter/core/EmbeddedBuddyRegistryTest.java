@@ -1,6 +1,7 @@
 package app.jiti.controlcenter.core;
 
 import org.junit.Test;
+import app.jiti.controlcenter.runtime.EmbeddedTunnelTopology;
 import static org.junit.Assert.*;
 
 public final class EmbeddedBuddyRegistryTest {
