@@ -479,7 +479,7 @@ final class JitiRuntimeController {
         if (config == null || !config.isFile()) return false;
         try {
             String yaml = new String(Files.readAllBytes(config.toPath()), StandardCharsets.UTF_8);
-            return yaml.contains("    - channel: rea\\n");
+            return yaml.contains("    - channel: rea\n");
         } catch (Exception ignored) {
             return false;
         }
