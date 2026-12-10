@@ -7,6 +7,12 @@ mkdir -p "$ARTIFACTS"
 PASS=0
 fail() { echo "TEST_FAILURE=$1"; exit 1; }
 record() { PASS=$((PASS + 1)); echo "SCENARIO_$PASS=PASS:$1"; }
+capture_test_screenshot() {
+  local name="$1"
+  adb exec-out screencap -p > "$ARTIFACTS/$name.png"
+  test -s "$ARTIFACTS/$name.png"
+  echo "SCREENSHOT_CAPTURED=$ARTIFACTS/$name.png"
+}
 wait_for_app() {
   local n
   for n in $(seq 1 60); do
@@ -44,6 +50,7 @@ adb shell settings put secure accessibility_enabled 1
 adb shell appops set "$PKG" MANAGE_EXTERNAL_STORAGE allow || true
 launch_app
 wait_for_mcp
+capture_test_screenshot "01-fresh-install-first-launch"
 record "fresh-install-first-launch"
 
 # Scenario 2: cold process start after a clean force-stop.
@@ -62,6 +69,7 @@ record "process-death-and-relaunch"
 adb shell input keyevent 3
 sleep 3
 launch_app
+capture_test_screenshot "02-background-foreground-transition"
 record "background-foreground-transition"
 
 # Scenario 5: orientation changes without losing the service.
@@ -90,6 +98,7 @@ adb shell settings put global airplane_mode_on 0
 adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false >/dev/null
 sleep 5
 wait_for_app
+capture_test_screenshot "03-airplane-mode-recovery"
 record "airplane-mode-recovery"
 
 # Scenario 8: screen sleep/wake while Buddy remains installed.
@@ -113,6 +122,7 @@ done
 sleep 12
 if ! adb shell pidof "$PKG" >/dev/null 2>&1; then launch_app; fi
 wait_for_app
+capture_test_screenshot "04-android-reboot-recovery"
 record "android-reboot-recovery"
 
 # Scenario 10: install the same candidate over itself and verify app-private data survives.
