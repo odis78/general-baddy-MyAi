@@ -259,7 +259,12 @@ final class JitiRuntimeController {
         if (before != null && before.status == ComponentStatus.READY) return true;
         if (readOwnedIdentity(runtimeDir, config) != null) {
             boolean ready = awaitReady(id, runtimeDir, expectedTools, listener);
-            if (!ready) record(id, ComponentStatus.NOT_READY, readPid(runtimeDir), "Existing verified process retained; no duplicate start attempted");
+            if (!ready) {
+                record(id, ComponentStatus.NOT_READY, readPid(runtimeDir),
+                        "Existing verified process retained; no duplicate start attempted. " + profileDiagnostics(runtimeDir));
+                breakers.computeIfAbsent(id, key -> new CircuitBreaker(2, 120_000L))
+                        .recordFailure("readiness-not-confirmed", System.currentTimeMillis());
+            }
             return ready;
         }
         if (readPid(runtimeDir) > 0) {
@@ -292,7 +297,10 @@ final class JitiRuntimeController {
                 retryAfter.remove(id);
             } else {
                 record(id, process.isAlive() ? ComponentStatus.NOT_READY : ComponentStatus.ERROR,
-                        readPid(runtimeDir), "Process started but full health/MCP/remote-delivery readiness was not confirmed");
+                        readPid(runtimeDir), "Process started but full health/MCP/remote-delivery readiness was not confirmed. "
+                                + profileDiagnostics(runtimeDir));
+                breakers.computeIfAbsent(id, key -> new CircuitBreaker(2, 120_000L))
+                        .recordFailure("readiness-not-confirmed", System.currentTimeMillis());
             }
             return ready;
         } catch (Exception error) {
@@ -458,6 +466,10 @@ final class JitiRuntimeController {
         } catch (Exception ignored) { return 0; }
     }
 
+    private String profileDiagnostics(File runtimeDir) {
+        return SecretRedactor.redact(RuntimeHealthProbe.diagnostics(new File(runtimeDir, "health.url")));
+    }
+
     private void checkAllInternal() {
         boolean mcp = RuntimeHealthProbe.isBuddyMcpAvailable(app);
         record("buddy-mcp", mcp ? ComponentStatus.READY : ComponentStatus.NOT_READY, 0,
@@ -514,8 +526,19 @@ final class JitiRuntimeController {
                     || snapshot.status == ComponentStatus.BLOCKED || snapshot.status == ComponentStatus.UNAVAILABLE) continue;
             if (!Secrets.has(app, "tunnel_control_plane_api_key")) continue;
             int attempts = retryCounts.containsKey(id) ? retryCounts.get(id) : 0;
-            RecoveryPolicy.ErrorClass error = snapshot.status == ComponentStatus.ERROR
-                    ? RecoveryPolicy.ErrorClass.TRANSIENT : RecoveryPolicy.ErrorClass.READINESS_FAILED;
+            String failure = snapshot.detail == null ? "" : snapshot.detail.toLowerCase(java.util.Locale.ROOT);
+            RecoveryPolicy.ErrorClass error;
+            if (failure.contains("401") || failure.contains("403") || failure.contains("unauthorized")
+                    || failure.contains("authentication") || failure.contains("credential")) {
+                error = RecoveryPolicy.ErrorClass.AUTHENTICATION;
+            } else if (failure.contains("permission") || failure.contains("access denied")) {
+                error = RecoveryPolicy.ErrorClass.PERMISSION;
+            } else if (failure.contains("config") || failure.contains("profile")) {
+                error = RecoveryPolicy.ErrorClass.CONFIGURATION;
+            } else {
+                error = snapshot.status == ComponentStatus.ERROR
+                        ? RecoveryPolicy.ErrorClass.TRANSIENT : RecoveryPolicy.ErrorClass.READINESS_FAILED;
+            }
             RecoveryPolicy.Decision decision = recovery.decide(error, attempts);
             long now = System.currentTimeMillis();
             long next = retryAfter.containsKey(id) ? retryAfter.get(id) : 0L;
