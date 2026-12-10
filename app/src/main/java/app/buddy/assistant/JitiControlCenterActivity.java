@@ -137,7 +137,7 @@ public final class JitiControlCenterActivity extends Screen {
 
             checkProfile("buddy-tunnel", "tunnel-client", "buddy-myai.yaml", 207, report, now);
             checkProfile("rea-tools", "tunnel-client", "buddy-myai.yaml", 207, null, now);
-            checkProfile("bridge-tunnel", "bridge-tunnel", "stdio-mcp.yaml", 6, report, now);
+            checkProfile("rea-bridge", "bridge-tunnel", "stdio-mcp.yaml", 6, report, now);
             checkProfile("droidmcp", "droidmcp-tunnel", "stdio-mcp.yaml", 5, report, now);
 
             runOnUiThread(() -> {
@@ -173,6 +173,9 @@ public final class JitiControlCenterActivity extends Screen {
         } else if (!RuntimeHealthProbe.isMcpDiscovered(healthFile, expectedTools)) {
             status = ComponentStatus.NOT_READY;
             detail = "Health доступен, но MCP discovery не подтвердил ожидаемый каталог";
+        } else if (!RuntimeHealthProbe.isRemoteConnected(healthFile, expectedTools)) {
+            status = ComponentStatus.NOT_READY;
+            detail = "Process, health and MCP discovery passed; accepted remote delivery/control-plane polling is not confirmed";
         } else {
             status = ComponentStatus.READY;
             detail = RuntimeHealthProbe.diagnostics(healthFile);
