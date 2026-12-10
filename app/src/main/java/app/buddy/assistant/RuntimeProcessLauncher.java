@@ -134,6 +134,7 @@ final class RuntimeProcessLauncher {
             ensureSecureFile(new File(runtimeDir, "launcher.log"));
             ensureSecureFile(new File(runtimeDir, "tunnel-client.log"));
             process = createProcessBuilder(binary, config, runtimeDir).start();
+            writeSupervisorPid(process, runtimeDir);
             // Stdio MCP children have no HTTP Authorization header; only the control-plane key is handed off.
             handoffSecrets(process, apiKeyFifo, apiKey, null, null, null, null);
             cleanupSecretFiles(runtimeDir);
