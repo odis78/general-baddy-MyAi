@@ -29,7 +29,7 @@ import java.util.concurrent.Executors;
  */
 final class McpServer {
     static final int PORT = 8766; // existing ChatGPT tunnel endpoint
-    private static final int COMPAT_PORT = 8765; // retain compatibility for Buddy 2.7.x clients
+    static final int COMPAT_PORT = 8765; // retain compatibility for Buddy 2.7.x clients
     private static final String TAG = "BuddyMcp";
     private static final String DEFAULT_PROTOCOL = "2025-06-18";
     /** What a client shows its model ahead of the tools: how to work with them, and the rules Buddy enforces anyway. */
