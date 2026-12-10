@@ -12,6 +12,7 @@ REA_INSTALLER="app/src/main/java/app/buddy/assistant/ReaRuntimeInstaller.java"
 MANIFEST="app/src/main/AndroidManifest.xml"
 BRIDGE="app/src/main/assets/runtime/termux-bridge-0.1.3.mjs"
 DROID="app/src/main/assets/runtime/droidmcp-filesystem-0.4.0.mjs"
+PROBE="app/src/main/assets/runtime/rea_tools_list_probe.mjs"
 
 grep -Fq 'PORT = 8766' "$MCP"
 grep -Fq '"/readyz".equals(path)' "$MCP"
@@ -59,6 +60,14 @@ grep -Fq 'isRemoteConnected(expectedMainTools)' "$SERVICE"
 grep -Fq 'isControlPlanePolling(expectedMainTools)' "$SERVICE"
 grep -Fq 'ReaRuntimeInstaller.isReady(app)' "$LAUNCHER"
 
+# Startup probe must validate the complete public MCP surface, including the read-only session status call.
+grep -Fq 'await client.listPrompts()' "$PROBE"
+grep -Fq 'client.callTool({ name: "binary_session", arguments: {} })' "$PROBE"
+! grep -Fq 'cleanupVerifiedBackups' "$REA_INSTALLER"
+! grep -Fq 'RUNTIME_BACKUPS_CLEANED' "$REA_INSTALLER"
+! grep -Fq 'rm -rf -- "$backup"' "$REA_INSTALLER"
+! grep -Fq 'rm -f -- "$backup"' "$REA_INSTALLER"
+
 grep -Fq 'android.permission.MANAGE_EXTERNAL_STORAGE' "$MANIFEST"
 grep -Fq 'android.permission.FOREGROUND_SERVICE_SPECIAL_USE' "$MANIFEST"
 grep -Fq 'android:name=".BuddyRuntimeService"' "$MANIFEST"
@@ -88,7 +97,7 @@ bash -n scripts/migrate_buddy_runtime_credentials.sh
 node --check "$BRIDGE"
 node --check "$DROID"
 node --check scripts/mcp_stdio_smoke.mjs
-node --check app/src/main/assets/runtime/rea_tools_list_probe.mjs
+node --check "$PROBE"
 
 ! grep -Eq 'name:[[:space:]]*"(write_file|delete_file|move_file|copy_file)"' "$DROID"
 grep -Fq 'Path escapes the configured read-only root' "$DROID"
