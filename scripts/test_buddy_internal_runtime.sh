@@ -115,4 +115,17 @@ test "$(sha256sum "$DROID" | awk '{print $1}')" = "75156254216e1b524d9e5eaac03fe
 test "$(sha256sum app/src/main/assets/runtime/rea-package-lock.json | awk '{print $1}')" = "0482085372c563c99b32519f51339eb280adc2bd83efdba6a8efd7cd4a49e9f0"
 test "$(sha256sum app/src/main/assets/runtime/rea_tools_list_probe.mjs | awk '{print $1}')" = "f07c976c693e933a7c8b7e418fb609e1c4f7be231c0381bc81f31e5aa5368ec4"
 
+# The pinned Linux/CGO-free Tunnel Client must include Android's system DNS adapter.
+for dns_file in \
+  scripts/tunnel-client-runtime/androiddns/androiddns.go \
+  scripts/tunnel-client-runtime/androiddns/resolver.go \
+  scripts/tunnel-client-runtime/androiddns/auto.go \
+  scripts/tunnel-client-runtime/androiddns/androiddns_test.go \
+  scripts/tunnel-client-runtime/androiddns/LICENSE; do
+  test -s "$dns_file"
+done
+grep -Fq '"/dev/socket/dnsproxyd"' scripts/tunnel-client-runtime/androiddns/androiddns.go
+grep -Fq 'net.DefaultResolver.Dial = resolverDial' scripts/tunnel-client-runtime/androiddns/auto.go
+grep -Fq 'dnsproxyd' scripts/patch_tunnel_client_runtime.py
+
 echo "Buddy internal runtime source and asset checks passed."
