@@ -298,18 +298,13 @@ final class RuntimeProcessLauncher {
                                                     File procRoot) {
         if (pidFile == null) return;
         File identityFile = new File(pidFile.getParentFile(), "buddy-supervisor.identity");
-        if (!pidFile.exists() && identityFile.exists()) {
-            File staleIdentity = new File(identityFile.getParentFile(),
-                    identityFile.getName() + ".stale." + System.currentTimeMillis());
-            if (!identityFile.renameTo(staleIdentity)) {
-                throw new IllegalStateException("Orphaned process identity marker could not be preserved");
-            }
-        }
         long pid = -1;
-        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(pidFile))) {
-            String value = reader.readLine();
-            if (value != null) pid = Long.parseLong(value.trim());
-        } catch (Exception ignored) { }
+        if (pidFile.isFile()) {
+            try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(pidFile))) {
+                String value = reader.readLine();
+                if (value != null) pid = Long.parseLong(value.trim());
+            } catch (Exception ignored) { }
+        }
 
         if (pid > 0 && procRoot != null) {
             File processDirectory = new File(procRoot, Long.toString(pid));
@@ -343,9 +338,11 @@ final class RuntimeProcessLauncher {
         }
 
         String suffix = ".stale." + System.currentTimeMillis();
-        File stale = new File(pidFile.getParentFile(), pidFile.getName() + suffix);
-        if (!pidFile.renameTo(stale)) {
-            throw new IllegalStateException("Stale Buddy supervisor PID marker could not be preserved");
+        if (pidFile.exists()) {
+            File stalePid = new File(pidFile.getParentFile(), pidFile.getName() + suffix);
+            if (!pidFile.renameTo(stalePid)) {
+                throw new IllegalStateException("Stale Buddy supervisor PID marker could not be preserved");
+            }
         }
         if (identityFile.exists()) {
             File staleIdentity = new File(identityFile.getParentFile(), identityFile.getName() + suffix);
@@ -353,11 +350,16 @@ final class RuntimeProcessLauncher {
                 throw new IllegalStateException("Stale Buddy process identity marker could not be preserved");
             }
         }
+
         ProcessIdentity orphan = findAnyMatchingProcess(binary, config, procRoot);
         if (orphan != null) {
-            writePrivateAtomic(identityFile, orphan.pid + "\n" + orphan.startTime + "\n"
-                    + orphan.executable + "\n" + config.getAbsolutePath() + "\n");
-            writePrivateAtomic(pidFile, orphan.pid + "\n");
+            try {
+                writePrivateAtomic(identityFile, orphan.pid + "\\n" + orphan.startTime + "\\n"
+                        + orphan.executable + "\\n" + config.getAbsolutePath() + "\\n");
+                writePrivateAtomic(pidFile, orphan.pid + "\\n");
+            } catch (IOException error) {
+                throw new IllegalStateException("Matching Tunnel Client process found but its identity could not be safely adopted", error);
+            }
             throw new IllegalStateException("Matching Tunnel Client process found without a trusted PID marker; adopted identity and refused duplicate launch (PID " + orphan.pid + ")");
         }
     }
