@@ -82,7 +82,7 @@ jobs:
       - name: Enable ARM64 container emulation on the standard runner
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-user-static binfmt-support
+          sudo apt-get install -y qemu-user-binfmt binfmt-support
           sudo update-binfmts --enable qemu-aarch64
       - name: Package and test pinned MCP servers
         run: |
