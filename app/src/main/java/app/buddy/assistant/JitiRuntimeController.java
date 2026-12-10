@@ -231,7 +231,13 @@ final class JitiRuntimeController {
             record(id, ComponentStatus.BLOCKED, readPid(runtimeDir), "PID marker exists but exact process identity could not be verified; refusing duplicate start");
             return false;
         }
-        boolean contract = RuntimeBinaryLocator.locate(app).isFile() && runtimeDir.isAbsolute();
+        boolean contract;
+        try {
+            contract = RuntimeBinaryLocator.locate(app).isFile() && runtimeDir.isAbsolute();
+        } catch (Exception error) {
+            record(id, ComponentStatus.ERROR, 0, "Pinned Tunnel Client binary unavailable: " + safe(error));
+            return false;
+        }
         if (!commandGate.mayExecute(operation, contract, true, true)) {
             record(id, ComponentStatus.BLOCKED, 0, "JITI CommandGate denied the fixed start operation");
             return false;
@@ -323,12 +329,12 @@ final class JitiRuntimeController {
                 ProcessIdentity stillOwned = readOwnedIdentity(runtimeDir, config);
                 if (stillOwned == null || !identity.matchesStable(stillOwned.pid, stillOwned.startTime,
                         stillOwned.executable, config.getAbsolutePath())) {
-                    record(id, ComponentStatus.BLOCKED, pid, "PID identity changed during stop; no further signal sent");
+                    record(id, ComponentStatus.BLOCKED, pid, "PID identity changed or became unverifiable during stop; no further signal sent");
                     return;
                 }
                 Os.kill(identity.pid, OsConstants.SIGKILL);
                 if (!waitForExit(runtimeDir, config, identity, 2000)) {
-                    record(id, ComponentStatus.ERROR, pid, "Owned process did not exit after SIGKILL");
+                    record(id, ComponentStatus.ERROR, pid, "Owned process did not exit after SIGKILL; identity markers retained");
                     return;
                 }
             }
@@ -343,17 +349,19 @@ final class JitiRuntimeController {
 
     private boolean waitForExit(File runtimeDir, File config, ProcessIdentity expected, long timeoutMs) {
         long deadline = System.currentTimeMillis() + timeoutMs;
+        File procDirectory = new File("/proc/" + expected.pid);
         while (System.currentTimeMillis() < deadline) {
+            if (!procDirectory.exists()) return true;
             ProcessIdentity current = readOwnedIdentity(runtimeDir, config);
-            if (current == null) return true;
-            if (!expected.matchesStable(current.pid, current.startTime, current.executable, config.getAbsolutePath())) return true;
+            if (current == null || !expected.matchesStable(current.pid, current.startTime,
+                    current.executable, config.getAbsolutePath())) return false;
             try { Thread.sleep(100); }
             catch (InterruptedException error) {
                 Thread.currentThread().interrupt();
                 return false;
             }
         }
-        return readOwnedIdentity(runtimeDir, config) == null;
+        return !procDirectory.exists();
     }
 
     private ProcessIdentity readOwnedIdentity(File runtimeDir, File config) {
@@ -363,7 +371,8 @@ final class JitiRuntimeController {
         try {
             List<String> identityLines = Files.readAllLines(identityFile.toPath(), StandardCharsets.UTF_8);
             int pid = readPid(runtimeDir);
-            if (identityLines.size() < 4 || pid <= 0 || Integer.parseInt(identityLines.get(0)) != pid) return null;
+            if (identityLines.size() < 4 || pid <= 0 || Integer.parseInt(identityLines.get(0)) != pid
+                    || !config.getAbsolutePath().equals(identityLines.get(3))) return null;
             File proc = new File("/proc/" + pid);
             if (!proc.isDirectory()) return null;
             String cmdline = new String(Files.readAllBytes(new File(proc, "cmdline").toPath()), StandardCharsets.UTF_8);
@@ -548,11 +557,12 @@ final class JitiRuntimeController {
         if (closed) return;
         closed = true;
         monitor.shutdownNow();
+        worker.shutdownNow();
         Thread cleanup = new Thread(() -> {
+            try { worker.awaitTermination(2500, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) { }
             try { stopAllInternal(null); } catch (Exception ignored) { }
-            worker.shutdown();
         }, "jiti-shutdown");
         cleanup.start();
-        try { cleanup.join(2500); } catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+        try { cleanup.join(3000); } catch (InterruptedException error) { Thread.currentThread().interrupt(); }
     }
 }
