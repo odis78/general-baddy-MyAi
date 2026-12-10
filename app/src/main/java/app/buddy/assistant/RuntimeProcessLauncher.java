@@ -149,11 +149,18 @@ final class RuntimeProcessLauncher {
     }
 
     static ProcessBuilder createProcessBuilder(File binary, File config, File runtimeDir) {
-        if (binary == null || config == null || runtimeDir == null) {
+        return createProcessBuilder(binary, config, runtimeDir, new File("/proc"),
+                android.os.Process.myUid());
+    }
+
+    // Explicit proc-root/UID seam keeps process ownership checks deterministic in local JVM tests.
+    static ProcessBuilder createProcessBuilder(File binary, File config, File runtimeDir,
+                                               File procRoot, int expectedUid) {
+        if (binary == null || config == null || runtimeDir == null || procRoot == null) {
             throw new IllegalArgumentException("Runtime launch inputs are incomplete");
         }
         File supervisorPid = new File(runtimeDir, "buddy-supervisor.pid");
-        preserveOrRejectExistingSupervisor(supervisorPid, binary, config, new File("/proc"));
+        preserveOrRejectExistingSupervisor(supervisorPid, binary, config, procRoot, expectedUid);
         ProcessBuilder builder = new ProcessBuilder(Arrays.asList(
                 binary.getAbsolutePath(), "run", "--config", config.getAbsolutePath()));
         builder.directory(runtimeDir);
@@ -235,7 +242,7 @@ final class RuntimeProcessLauncher {
                         if (args.length < 4 || !expectedBinary.equals(args[0])
                                 || !"run".equals(args[1]) || !"--config".equals(args[2])
                                 || !expectedConfig.equals(args[3])) continue;
-                        if (!processUidMatches(entry, android.os.Process.myUid())) continue;
+                        if (!processUidMatches(entry, expectedUid)) continue;
                         String startTime = processStartTime(entry);
                         String executable = new File(entry, "exe").getCanonicalPath();
                         return new app.jiti.controlcenter.core.ProcessIdentity(pid, startTime, executable, commandLine);
@@ -360,7 +367,7 @@ final class RuntimeProcessLauncher {
             }
         }
 
-        ProcessIdentity orphan = findAnyMatchingProcess(binary, config, procRoot);
+        ProcessIdentity orphan = findAnyMatchingProcess(binary, config, procRoot, expectedUid);
         if (orphan != null) {
             try {
                 writePrivateAtomic(identityFile, orphan.pid + "\n" + orphan.startTime + "\n"
@@ -374,6 +381,10 @@ final class RuntimeProcessLauncher {
     }
 
     static ProcessIdentity findAnyMatchingProcess(File binary, File config, File procRoot) {
+        return findAnyMatchingProcess(binary, config, procRoot, android.os.Process.myUid());
+    }
+
+    static ProcessIdentity findAnyMatchingProcess(File binary, File config, File procRoot, int expectedUid) {
         if (binary == null || config == null || procRoot == null) return null;
         File[] entries = procRoot.listFiles();
         if (entries == null) return null;
