@@ -219,7 +219,9 @@ final class JitiRuntimeController {
                 return false;
             }
         } else if ("buddy-tunnel".equals(id)) {
-            directory = "tunnel-client"; configName = "buddy-myai.yaml"; expectedTools = reaChannelShouldBeAttached() ? 207 : 0;
+            // The main tunnel remains READY on its own complete MCP catalog even if optional REA fails.
+            // REA's exact 207-tool contract is evaluated separately in checkAllInternal().
+            directory = "tunnel-client"; configName = "buddy-myai.yaml"; expectedTools = 0;
             operation = "start.buddy-tunnel";
             if (LegacyRuntimeConflictDetector.hasLegacyBuddyConflict()) {
                 record(id, ComponentStatus.BLOCKED, 0, "A legacy Buddy tunnel port is occupied; no duplicate process started");
@@ -498,8 +500,8 @@ final class JitiRuntimeController {
         checkProfileState("droidmcp", "droidmcp-tunnel", "stdio-mcp.yaml", 5);
         // Judge the running tunnel by the channel actually written into its active profile,
         // not by whether this Android process has already cached REA installer verification.
-        checkProfileState("buddy-tunnel", "tunnel-client", "buddy-myai.yaml",
-                activeReaChannel ? 207 : 0);
+        // Do not make the main Buddy tunnel depend on the optional REA catalog.
+        checkProfileState("buddy-tunnel", "tunnel-client", "buddy-myai.yaml", 0);
 
         boolean reaEnabled = app.getSharedPreferences("runtime", Context.MODE_PRIVATE)
                 .getBoolean("rea_enabled", true);
