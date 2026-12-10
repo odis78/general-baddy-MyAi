@@ -289,7 +289,6 @@ final class ReaRuntimeInstaller {
                  + "if [ -e /root/rea-source ]; then mv /root/rea-source \"$stage/failed-rea-source\" || preserve_stage=1; fi; "
                  + "if [ -n \"$backup\" ] && [ -e \"$backup/rea-source\" ]; then "
                  + "mv \"$backup/rea-source\" /root/rea-source || preserve_stage=1; fi; exit 1; fi; "
-                 + "if [ -n \"$backup\" ]; then rm -rf -- \"$backup\"; backup=\"\"; fi; "
                 + "echo REA_SOURCE_RECOVERED=" + REA_SOURCE_COMMIT;
         String output = Linux.exec(context, repair, 180);
         if (!output.contains("REA_SOURCE_RECOVERED=" + REA_SOURCE_COMMIT)
