@@ -200,7 +200,7 @@ jobs:
           if-no-files-found: error
 
   android-emulator-smoke:
-    name: Install and launch Buddy on an ARM64 Android emulator
+    name: Install and launch Buddy on Android 11 x86_64 with ARM ABI translation
     needs: [android-apk]
     runs-on: ubuntu-24.04
     steps:
@@ -208,24 +208,24 @@ jobs:
         with:
           name: buddy-internal-runtime-apk
           path: dist
-      - name: Verify software ARM64 guest emulator prerequisites
+      - name: Verify native x86_64 Android emulator prerequisites
         run: |
           set -euo pipefail
           echo "EMULATOR_HOST_ARCH=$(uname -m)"
           test "$(uname -m)" = "x86_64"
-          # The Android Emulator host binary is distributed for x86_64 Linux.
-          # Run the ARM64 Android guest with software emulation, not KVM.
-          echo "ANDROID_EMULATOR_MODE=X86_64_HOST_ARM64_GUEST_SOFTWARE_EMULATION"
+          # Match the x86_64 Linux host. Android 11 Google APIs images provide ARM ABI translation.
+          echo "ANDROID_EMULATOR_MODE=X86_64_HOST_AND_X86_64_GOOGLE_APIS_GUEST"
+          test -e /dev/kvm
       - name: Install, launch and inspect Buddy on Android 11 ARM64
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 30
-          target: default
-          arch: arm64-v8a
+          target: google_apis
+          arch: x86_64
           profile: pixel_2
           emulator-boot-timeout: 900
-          disable-linux-hw-accel: true
-          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect -accel off
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect -accel on
           disable-animations: true
           script: |
             set -euo pipefail
