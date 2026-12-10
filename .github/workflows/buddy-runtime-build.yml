@@ -164,7 +164,7 @@ jobs:
           with open(path, encoding="utf-8") as source:
               content = source.read()
           updated, count = re.subn(
-              r'(EXPECTED_SHA256\\s*=\\s*")[0-9a-f]{64}(");',
+              r'(EXPECTED_SHA256\s*=\s*")[0-9a-f]{64}(");',
               lambda match: match.group(1) + digest + match.group(2),
               content,
           )
