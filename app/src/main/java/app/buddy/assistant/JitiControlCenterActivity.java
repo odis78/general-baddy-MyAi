@@ -7,6 +7,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Switch;
 
 import java.io.File;
 import java.io.FileReader;
@@ -43,6 +44,10 @@ public final class JitiControlCenterActivity extends Screen {
     private TextView summary;
     private TextView diagnostics;
     private Button checkButton;
+    private Button startButton;
+    private Button restartButton;
+    private Button stopButton;
+    private Switch autoRecoverySwitch;
     private final Map<String, TextView> liveViews = new HashMap<>();
 
     @Override protected void onCreate(Bundle state) {
@@ -74,14 +79,30 @@ public final class JitiControlCenterActivity extends Screen {
         checkButton = button("Проверить всё");
         checkButton.setOnClickListener(v -> checkAll());
         controls.addView(checkButton, matchWrap());
-        for (String label : new String[]{"Запустить всё", "Перезапустить всё", "Остановить всё"}) {
-            Button b = button(label);
-            b.setEnabled(false);
-            controls.addView(b, matchWrap());
-        }
-        summary = text("Контроллер процессов ещё не подключён. Команды запуска и остановки заблокированы до завершения интеграции.", 12, MUTED, false);
+        startButton = button("Запустить всё");
+        startButton.setOnClickListener(v -> startAll());
+        controls.addView(startButton, matchWrap());
+        restartButton = button("Перезапустить всё");
+        restartButton.setOnClickListener(v -> restartAll());
+        controls.addView(restartButton, matchWrap());
+        stopButton = button("Остановить всё");
+        stopButton.setOnClickListener(v -> stopAll());
+        controls.addView(stopButton, matchWrap());
+        autoRecoverySwitch = new Switch(this);
+        autoRecoverySwitch.setText("Автовосстановление трёх профилей");
+        autoRecoverySwitch.setTextColor(FG);
+        JitiRuntimeController initialController = currentController();
+        autoRecoverySwitch.setEnabled(initialController != null);
+        autoRecoverySwitch.setChecked(initialController != null && initialController.isAutoRecoveryEnabled());
+        autoRecoverySwitch.setOnCheckedChangeListener((view, checked) -> {
+            JitiRuntimeController controller = currentController();
+            if (controller != null) controller.setAutoRecovery(checked);
+        });
+        addTop(controls, autoRecoverySwitch, 10);
+        summary = text("Команды выполняются единым контроллером внутри BuddyService. Запуск доступен только при активной службе Buddy.", 12, MUTED, false);
         addCard(page, controls, 8);
         addTop(page, summary, 8);
+        updateControlAvailability();
 
         addSection(page, "Внутренний runtime Buddy");
         Button key = button("Настроить Control Plane API Key");
@@ -108,7 +129,88 @@ public final class JitiControlCenterActivity extends Screen {
     }
 
     private void checkAll() {
-        if (checkButton == null || !checkButton.isEnabled()) return;
+        JitiRuntimeController controller = currentController();
+        if (controller != null) {
+            checkButton.setEnabled(false);
+            controller.checkAll(new JitiRuntimeController.Listener() {
+                @Override public void onProgress(String message) {
+                    runOnUiThread(() -> diagnostics.setText(message));
+                }
+                @Override public void onFinished(boolean allReady) {
+                    runOnUiThread(() -> {
+                        diagnostics.setText(allReady ? "Все три профиля прошли полную проверку." :
+                                "Проверка завершена. Смотри состояния и журнал ниже.");
+                        checkButton.setEnabled(true);
+                        refreshRegistry();
+                    });
+                }
+            });
+            return;
+        }
+        runReadOnlyLocalDiagnostics();
+    }
+
+    private void startAll() {
+        runControllerAction("start", (controller, listener) -> controller.startAll(listener));
+    }
+
+    private void restartAll() {
+        runControllerAction("restart", (controller, listener) -> controller.restartAll(listener));
+    }
+
+    private void stopAll() {
+        runControllerAction("stop", (controller, listener) -> controller.stopAll(listener));
+    }
+
+    private interface ControllerAction {
+        void run(JitiRuntimeController controller, JitiRuntimeController.Listener listener);
+    }
+
+    private void runControllerAction(String action, ControllerAction operation) {
+        JitiRuntimeController controller = currentController();
+        if (controller == null) {
+            summary.setText("Buddy AccessibilityService не подключён. Сначала включи существующую службу Buddy.");
+            return;
+        }
+        setActionButtons(false);
+        diagnostics.setText("Выполняется: " + action);
+        operation.run(controller, new JitiRuntimeController.Listener() {
+            @Override public void onProgress(String message) {
+                runOnUiThread(() -> diagnostics.setText(message));
+            }
+            @Override public void onFinished(boolean allReady) {
+                runOnUiThread(() -> {
+                    diagnostics.setText(action + (allReady ? ": завершено, все профили готовы." :
+                            ": завершено частично или с ошибками. Проверь журнал."));
+                    setActionButtons(true);
+                    refreshRegistry();
+                });
+            }
+        });
+    }
+
+    private JitiRuntimeController currentController() {
+        BuddyService service = BuddyService.get();
+        return service == null ? null : service.jitiRuntimeController();
+    }
+
+    private void updateControlAvailability() {
+        boolean enabled = currentController() != null;
+        if (startButton != null) startButton.setEnabled(enabled);
+        if (restartButton != null) restartButton.setEnabled(enabled);
+        if (stopButton != null) stopButton.setEnabled(enabled);
+        if (autoRecoverySwitch != null) autoRecoverySwitch.setEnabled(enabled);
+    }
+
+    private void setActionButtons(boolean enabled) {
+        boolean serviceReady = currentController() != null;
+        if (checkButton != null) checkButton.setEnabled(enabled);
+        if (startButton != null) startButton.setEnabled(enabled && serviceReady);
+        if (restartButton != null) restartButton.setEnabled(enabled && serviceReady);
+        if (stopButton != null) stopButton.setEnabled(enabled && serviceReady);
+    }
+
+    private void runReadOnlyLocalDiagnostics() {
         checkButton.setEnabled(false);
         diagnostics.setText("Выполняются read-only проверки локальных сервисов, процессов, динамических health URL и MCP-каталогов…");
         new Thread(() -> {
@@ -117,11 +219,9 @@ public final class JitiControlCenterActivity extends Screen {
             boolean linux = Linux.installed(this);
             save("buddy-linux", linux ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
                     0, linux ? "Buddy Alpine/PRoot установлен" : "Buddy Linux ещё не установлен", now);
-
             boolean access = BuddyService.get() != null;
             save("buddy-accessibility", access ? ComponentStatus.RUNNING : ComponentStatus.UNAVAILABLE,
                     0, access ? "BuddyService подключён" : "BuddyService не подключён", now);
-
             boolean mcp = RuntimeHealthProbe.isBuddyMcpAvailable(this);
             save("buddy-mcp", mcp ? ComponentStatus.READY : ComponentStatus.NOT_READY,
                     0, "Authenticated local MCP probe on 127.0.0.1:" + McpServer.PORT, now);
@@ -129,21 +229,14 @@ public final class JitiControlCenterActivity extends Screen {
             report.append("Buddy MCP 8766: ").append(mcp ? "READY" : "NOT READY").append('\n');
             report.append("Compatibility port 8765: ").append(RuntimeHealthProbe.isLoopbackPortOpen(8765) ? "OPEN" : "CLOSED").append('\n');
             report.append("Buddy Linux: ").append(linux ? "INSTALLED" : "NOT INSTALLED").append('\n');
-
             boolean keyReady = Secrets.has(this, "tunnel_control_plane_api_key")
                     && Secrets.get(this, "tunnel_control_plane_api_key") != null;
             save("control-plane-key", keyReady ? ComponentStatus.AVAILABLE : ComponentStatus.BLOCKED,
                     0, keyReady ? "Encrypted credential is readable from Android Keystore" : "Control Plane key is not available", now);
             report.append("Control Plane API Key: ").append(keyReady ? "STORED" : "MISSING").append('\n');
-
-            checkProfile("buddy-tunnel", "tunnel-client", "buddy-myai.yaml", 207, report, now);
-            checkProfile("rea-tools", "tunnel-client", "buddy-myai.yaml", 207, null, now);
-            checkProfile("rea-bridge", "bridge-tunnel", "stdio-mcp.yaml", 6, report, now);
-            checkProfile("droidmcp", "droidmcp-tunnel", "stdio-mcp.yaml", 5, report, now);
-
             runOnUiThread(() -> {
                 diagnostics.setText(report.toString());
-                summary.setText("Read-only диагностика завершена. Кнопки запуска и остановки останутся заблокированными до подключения единого JITI lifecycle controller.");
+                summary.setText("Read-only диагностика завершена. Полное управление доступно после подключения BuddyService.");
                 checkButton.setEnabled(true);
                 refreshRegistry();
             });
