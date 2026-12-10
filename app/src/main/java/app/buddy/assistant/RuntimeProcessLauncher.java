@@ -242,7 +242,7 @@ final class RuntimeProcessLauncher {
                         if (args.length < 4 || !expectedBinary.equals(args[0])
                                 || !"run".equals(args[1]) || !"--config".equals(args[2])
                                 || !expectedConfig.equals(args[3])) continue;
-                        if (!processUidMatches(entry, expectedUid)) continue;
+                        if (!processUidMatches(entry, android.os.Process.myUid())) continue;
                         String startTime = processStartTime(entry);
                         String executable = new File(entry, "exe").getCanonicalPath();
                         return new app.jiti.controlcenter.core.ProcessIdentity(pid, startTime, executable, commandLine);
