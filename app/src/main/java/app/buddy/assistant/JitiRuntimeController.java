@@ -184,9 +184,13 @@ final class JitiRuntimeController {
         // A second call is a no-op when the profile already has the desired channel.
         // If REA just became ready, startProfile safely stops the old process before
         // rewriting/relaunching the same tunnel ID with channel rea.
-        if (reaReady) allReady &= startProfile("buddy-tunnel", listener);
-        else event("rea-android", "OPTIONAL_CHANNEL",
-                "REA channel is not attached; Buddy main tunnel continues without it");
+        if (reaReady) {
+            allReady &= startProfile("buddy-tunnel", listener);
+        } else {
+            event("rea-android", "OPTIONAL_CHANNEL",
+                    "REA channel is not attached; Buddy main tunnel continues without it");
+            if (reaEnabled) allReady = false;
+        }
 
         if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
         allReady &= startProfile("rea-bridge", listener);
@@ -720,7 +724,10 @@ final class JitiRuntimeController {
             RuntimeSnapshot snapshot = store.snapshot(id);
             if (snapshot == null || snapshot.status != ComponentStatus.READY) return false;
         }
-        return true;
+        RuntimeSnapshot rea = store.snapshot("rea-android");
+        boolean reaEnabled = app.getSharedPreferences("runtime", Context.MODE_PRIVATE)
+                .getBoolean("rea_enabled", true);
+        return rea != null && rea.status == (reaEnabled ? ComponentStatus.READY : ComponentStatus.STOPPED);
     }
 
     private void submit(Listener listener, Work work) {
