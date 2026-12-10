@@ -501,13 +501,16 @@ final class JitiRuntimeController {
         checkProfileState("buddy-tunnel", "tunnel-client", "buddy-myai.yaml",
                 activeReaChannel ? 207 : 0);
 
-        if (!app.getSharedPreferences("runtime", Context.MODE_PRIVATE).getBoolean("rea_enabled", true)) {
-            record("rea-android", ComponentStatus.STOPPED, 0, "Optional REA channel disabled by user");
-        } else if (LegacyRuntimeConflictDetector.hasLegacyReaConflict()) {
+        boolean reaEnabled = app.getSharedPreferences("runtime", Context.MODE_PRIVATE)
+                .getBoolean("rea_enabled", true);
+        if (LegacyRuntimeConflictDetector.hasLegacyReaConflict()) {
             record("rea-android", ComponentStatus.BLOCKED, 0, "Legacy REA tunnel conflict; optional channel withheld");
         } else if (activeReaChannel) {
             RuntimeSnapshot buddy = store.snapshot("buddy-tunnel");
-            if (buddy != null && buddy.status == ComponentStatus.READY
+            if (!reaEnabled) {
+                record("rea-android", ComponentStatus.NOT_READY, 0,
+                        "REA channel is still active although disabled; a controlled Buddy tunnel restart is pending");
+            } else if (buddy != null && buddy.status == ComponentStatus.READY
                     && RuntimeHealthProbe.isMcpDiscovered(new File(buddyConfig.getParentFile(), "health.url"), 207)) {
                 record("rea-android", ComponentStatus.READY, 0,
                         "REA channel rea is present in the active Buddy profile and its exact 207-tool catalog is discovered");
@@ -515,6 +518,8 @@ final class JitiRuntimeController {
                 record("rea-android", ComponentStatus.NOT_READY, 0,
                         "REA channel is configured but its live 207-tool tunnel readiness is not confirmed");
             }
+        } else if (!reaEnabled) {
+            record("rea-android", ComponentStatus.STOPPED, 0, "Optional REA channel disabled by user");
         } else if (ReaRuntimeInstaller.isReady(app)) {
             record("rea-android", ComponentStatus.AVAILABLE, 0,
                     "Pinned REA runtime is ready but channel rea is not yet attached to the active Buddy profile");
@@ -608,6 +613,15 @@ final class JitiRuntimeController {
                 }
             }
             startProfile(id, null);
+        }
+
+        // Reconcile an already-running main profile if the user's REA toggle or the
+        // verified runtime state changed. The launcher stops only the exact owned PID.
+        File buddyRuntimeDir = new File(app.getFilesDir(), "runtime/tunnel-client");
+        File buddyConfig = new File(buddyRuntimeDir, "buddy-myai.yaml");
+        if (buddyConfig.isFile() && profileHasReaChannel(buddyConfig) != reaChannelShouldBeAttached()
+                && Secrets.has(app, "tunnel_control_plane_api_key")) {
+            startProfile("buddy-tunnel", null);
         }
 
         // REA is an optional channel, not a fourth profile. Recover it independently,
