@@ -93,7 +93,7 @@ final class RuntimeProcessLauncher {
         guestEnvironment.put("BUDDY_ANDROID_PACKAGE", app.getPackageName());
         java.util.List<String> command = Linux.commandAtWithSystem(app, "/root/rea-source", guestEnvironment,
                 "/usr/bin/node", "/root/bridge/server/index.mjs");
-        return startStdioConfigured(app, "bridge-tunnel", BRIDGE_TUNNEL_ID, "bridge", command);
+        return startStdioConfigured(app, "bridge-tunnel", BRIDGE_TUNNEL_ID, "main", command);
     }
 
     static Process startDroidMcpConfigured(Context context) throws Exception {
@@ -105,7 +105,7 @@ final class RuntimeProcessLauncher {
         guestEnvironment.put("DROIDMCP_ROOT", "/storage/emulated/0");
         java.util.List<String> command = Linux.commandAtWithStorage(app, "/storage/emulated/0", guestEnvironment,
                 "/usr/bin/node", "/root/droidmcp/server/index.mjs");
-        return startStdioConfigured(app, "droidmcp-tunnel", DROIDMCP_TUNNEL_ID, "droidmcp", command);
+        return startStdioConfigured(app, "droidmcp-tunnel", DROIDMCP_TUNNEL_ID, "main", command);
     }
 
     private static Process startStdioConfigured(Context app, String runtimeName, String tunnelId,
