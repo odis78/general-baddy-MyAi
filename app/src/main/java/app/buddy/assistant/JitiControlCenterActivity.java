@@ -58,7 +58,14 @@ public final class JitiControlCenterActivity extends Screen {
 
     @Override protected void onResume() {
         super.onResume();
-        if (store != null && page != null) refreshRegistry();
+        if (store != null && page != null) {
+            refreshRegistry();
+            updateControlAvailability();
+            JitiRuntimeController controller = currentController();
+            if (controller != null && autoRecoverySwitch != null) {
+                autoRecoverySwitch.setChecked(controller.isAutoRecoveryEnabled());
+            }
+        }
     }
 
     private void render() {
@@ -180,8 +187,13 @@ public final class JitiControlCenterActivity extends Screen {
             }
             @Override public void onFinished(boolean allReady) {
                 runOnUiThread(() -> {
-                    diagnostics.setText(action + (allReady ? ": завершено, все профили готовы." :
-                            ": завершено частично или с ошибками. Проверь журнал."));
+                    if ("stop".equals(action)) {
+                        diagnostics.setText(allReady ? "Все принадлежащие Buddy процессы остановлены безопасно."
+                                : "Остановка завершена не полностью. Неподтверждённые PID сохранены без сигналов.");
+                    } else {
+                        diagnostics.setText(action + (allReady ? ": все профили готовы." :
+                                ": завершено частично или с ошибками. Проверь журнал."));
+                    }
                     setActionButtons(true);
                     refreshRegistry();
                 });
