@@ -445,6 +445,15 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
                 replied ? Boolean.TRUE : null, null, null, null, null);
         setupCard(steps);
 
+        LinearLayout runtimeKeyCard = card();
+        runtimeKeyCard.setPaddingRelative(dp(this, 16), dp(this, 12), dp(this, 16), dp(this, 12));
+        runtimeKeyCard.addView(title(this, getString(R.string.setup_control_plane_key_title), 15));
+        runtimeKeyCard.addView(text(this, getString(R.string.setup_control_plane_key_info), 13, MUTED), topGap(4));
+        Button runtimeKeyButton = button(this, getString(R.string.setup_control_plane_key_button), true);
+        runtimeKeyButton.setOnClickListener(v -> startActivity(new Intent(this, RuntimeSettingsActivity.class)));
+        runtimeKeyCard.addView(runtimeKeyButton, topGap(8));
+        addCard(runtimeKeyCard);
+
     }
 
     /** Appearance: light or dark, the accent, the surface, Buddy's look. */
