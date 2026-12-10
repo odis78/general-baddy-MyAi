@@ -2,7 +2,7 @@ name: Buddy internal runtime candidate
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, fix/buddy-runtime-probe-diagnostics-20261210]
     paths:
       - "app/**"
       - "native/**"
