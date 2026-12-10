@@ -1507,6 +1507,13 @@ public class SetupActivity extends Screen implements Account.Listener, RemoteSes
         ms.setPaddingRelative(dp(this, 16), dp(this, 10), dp(this, 16), dp(this, 10));
         ex.addView(ms, full());
         ex.addView(divider(), lineParams());
+        View cp = navRow(R.drawable.ms_key, getString(R.string.control_plane_key_title),
+                Secrets.has(this, "control_plane_api_key") ? getString(R.string.control_plane_key_saved)
+                        : getString(R.string.control_plane_key_missing),
+                Secrets.has(this, "control_plane_api_key"), ControlPlaneKeyActivity.class);
+        cp.setPaddingRelative(dp(this, 16), dp(this, 10), dp(this, 16), dp(this, 10));
+        ex.addView(cp, full());
+        ex.addView(divider(), lineParams());
         View sk = skillsRow();
         sk.setPaddingRelative(dp(this, 16), dp(this, 10), dp(this, 16), dp(this, 10));
         ex.addView(sk, full());
