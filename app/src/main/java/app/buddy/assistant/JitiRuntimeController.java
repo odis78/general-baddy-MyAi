@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.system.Os;
 import android.system.OsConstants;
+import android.os.Build;
+import android.os.Environment;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -225,6 +227,10 @@ final class JitiRuntimeController {
             }
         } else if ("droidmcp".equals(id)) {
             directory = "droidmcp-tunnel"; configName = "stdio-mcp.yaml"; expectedTools = 5; operation = "start.droidmcp";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+                record(id, ComponentStatus.BLOCKED, 0, "Android All files access permission is required for read-only DroidMCP");
+                return false;
+            }
             if (LegacyRuntimeConflictDetector.hasLegacyDroidMcpConflict()) {
                 record(id, ComponentStatus.BLOCKED, 0, "Legacy DroidMCP port is occupied; no duplicate process started");
                 return false;
