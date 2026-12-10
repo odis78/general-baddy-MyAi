@@ -75,7 +75,7 @@ final class RuntimeProcessLauncher {
             ensureSecureFile(new File(runtimeDir, "launcher.log"));
             ensureSecureFile(new File(runtimeDir, "tunnel-client.log"));
             process = createProcessBuilder(binary, config, runtimeDir).start();
-            writeSupervisorPid(process, runtimeDir);
+            writeSupervisorPid(process, binary, config, runtimeDir);
             handoffSecrets(process, apiKeyFifo, apiKey, authHeaderFifo,
                     "Bearer " + buddyToken, discoveryHeaderFifo, "Bearer " + buddyToken);
             cleanupSecretFiles(runtimeDir);
@@ -134,7 +134,7 @@ final class RuntimeProcessLauncher {
             ensureSecureFile(new File(runtimeDir, "launcher.log"));
             ensureSecureFile(new File(runtimeDir, "tunnel-client.log"));
             process = createProcessBuilder(binary, config, runtimeDir).start();
-            writeSupervisorPid(process, runtimeDir);
+            writeSupervisorPid(process, binary, config, runtimeDir);
             // Stdio MCP children have no HTTP Authorization header; only the control-plane key is handed off.
             handoffSecrets(process, apiKeyFifo, apiKey, null, null, null, null);
             cleanupSecretFiles(runtimeDir);
@@ -177,23 +177,93 @@ final class RuntimeProcessLauncher {
         return builder;
     }
 
-    private static void writeSupervisorPid(Process process, File runtimeDir) throws IOException {
-        if (process == null || runtimeDir == null || !process.isAlive()) {
+    private static void writeSupervisorPid(Process process, File binary, File config,
+                                            File runtimeDir) throws IOException {
+        if (process == null || binary == null || config == null || runtimeDir == null || !process.isAlive()) {
             throw new IOException("Tunnel Client exited before its PID could be recorded");
         }
-        long pid = process.pid();
-        if (pid <= 0 || pid > Integer.MAX_VALUE) throw new IOException("Tunnel Client returned an invalid PID");
-        File target = new File(runtimeDir, "buddy-supervisor.pid");
-        File staging = new File(runtimeDir, "buddy-supervisor.pid.installing");
+        app.jiti.controlcenter.core.ProcessIdentity identity =
+                findStartedProcess(process, binary, config);
+        if (identity == null) throw new IOException("Could not verify the newly started Tunnel Client in /proc");
+        File pidTarget = new File(runtimeDir, "buddy-supervisor.pid");
+        File identityTarget = new File(runtimeDir, "buddy-supervisor.identity");
+        writePrivateAtomic(pidTarget, Long.toString(identity.pid) + "\n");
+        writePrivateAtomic(identityTarget, identity.pid + "\n" + identity.startTime + "\n"
+                + identity.executable + "\n" + config.getAbsolutePath() + "\n");
+    }
+
+    private static app.jiti.controlcenter.core.ProcessIdentity findStartedProcess(
+            Process process, File binary, File config) throws IOException {
+        long deadline = System.currentTimeMillis() + 4000;
+        File procRoot = new File("/proc");
+        String expectedBinary = binary.getAbsolutePath();
+        String expectedConfig = config.getAbsolutePath();
+        while (System.currentTimeMillis() < deadline && process.isAlive()) {
+            File[] entries = procRoot.listFiles();
+            if (entries != null) {
+                for (File entry : entries) {
+                    if (!entry.isDirectory() || !entry.getName().matches("[0-9]+")) continue;
+                    int pid;
+                    try { pid = Integer.parseInt(entry.getName()); }
+                    catch (NumberFormatException ignored) { continue; }
+                    try {
+                        byte[] raw = java.nio.file.Files.readAllBytes(new File(entry, "cmdline").toPath());
+                        String commandLine = new String(raw, StandardCharsets.UTF_8);
+                        String[] args = commandLine.split("\\u0000", -1);
+                        if (args.length < 4 || !expectedBinary.equals(args[0])
+                                || !"run".equals(args[1]) || !"--config".equals(args[2])
+                                || !expectedConfig.equals(args[3])) continue;
+                        if (!processUidMatches(entry, android.os.Process.myUid())) continue;
+                        String startTime = processStartTime(entry);
+                        String executable = new File(entry, "exe").getCanonicalPath();
+                        return new app.jiti.controlcenter.core.ProcessIdentity(pid, startTime, executable, commandLine);
+                    } catch (Exception ignored) { }
+                }
+            }
+            try { Thread.sleep(50); }
+            catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted while verifying Tunnel Client process identity", error);
+            }
+        }
+        return null;
+    }
+
+    private static boolean processUidMatches(File processDirectory, int expectedUid) throws IOException {
+        File status = new File(processDirectory, "status");
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(status))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith("Uid:")) {
+                    String[] values = line.substring(4).trim().split("\\s+");
+                    return values.length > 0 && Integer.parseInt(values[0]) == expectedUid;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String processStartTime(File processDirectory) throws IOException {
+        String stat = new String(java.nio.file.Files.readAllBytes(
+                new File(processDirectory, "stat").toPath()), StandardCharsets.US_ASCII);
+        int close = stat.lastIndexOf(')');
+        if (close < 0 || close + 2 >= stat.length()) throw new IOException("Malformed /proc stat");
+        String[] fields = stat.substring(close + 2).trim().split("\\s+");
+        if (fields.length <= 19) throw new IOException("Missing process start time in /proc stat");
+        return fields[19];
+    }
+
+    private static void writePrivateAtomic(File target, String value) throws IOException {
+        File staging = new File(target.getParentFile(), target.getName() + ".installing");
         try (FileOutputStream output = new FileOutputStream(staging, false)) {
-            output.write((Long.toString(pid) + "\n").getBytes(StandardCharsets.US_ASCII));
+            output.write(value.getBytes(StandardCharsets.UTF_8));
             output.getFD().sync();
         }
         try {
             Os.chmod(staging.getAbsolutePath(), 0600);
-            if (!staging.renameTo(target)) throw new IOException("Tunnel Client PID marker could not be published atomically");
+            if (!staging.renameTo(target)) throw new IOException("Private runtime identity file could not be published atomically");
         } catch (android.system.ErrnoException error) {
-            throw new IOException("Tunnel Client PID marker permissions could not be secured", error);
+            throw new IOException("Private runtime identity file permissions could not be secured", error);
         } finally {
             if (staging.exists()) staging.delete();
         }
