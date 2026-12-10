@@ -71,7 +71,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: tunnel-client-0.0.19-arm64
-          path: dist/tunnel-client-runtime
+          path: |
+            dist/tunnel-client-runtime
             dist/tunnel-client-runtime.sha256
           if-no-files-found: error
 
