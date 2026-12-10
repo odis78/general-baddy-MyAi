@@ -406,6 +406,10 @@ final class JitiRuntimeController {
             File proc = new File("/proc/" + pid);
             if (!proc.isDirectory()) return null;
             String cmdline = new String(Files.readAllBytes(new File(proc, "cmdline").toPath()), StandardCharsets.UTF_8);
+            String[] args = cmdline.split("\\u0000", -1);
+            String expectedBinary = RuntimeBinaryLocator.locate(app).getAbsolutePath();
+            if (args.length < 4 || !expectedBinary.equals(args[0]) || !"run".equals(args[1])
+                    || !"--config".equals(args[2]) || !config.getAbsolutePath().equals(args[3])) return null;
             String startTime = processStartTime(proc);
             String executable = new File(proc, "exe").getCanonicalPath();
             if (!processUidMatches(proc, android.os.Process.myUid())) return null;
