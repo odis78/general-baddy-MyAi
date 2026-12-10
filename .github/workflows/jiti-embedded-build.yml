@@ -37,6 +37,18 @@ jobs:
           grep -F 'tunnel_control_plane_api_key' app/src/main/java/app/buddy/assistant/ControlPlaneKeyActivity.java
           ! grep -F '"/system/bin/sh"' app/src/main/java/app/buddy/assistant/RuntimeProcessLauncher.java
           ! grep -F 'RUN_COMMAND' app/src/main/java/app/buddy/assistant/RuntimeProcessLauncher.java
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("app/src/main/java/app/buddy/assistant/JitiRuntimeController.java").read_text()
+          main_start = source.index('boolean allReady = startProfile("buddy-tunnel", listener);')
+          rea_install = source.index('ReaRuntimeInstaller.ensureReady(app, message -> progress(listener, message));')
+          assert main_start < rea_install, "primary Buddy tunnel must start before optional REA installation"
+          assert 'RecoveryPolicy.ErrorClass.PROCESS_MISSING' in source, "missing profiles must be eligible for bounded recovery"
+          assert 'private boolean startAllInline(Listener listener) throws Exception' in source
+          assert 'return startAllSequence(listener);' in source, "start and restart must share one lifecycle sequence"
+          assert 'REA live 207-tool/6-prompt probe passed' in source
+          print("JITI_LIFECYCLE_SOURCE_CONTRACT=PASS")
+          PY
           echo "JITI_EMBEDDED_SOURCE_AUDIT=PASS"
 
   tunnel-client-runtime:
