@@ -25,6 +25,7 @@ import app.jiti.controlcenter.core.ComponentStatus;
 import app.jiti.controlcenter.core.DiagnosticEvent;
 import app.jiti.controlcenter.core.EvidenceStatus;
 import app.jiti.controlcenter.core.RuntimeSnapshot;
+import app.jiti.controlcenter.core.SecretRedactor;
 import app.jiti.controlcenter.storage.EventStore;
 
 /** JITI Control Center embedded as a Buddy screen. This first adapter is read-only by design. */
@@ -178,7 +179,7 @@ public final class JitiControlCenterActivity extends Screen {
             detail = "Process, health and MCP discovery passed; accepted remote delivery/control-plane polling is not confirmed";
         } else {
             status = ComponentStatus.READY;
-            detail = RuntimeHealthProbe.diagnostics(healthFile);
+            detail = SecretRedactor.redact(RuntimeHealthProbe.diagnostics(healthFile));
         }
         save(componentId, status, pid, detail, now);
         if (report != null) report.append(componentId).append(": ").append(status.name())
