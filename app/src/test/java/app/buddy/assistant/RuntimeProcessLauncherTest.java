@@ -24,7 +24,8 @@ public class RuntimeProcessLauncherTest {
                     ("Bearer " + buddyToken).getBytes(StandardCharsets.UTF_8));
             RuntimeProfileWriter.writeBuddyProfile(config,
                     TEST_TUNNEL_ID, dir);
-            ProcessBuilder builder = RuntimeProcessLauncher.createProcessBuilder(binary, config, dir);
+            ProcessBuilder builder = RuntimeProcessLauncher.createProcessBuilder(
+                    binary, config, dir, new File(dir, "proc"), 10000);
             assertEquals(binary.getAbsolutePath(), builder.command().get(0));
             assertEquals("run", builder.command().get(1));
             assertEquals("--config", builder.command().get(2));
@@ -121,7 +122,7 @@ public class RuntimeProcessLauncherTest {
             Files.write(pid.toPath(), "12345\n".getBytes(StandardCharsets.UTF_8));
             Files.write(new File(process, "cmdline").toPath(),
                     "/system/bin/other\0".getBytes(StandardCharsets.UTF_8));
-            RuntimeProcessLauncher.preserveOrRejectExistingSupervisor(pid, binary, config, proc);
+            RuntimeProcessLauncher.preserveOrRejectExistingSupervisor(pid, binary, config, proc, 10000);
             assertFalse("original PID marker should be renamed, not deleted", pid.exists());
             File[] stale = dir.listFiles((d, name) -> name.startsWith("buddy-supervisor.pid.stale."));
             assertNotNull(stale);
