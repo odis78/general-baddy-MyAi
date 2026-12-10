@@ -245,7 +245,7 @@ public final class JitiControlCenterActivity extends Screen {
         if (checkButton != null) checkButton.setEnabled(enabled);
         if (startButton != null) startButton.setEnabled(enabled && serviceReady);
         if (restartButton != null) restartButton.setEnabled(enabled && serviceReady);
-        if (stopButton != null) stopButton.setEnabled(enabled && serviceReady);
+        if (stopButton != null) stopButton.setEnabled(serviceReady);
     }
 
     private void runReadOnlyLocalDiagnostics() {
