@@ -41,4 +41,30 @@ fifo_content = fifo_test.read_text(encoding="utf-8")
 if fifo_target.exists() and fifo_target.read_text(encoding="utf-8") != fifo_content:
     raise SystemExit("refusing to overwrite unexpected FIFO test")
 fifo_target.write_text(fifo_content, encoding="utf-8")
-print("Applied PR_SET_DUMPABLE hardening patch")
+
+# Install the Android system-resolver adapter into the pinned static Linux runtime.
+# It is inert on ordinary Linux and activates only when Android is positively detected,
+# /etc/resolv.conf is absent, and the Android dnsproxyd socket accepts connections.
+androiddns = bundle / "androiddns"
+androiddns_target = target / "androiddns"
+androiddns_target.mkdir(parents=True, exist_ok=True)
+for name in ("androiddns.go", "resolver.go", "auto.go", "androiddns_test.go"):
+    src = androiddns / name
+    if not src.is_file():
+        raise SystemExit("missing Android DNS source: " + name)
+    dst = androiddns_target / name
+    content = src.read_text(encoding="utf-8")
+    if dst.exists() and dst.read_text(encoding="utf-8") != content:
+        raise SystemExit("refusing to overwrite unexpected source: " + str(dst))
+    dst.write_text(content, encoding="utf-8")
+
+# Ensure the optional adapter's init hook is linked into the runtime binary.
+import_line = '\t_ "github.com/openai/tunnel-client/cmd/client-runtime/androiddns"\n'
+import_needle = "import (\n"
+if import_line not in source:
+    if source.count(import_needle) != 1:
+        raise SystemExit("unexpected runtime import block; refusing to patch")
+    source = source.replace(import_needle, import_needle + import_line, 1)
+    main.write_text(source, encoding="utf-8")
+
+print("Applied runtime hardening and Android DNS resolver patches")
