@@ -230,7 +230,7 @@ final class JitiRuntimeController {
                 return false;
             }
         } else if ("buddy-tunnel".equals(id)) {
-            directory = "tunnel-client"; configName = "buddy-myai.yaml"; expectedTools = ReaRuntimeInstaller.isReady(app) ? 207 : 0;
+            directory = "tunnel-client"; configName = "buddy-myai.yaml"; expectedTools = (ReaRuntimeInstaller.isReady(app) && !LegacyRuntimeConflictDetector.hasLegacyReaConflict()) ? 207 : 0;
             operation = "start.buddy-tunnel";
             if (LegacyRuntimeConflictDetector.hasLegacyBuddyConflict()) {
                 record(id, ComponentStatus.BLOCKED, 0, "A legacy Buddy tunnel port is occupied; no duplicate process started");
@@ -452,7 +452,7 @@ final class JitiRuntimeController {
         checkProfileState("rea-bridge", "bridge-tunnel", "stdio-mcp.yaml", 6);
         checkProfileState("droidmcp", "droidmcp-tunnel", "stdio-mcp.yaml", 5);
         checkProfileState("buddy-tunnel", "tunnel-client", "buddy-myai.yaml",
-                ReaRuntimeInstaller.isReady(app) ? 207 : 0);
+                (ReaRuntimeInstaller.isReady(app) && !LegacyRuntimeConflictDetector.hasLegacyReaConflict()) ? 207 : 0);
         if (ReaRuntimeInstaller.isReady(app)
                 && store.snapshot("buddy-tunnel") != null
                 && store.snapshot("buddy-tunnel").status == ComponentStatus.READY) {
