@@ -59,8 +59,8 @@ for name in ("androiddns.go", "resolver.go", "auto.go", "androiddns_test.go"):
     dst.write_text(content, encoding="utf-8")
 
 # Ensure the optional adapter's init hook is linked into the runtime binary.
-import_line = '\t_ "github.com/openai/tunnel-client/cmd/client-runtime/androiddns"\\n'
-import_needle = "import (\\n"
+import_line = '\t_ "github.com/openai/tunnel-client/cmd/client-runtime/androiddns"\n'
+import_needle = "import (\n"
 if import_line not in source:
     if source.count(import_needle) != 1:
         raise SystemExit("unexpected runtime import block; refusing to patch")
