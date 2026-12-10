@@ -53,7 +53,7 @@ jobs:
           installer = Path("app/src/main/java/app/buddy/assistant/ReaRuntimeInstaller.java").read_text()
           assert 'while [ \\"$attempt\\" -le 3 ]' in installer, "Alpine update retry must be bounded"
           assert 'apk search -x' in installer, "stale-index fallback must verify package availability"
-          assert 'nodejs-current=26.13.1-r0' in installer, "Node.js package must remain pinned"
+          assert 'NODE_APK_VERSION = "26.13.1-r0"' in installer and 'nodejs-current=" + NODE_APK_VERSION' in installer, "Node.js package must remain pinned"
           assert 'actual_node' in installer and 'v26.13.1' in installer, "installed Node.js version must be exact"
           print("JITI_LIFECYCLE_SOURCE_CONTRACT=PASS")
           PY
