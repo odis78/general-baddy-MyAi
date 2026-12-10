@@ -298,15 +298,12 @@ final class RuntimeProcessLauncher {
                                                     File procRoot) {
         if (pidFile == null) return;
         File identityFile = new File(pidFile.getParentFile(), "buddy-supervisor.identity");
-        if (!pidFile.exists()) {
-            if (identityFile.exists()) {
-                File staleIdentity = new File(identityFile.getParentFile(),
-                        identityFile.getName() + ".stale." + System.currentTimeMillis());
-                if (!identityFile.renameTo(staleIdentity)) {
-                    throw new IllegalStateException("Orphaned process identity marker could not be preserved");
-                }
+        if (!pidFile.exists() && identityFile.exists()) {
+            File staleIdentity = new File(identityFile.getParentFile(),
+                    identityFile.getName() + ".stale." + System.currentTimeMillis());
+            if (!identityFile.renameTo(staleIdentity)) {
+                throw new IllegalStateException("Orphaned process identity marker could not be preserved");
             }
-            return;
         }
         long pid = -1;
         try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(pidFile))) {
@@ -356,6 +353,39 @@ final class RuntimeProcessLauncher {
                 throw new IllegalStateException("Stale Buddy process identity marker could not be preserved");
             }
         }
+        ProcessIdentity orphan = findAnyMatchingProcess(binary, config, procRoot);
+        if (orphan != null) {
+            writePrivateAtomic(identityFile, orphan.pid + "\n" + orphan.startTime + "\n"
+                    + orphan.executable + "\n" + config.getAbsolutePath() + "\n");
+            writePrivateAtomic(pidFile, orphan.pid + "\n");
+            throw new IllegalStateException("Matching Tunnel Client process found without a trusted PID marker; adopted identity and refused duplicate launch (PID " + orphan.pid + ")");
+        }
+    }
+
+    private static ProcessIdentity findAnyMatchingProcess(File binary, File config, File procRoot) {
+        if (binary == null || config == null || procRoot == null) return null;
+        File[] entries = procRoot.listFiles();
+        if (entries == null) return null;
+        ProcessIdentity found = null;
+        for (File entry : entries) {
+            if (!entry.isDirectory() || !entry.getName().matches("[0-9]+")) continue;
+            try {
+                int pid = Integer.parseInt(entry.getName());
+                String commandLine = new String(Files.readAllBytes(new File(entry, "cmdline").toPath()), StandardCharsets.UTF_8);
+                String[] args = commandLine.split("\\u0000", -1);
+                if (args.length < 4 || !binary.getAbsolutePath().equals(args[0])
+                        || !"run".equals(args[1]) || !"--config".equals(args[2])
+                        || !config.getAbsolutePath().equals(args[3])) continue;
+                if (!processUidMatches(entry, android.os.Process.myUid())) continue;
+                String startTime = processStartTime(entry);
+                String executable = new File(entry, "exe").getCanonicalPath();
+                if (found != null) throw new IllegalStateException("Multiple matching Tunnel Client processes found; refusing to choose an owner");
+                found = new ProcessIdentity(pid, startTime, executable, commandLine);
+            } catch (IllegalStateException error) {
+                throw error;
+            } catch (Exception ignored) { }
+        }
+        return found;
     }
 
     static long readSupervisorPid(File runtimeDir) {
