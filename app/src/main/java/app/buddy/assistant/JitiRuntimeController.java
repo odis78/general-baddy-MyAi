@@ -29,6 +29,7 @@ import app.jiti.controlcenter.core.CommandGate;
 import app.jiti.controlcenter.core.ComponentRegistry;
 import app.jiti.controlcenter.core.ComponentStatus;
 import app.jiti.controlcenter.core.DependencyPlanner;
+import app.jiti.controlcenter.core.EmbeddedBuddyRegistry;
 import app.jiti.controlcenter.core.DiagnosticEvent;
 import app.jiti.controlcenter.core.ProcessIdentity;
 import app.jiti.controlcenter.core.RecoveryPolicy;
@@ -54,7 +55,7 @@ final class JitiRuntimeController {
 
     private final Context app;
     private final EventStore store;
-    private final ComponentRegistry registry = app.jiti.controlcenter.core.EmbeddedBuddyRegistry.create();
+    private final ComponentRegistry registry = EmbeddedBuddyRegistry.create();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "jiti-lifecycle-owner"));
     private final ScheduledExecutorService monitor = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "jiti-monitor"));
     private final Map<String, Process> ownedProcesses = new ConcurrentHashMap<>();
