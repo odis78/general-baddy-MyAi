@@ -218,6 +218,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".ControlPlaneKeyActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".PhoneToolActivity"
             android:exported="false"
             android:excludeFromRecents="true"
