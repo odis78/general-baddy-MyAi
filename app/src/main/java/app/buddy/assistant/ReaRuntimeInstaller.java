@@ -355,15 +355,32 @@ final class ReaRuntimeInstaller {
         File root = Linux.root(app);
         File probe = new File(root, "root/tmp/rea_tools_list_probe.mjs");
         copyVerifiedAsset(app.getAssets(), REA_PROBE_ASSET, probe, REA_PROBE_SHA256);
-        String command = "set -eu; mkdir -p /root/rea/scripts; "
+        String command = buildProbeInstallCommand(REA_PROBE_SHA256);
+        String output;
+        try {
+            output = Linux.exec(app, command, 30);
+        } finally {
+            probe.delete();
+        }
+        if (!output.contains("REA_PROBE_READY=1") || !output.trim().endsWith("[exit 0]")) {
+            throw new IOException("Original REA MCP probe installation failed: " + tail(output));
+        }
+    }
+
+    /** Package-private so the exact generated POSIX shell is covered by a host-side sh -n regression test. */
+    static String buildProbeInstallCommand(String expectedSha256) {
+        if (expectedSha256 == null || !expectedSha256.matches("[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("Expected SHA-256 must be 64 lowercase hexadecimal characters");
+        }
+        return "set -eu; mkdir -p /root/rea/scripts; "
                 + "src=/root/tmp/rea_tools_list_probe.mjs; dst=/root/rea/scripts/rea_tools_list_probe.mjs; "
-                + "expected=" + REA_PROBE_SHA256 + "; "
+                + "expected=" + expectedSha256 + "; "
                 + "tmp=\"\"; backup=\"\"; published=0; "
                 + "cleanup_probe_install() { rc=$?; trap - EXIT; "
                 + "if [ \"$rc\" -ne 0 ]; then if [ \"$published\" -eq 1 ]; then "
                 + "if [ -n \"$backup\" ] && [ -f \"$backup\" ]; then cp -p \"$backup\" \"$dst\" || true; "
-                + "else rm -f \"$dst\" || true; fi; fi; "
-                + "if [ -n \"$tmp\" ]; then rm -f \"$tmp\" || true; fi; exit \"$rc\"; };"
+                + "else rm -f \"$dst\" || true; fi; fi; fi; "
+                + "if [ -n \"$tmp\" ]; then rm -f \"$tmp\" || true; fi; exit \"$rc\"; }; "
                 + "trap cleanup_probe_install EXIT; "
                 + "if [ -L \"$dst\" ]; then echo 'Refusing REA probe symlink'; exit 1; fi; "
                 + "if [ -f \"$dst\" ] && [ \"$(sha256sum \"$dst\" | cut -d ' ' -f1)\" = \"$expected\" ]; then "
@@ -377,15 +394,6 @@ final class ReaRuntimeInstaller {
                 + "node --check \"$dst\"; "
                 + "test \"$(sha256sum \"$dst\" | cut -d ' ' -f1)\" = \"$expected\"; "
                 + "echo REA_PROBE_READY=1";
-        String output;
-        try {
-            output = Linux.exec(app, command, 30);
-        } finally {
-            probe.delete();
-        }
-        if (!output.contains("REA_PROBE_READY=1") || !output.trim().endsWith("[exit 0]")) {
-            throw new IOException("Original REA MCP probe installation failed: " + tail(output));
-        }
     }
 
     static synchronized void ensureHelperServers(Context context) throws Exception {
