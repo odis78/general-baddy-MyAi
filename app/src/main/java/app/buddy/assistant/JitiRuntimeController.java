@@ -353,7 +353,17 @@ final class JitiRuntimeController {
         File config = new File(runtimeDir, configName);
         int pid = readPid(runtimeDir);
         if (pid <= 0) {
-            record(id, ComponentStatus.STOPPED, 0, "No owned PID marker");
+            try {
+                ProcessIdentity adopted = RuntimeProcessLauncher.adoptOrphanedSupervisor(
+                        RuntimeBinaryLocator.locate(app), config, runtimeDir);
+                if (adopted != null) pid = adopted.pid;
+            } catch (Exception error) {
+                record(id, ComponentStatus.BLOCKED, 0, "Unmarked process could not be safely adopted: " + safe(error));
+                return;
+            }
+        }
+        if (pid <= 0) {
+            record(id, ComponentStatus.STOPPED, 0, "No owned or matching orphaned process");
             return;
         }
         ProcessIdentity identity = readOwnedIdentity(runtimeDir, config);
@@ -497,7 +507,19 @@ final class JitiRuntimeController {
             return;
         }
         if (pid <= 0) {
-            record(id, ComponentStatus.STOPPED, 0, "No PID marker");
+            try {
+                ProcessIdentity orphan = RuntimeProcessLauncher.findAnyMatchingProcess(
+                        RuntimeBinaryLocator.locate(app), config, new File("/proc"));
+                if (orphan != null) {
+                    record(id, ComponentStatus.BLOCKED, orphan.pid,
+                            "Exact same-UID Tunnel Client process found without a trusted PID marker; stop/start will adopt identity first");
+                    return;
+                }
+            } catch (Exception error) {
+                record(id, ComponentStatus.BLOCKED, 0, "Could not safely inspect unmarked process: " + safe(error));
+                return;
+            }
+            record(id, ComponentStatus.STOPPED, 0, "No PID marker or matching orphaned process");
             return;
         }
         if (readOwnedIdentity(runtimeDir, config) == null) {
