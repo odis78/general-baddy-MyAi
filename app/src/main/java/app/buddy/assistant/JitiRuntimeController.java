@@ -137,7 +137,8 @@ final class JitiRuntimeController {
                 } else if ("droidmcp".equals(id)) {
                     allReady &= startProfile("droidmcp", listener);
                 } else if ("rea-android".equals(id)) {
-                    if (!reaReady) allReady = false;
+                    if (!reaReady) event("rea-android", "OPTIONAL_CHANNEL",
+                            "REA channel is unavailable; continuing with the independent Buddy main tunnel");
                 } else if ("buddy-tunnel".equals(id)) {
                     allReady &= startProfile("buddy-tunnel", listener);
                 }
