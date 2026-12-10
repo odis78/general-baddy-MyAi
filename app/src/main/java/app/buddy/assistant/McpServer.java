@@ -28,7 +28,8 @@ import java.util.concurrent.Executors;
  * Every request must carry "Authorization: Bearer <token>".
  */
 final class McpServer {
-    static final int PORT = 8765;
+    static final int PORT = 8766; // existing ChatGPT tunnel endpoint
+    private static final int COMPAT_PORT = 8765; // retain compatibility for Buddy 2.7.x clients
     private static final String TAG = "BuddyMcp";
     private static final String DEFAULT_PROTOCOL = "2025-06-18";
     /** What a client shows its model ahead of the tools: how to work with them, and the rules Buddy enforces anyway. */
@@ -144,6 +145,7 @@ final class McpServer {
 
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private volatile ServerSocket socket;
+    private volatile ServerSocket compatSocket;
     private volatile boolean running;
 
     McpServer(String token, Handler handler) {
@@ -156,6 +158,9 @@ final class McpServer {
         Thread t = new Thread(this::acceptLoop, "buddy-mcp");
         t.setDaemon(true);
         t.start();
+        Thread compat = new Thread(this::compatAcceptLoop, "buddy-mcp-compat");
+        compat.setDaemon(true);
+        compat.start();
         Thread tn = new Thread(this::tailnetLoop, "buddy-mcp-tailnet");
         tn.setDaemon(true);
         tn.start();
@@ -165,9 +170,13 @@ final class McpServer {
         running = false;
         try {
             if (socket != null) socket.close();
+        } catch (IOException ignored) { }
+        try {
+            if (compatSocket != null) compatSocket.close();
+        } catch (IOException ignored) { }
+        try {
             if (tailnetSocket != null) tailnetSocket.close();
-        } catch (IOException ignored) {
-        }
+        } catch (IOException ignored) { }
         pool.shutdownNow();
     }
 
@@ -190,6 +199,27 @@ final class McpServer {
                 } catch (InterruptedException ie) {
                     return;
                 }
+            }
+        }
+    }
+
+    private void compatAcceptLoop() {
+        while (running) {
+            try {
+                ServerSocket ss = new ServerSocket();
+                ss.setReuseAddress(true);
+                ss.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), COMPAT_PORT));
+                compatSocket = ss;
+                while (running) {
+                    final Socket s = ss.accept();
+                    pool.execute(() -> handle(s));
+                }
+            } catch (IOException e) {
+                if (!running) return;
+                Log.w(TAG, "compatibility listener error, retrying", e);
+                pause(2000);
+            } finally {
+                compatSocket = null;
             }
         }
     }
