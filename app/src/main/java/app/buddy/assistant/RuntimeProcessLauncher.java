@@ -296,7 +296,18 @@ final class RuntimeProcessLauncher {
      */
     static void preserveOrRejectExistingSupervisor(File pidFile, File binary, File config,
                                                     File procRoot) {
-        if (pidFile == null || !pidFile.exists()) return;
+        if (pidFile == null) return;
+        File identityFile = new File(pidFile.getParentFile(), "buddy-supervisor.identity");
+        if (!pidFile.exists()) {
+            if (identityFile.exists()) {
+                File staleIdentity = new File(identityFile.getParentFile(),
+                        identityFile.getName() + ".stale." + System.currentTimeMillis());
+                if (!identityFile.renameTo(staleIdentity)) {
+                    throw new IllegalStateException("Orphaned process identity marker could not be preserved");
+                }
+            }
+            return;
+        }
         long pid = -1;
         try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(pidFile))) {
             String value = reader.readLine();
@@ -322,15 +333,28 @@ final class RuntimeProcessLauncher {
                         && "run".equals(args[1])
                         && "--config".equals(args[2])
                         && config.getAbsolutePath().equals(args[3])) {
-                    throw new IllegalStateException("Buddy Tunnel Client is already running with this runtime profile (PID " + pid + ")");
+                    boolean sameUid;
+                    try { sameUid = processUidMatches(processDirectory, android.os.Process.myUid()); }
+                    catch (IOException error) {
+                        throw new IllegalStateException("Existing supervisor UID cannot be verified; refusing a duplicate runtime launch", error);
+                    }
+                    if (sameUid) {
+                        throw new IllegalStateException("Buddy Tunnel Client is already running with this runtime profile (PID " + pid + ")");
+                    }
                 }
             }
         }
 
-        File stale = new File(pidFile.getParentFile(),
-                pidFile.getName() + ".stale." + System.currentTimeMillis());
+        String suffix = ".stale." + System.currentTimeMillis();
+        File stale = new File(pidFile.getParentFile(), pidFile.getName() + suffix);
         if (!pidFile.renameTo(stale)) {
             throw new IllegalStateException("Stale Buddy supervisor PID marker could not be preserved");
+        }
+        if (identityFile.exists()) {
+            File staleIdentity = new File(identityFile.getParentFile(), identityFile.getName() + suffix);
+            if (!identityFile.renameTo(staleIdentity)) {
+                throw new IllegalStateException("Stale Buddy process identity marker could not be preserved");
+            }
         }
     }
 
