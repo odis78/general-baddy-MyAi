@@ -50,7 +50,18 @@ final class Linux {
     static synchronized void install(Context c) throws IOException {
         if (installed(c)) return;
         File root = root(c);
-        deleteTree(root);
+        // Never erase an existing non-empty Alpine root merely because its release marker is missing.
+        // It may contain a recoverable Buddy runtime, rollback snapshots, or user data.
+        if (root.exists()) {
+            File[] existing = root.listFiles();
+            if (existing == null) {
+                throw new IOException("Existing Alpine root is unreadable; preserving it instead of reinstalling");
+            }
+            if (existing.length > 0) {
+                throw new IOException("Existing Alpine root has data but etc/alpine-release is missing; "
+                        + "preserving it for diagnosis instead of deleting the runtime");
+            }
+        }
         root.mkdirs();
         File tgz = new File(c.getCacheDir(), "alpine.tar.gz");
         download(Mirrors.alpine(c) + ALPINE_PATH, tgz);
