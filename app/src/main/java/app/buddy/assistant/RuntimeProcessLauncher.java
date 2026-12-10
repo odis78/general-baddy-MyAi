@@ -81,7 +81,7 @@ final class RuntimeProcessLauncher {
             cleanupSecretFiles(runtimeDir);
             return process;
         } catch (Exception e) {
-            if (process != null) process.destroyForcibly();
+            cleanupFailedLaunch(process, runtimeDir);
             cleanupSecretFiles(runtimeDir);
             throw e;
         }
@@ -175,6 +175,26 @@ final class RuntimeProcessLauncher {
         builder.redirectErrorStream(true);
         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(runtimeDir, "launcher.log")));
         return builder;
+    }
+
+    private static void cleanupFailedLaunch(Process process, File runtimeDir) {
+        if (process != null) {
+            process.destroyForcibly();
+            try { process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS); }
+            catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+        }
+        if (process == null || !process.isAlive()) {
+            int pid = -1;
+            File pidFile = new File(runtimeDir, "buddy-supervisor.pid");
+            try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(pidFile))) {
+                String value = reader.readLine();
+                if (value != null) pid = Integer.parseInt(value.trim());
+            } catch (Exception ignored) { }
+            if (pid > 0 && !new File("/proc/" + pid).exists()) {
+                pidFile.delete();
+                new File(runtimeDir, "buddy-supervisor.identity").delete();
+            }
+        }
     }
 
     private static void writeSupervisorPid(Process process, File binary, File config,
