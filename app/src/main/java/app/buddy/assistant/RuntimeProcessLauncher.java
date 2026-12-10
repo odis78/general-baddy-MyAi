@@ -354,9 +354,9 @@ final class RuntimeProcessLauncher {
         ProcessIdentity orphan = findAnyMatchingProcess(binary, config, procRoot);
         if (orphan != null) {
             try {
-                writePrivateAtomic(identityFile, orphan.pid + "\\n" + orphan.startTime + "\\n"
-                        + orphan.executable + "\\n" + config.getAbsolutePath() + "\\n");
-                writePrivateAtomic(pidFile, orphan.pid + "\\n");
+                writePrivateAtomic(identityFile, orphan.pid + "\n" + orphan.startTime + "\n"
+                        + orphan.executable + "\n" + config.getAbsolutePath() + "\n");
+                writePrivateAtomic(pidFile, orphan.pid + "\n");
             } catch (IOException error) {
                 throw new IllegalStateException("Matching Tunnel Client process found but its identity could not be safely adopted", error);
             }
