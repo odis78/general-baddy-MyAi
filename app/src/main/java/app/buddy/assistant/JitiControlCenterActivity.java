@@ -183,7 +183,7 @@ public final class JitiControlCenterActivity extends Screen {
         }
         save(componentId, status, pid, detail, now);
         if (report != null) report.append(componentId).append(": ").append(status.name())
-                .append(" · ").append(detail).append('\n');
+                .append(" · ").append(SecretRedactor.redact(detail)).append('\n');
     }
 
     private boolean matchesProcess(int pid, File config) {
