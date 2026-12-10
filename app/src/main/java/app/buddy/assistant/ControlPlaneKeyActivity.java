@@ -10,7 +10,7 @@ import android.widget.TextView;
 
 /** Secure entry point for the embedded Tunnel Client Control Plane credential. */
 public final class ControlPlaneKeyActivity extends Screen {
-    private static final String SECRET_NAME = "control_plane_api_key";
+    private static final String SECRET_NAME = "tunnel_control_plane_api_key";
     private static final int BG = 0xFF10151D;
     private static final int CARD = 0xFF1B2430;
     private static final int FG = 0xFFF1F5F9;
