@@ -187,9 +187,9 @@ final class RuntimeProcessLauncher {
         if (identity == null) throw new IOException("Could not verify the newly started Tunnel Client in /proc");
         File pidTarget = new File(runtimeDir, "buddy-supervisor.pid");
         File identityTarget = new File(runtimeDir, "buddy-supervisor.identity");
-        writePrivateAtomic(pidTarget, Long.toString(identity.pid) + "\n");
         writePrivateAtomic(identityTarget, identity.pid + "\n" + identity.startTime + "\n"
                 + identity.executable + "\n" + config.getAbsolutePath() + "\n");
+        writePrivateAtomic(pidTarget, Long.toString(identity.pid) + "\n");
     }
 
     private static app.jiti.controlcenter.core.ProcessIdentity findStartedProcess(
