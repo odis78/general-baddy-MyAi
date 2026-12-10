@@ -154,6 +154,32 @@ jobs:
           mkdir -p app/src/main/assets/runtime app/src/main/jniLibs/arm64-v8a
           echo '531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699  rea-dist/rea-agents-6.5.0.tgz' | sha256sum --check
           sha256sum --check dist/tunnel-client-runtime.sha256
+          EXPECTED_TUNNEL_SHA="$(cut -d ' ' -f1 dist/tunnel-client-runtime.sha256)"
+          python3 - "$EXPECTED_TUNNEL_SHA" app/src/main/java/app/buddy/assistant/RuntimeBinaryLocator.java <<'PY'
+          import re
+          import sys
+          digest, path = sys.argv[1:]
+          if not re.fullmatch(r"[0-9a-f]{64}", digest):
+              raise SystemExit("invalid Tunnel Client SHA-256")
+          with open(path, encoding="utf-8") as source:
+              content = source.read()
+          updated, count = re.subn(
+              r'(EXPECTED_SHA256\\s*=\\s*")[0-9a-f]{64}(";) ',
+              lambda match: match.group(1) + digest + match.group(2),
+              content,
+          )
+          if count != 1:
+              # Retry the exact Java declaration without a trailing-space assumption.
+              updated, count = re.subn(
+                  r'(EXPECTED_SHA256\\s*=\\s*")[0-9a-f]{64}(";) ',
+                  lambda match: match.group(1) + digest + match.group(2),
+                  content,
+              )
+          if count != 1:
+              raise SystemExit("could not update RuntimeBinaryLocator SHA-256 pin")
+          with open(path, "w", encoding="utf-8") as target:
+              target.write(updated)
+          PY
           cp rea-dist/rea-agents-6.5.0.tgz app/src/main/assets/runtime/
           cp dist/tunnel-client-runtime app/src/main/jniLibs/arm64-v8a/libtunnel-client.so
           chmod 755 app/src/main/jniLibs/arm64-v8a/libtunnel-client.so
