@@ -3556,4 +3556,7 @@
     <string name="control_plane_key_whitespace">В ключе обнаружены пробелы или переносы строк. Существующий ключ не изменён.</string>
     <string name="control_plane_key_save_failed">Не удалось сохранить новый ключ. Предыдущий ключ сохранён, если он был доступен.</string>
     <string name="control_plane_key_not_connected">Важно: экран сохраняет ключ в защищённое хранилище Buddy. Передача ключа внутренним профилям Tunnel Client будет включена вместе с интеграцией runtime-контроллера. Наличие сохранённого ключа пока не означает, что туннели авторизованы.</string>
+
+    <string name="jiti_control_center_title">GT Control Center</string>
+    <string name="jiti_control_center_row">Туннели, MCP, реестр компонентов и диагностика Buddy</string>
 </resources>
