@@ -126,6 +126,9 @@ final class JitiRuntimeController {
     }
 
     private boolean startAllInline(Listener listener) throws Exception {
+        cancelRequested = false;
+        desiredRunning = true;
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
         return startAllSequence(listener);
     }
 
@@ -148,9 +151,11 @@ final class JitiRuntimeController {
             record("droidmcp", ComponentStatus.ERROR, 0,
                     "Внутренние Bridge/DroidMCP компоненты не подготовлены: " + safe(helperError));
         }
+        if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
 
         // The primary Buddy connection must not wait for REA downloads, DNS, or source recovery.
         boolean allReady = startProfile("buddy-tunnel", listener);
+        if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
         boolean reaReady = false;
         boolean reaEnabled = app.getSharedPreferences("runtime", Context.MODE_PRIVATE)
                 .getBoolean("rea_enabled", true);
@@ -174,6 +179,8 @@ final class JitiRuntimeController {
             }
         }
 
+        if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
+
         // A second call is a no-op when the profile already has the desired channel.
         // If REA just became ready, startProfile safely stops the old process before
         // rewriting/relaunching the same tunnel ID with channel rea.
@@ -181,7 +188,9 @@ final class JitiRuntimeController {
         else event("rea-android", "OPTIONAL_CHANNEL",
                 "REA channel is not attached; Buddy main tunnel continues without it");
 
+        if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
         allReady &= startProfile("rea-bridge", listener);
+        if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
         allReady &= startProfile("droidmcp", listener);
         checkAllInternal();
         return allReady;
