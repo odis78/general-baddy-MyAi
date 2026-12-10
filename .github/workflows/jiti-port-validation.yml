@@ -1,0 +1,33 @@
+name: Buddy Control Center branch validation
+
+on:
+  push:
+    branches:
+      - feature/buddy-control-center-2.7.2
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  buddy-build-and-jiti-core-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+      - name: Build native libraries
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" >/dev/null
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION" native/build.sh
+        env:
+          NDK_VERSION: 27.2.12479018
+      - name: Run imported JITI core regression tests
+        run: ./gradlew --no-daemon testGithubDebugUnitTest
+      - name: Compile Buddy debug APK
+        run: ./gradlew --no-daemon assembleGithubDebug
