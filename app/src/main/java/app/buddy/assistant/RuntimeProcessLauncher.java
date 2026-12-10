@@ -6,6 +6,8 @@ import android.system.OsConstants;
 import android.os.Build;
 import android.os.Environment;
 
+import app.jiti.controlcenter.core.ProcessIdentity;
+
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
