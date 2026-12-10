@@ -41,9 +41,13 @@ android {
 
     // github: the release on GitHub, which updates itself from GitHub releases.
     // fdroid: built and signed by F-Droid from this source; the same app without the self-updater (F-Droid updates it).
+    // This isolated recovery branch uses a distinct GitHub-flavor package so it can coexist with installed Buddy.
     flavorDimensions += "store"
     productFlavors {
-        create("github") { dimension = "store" }
+        create("github") {
+            dimension = "store"
+            applicationIdSuffix = ".internal"
+        }
         create("fdroid") { dimension = "store" }
     }
 
