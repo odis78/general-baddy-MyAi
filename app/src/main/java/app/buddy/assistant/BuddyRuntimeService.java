@@ -383,7 +383,6 @@ public final class BuddyRuntimeService extends Service {
             if (bridgeReady && droidReady) {
                 if (reaRuntimeError == null) reaRecovery.reset();
                 boolean legacyReaConflict = hasLegacyReaConflict();
-                boolean reaPreference = prefs.getBoolean("rea_enabled", true);
                 if (reaRuntimeError != null) {
                     setReaPersistentState("ERROR",
                             "REA 6.5.0 channel remains disabled after its install/probe failure; Buddy, Bridge and DroidMCP continue independently: " + reaRuntimeError);
