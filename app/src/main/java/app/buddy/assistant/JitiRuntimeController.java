@@ -510,7 +510,7 @@ final class JitiRuntimeController {
         } else if (!RuntimeHealthProbe.isMcpDiscovered(health, expectedTools)) {
             record(id, ComponentStatus.NOT_READY, pid, "Health ready; MCP discovery incomplete");
         } else if (!RuntimeHealthProbe.isRemoteConnected(health, expectedTools)) {
-            record(id, ComponentStatus.NOT_READY, pid, "Health and MCP discovery passed; remote accepted delivery not confirmed");
+            record(id, ComponentStatus.NOT_READY, pid, "Health and MCP discovery passed; remote accepted delivery not confirmed. " + SecretRedactor.redact(RuntimeHealthProbe.diagnostics(health)));
         } else {
             record(id, ComponentStatus.READY, pid, SecretRedactor.redact(RuntimeHealthProbe.diagnostics(health)));
         }
