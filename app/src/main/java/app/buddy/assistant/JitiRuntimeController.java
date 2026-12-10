@@ -96,56 +96,7 @@ final class JitiRuntimeController {
         cancelRequested = false;
         desiredRunning = true;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
-        submit(listener, () -> {
-            requireBuddyMcp();
-            requireControlPlaneKey();
-            progress(listener, "Проверка Buddy Linux и подготовка внутренних MCP-компонентов");
-            Linux.install(app);
-            try {
-                ReaRuntimeInstaller.ensureHelperServers(app);
-            } catch (Exception helperError) {
-                record("rea-bridge", ComponentStatus.ERROR, 0,
-                        "Внутренние Bridge/DroidMCP компоненты не подготовлены: " + safe(helperError));
-                record("droidmcp", ComponentStatus.ERROR, 0,
-                        "Внутренние Bridge/DroidMCP компоненты не подготовлены: " + safe(helperError));
-            }
-
-            boolean reaReady = false;
-            if (LegacyRuntimeConflictDetector.hasLegacyReaConflict()) {
-                record("rea-android", ComponentStatus.BLOCKED, 0,
-                        "Legacy REA-Termux-Android health port is occupied; separate legacy tunnel is not touched and rea channel is withheld");
-            } else {
-                try {
-                    progress(listener, "Проверка и установка REA 6.5.0, live probe 207 tools / 6 prompts");
-                    ReaRuntimeInstaller.ensureReady(app, message -> progress(listener, message));
-                    reaReady = ReaRuntimeInstaller.isReady(app);
-                    if (!reaReady) throw new IllegalStateException("REA 6.5.0 live readiness probe did not pass");
-                    record("rea-android", ComponentStatus.AVAILABLE, 0,
-                            "REA runtime verified; it will be attached as channel rea to Buddy main profile");
-                } catch (Exception reaError) {
-                    record("rea-android", ComponentStatus.ERROR, 0,
-                            "REA channel unavailable; Buddy main tunnel may start without the optional channel: " + safe(reaError));
-                }
-            }
-
-            List<String> plan = DependencyPlanner.startupOrder(registry, selectedProfiles());
-            boolean allReady = true;
-            for (String id : plan) {
-                if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
-                if ("rea-bridge".equals(id)) {
-                    allReady &= startProfile("rea-bridge", listener);
-                } else if ("droidmcp".equals(id)) {
-                    allReady &= startProfile("droidmcp", listener);
-                } else if ("rea-android".equals(id)) {
-                    if (!reaReady) event("rea-android", "OPTIONAL_CHANNEL",
-                            "REA channel is unavailable; continuing with the independent Buddy main tunnel");
-                } else if ("buddy-tunnel".equals(id)) {
-                    allReady &= startProfile("buddy-tunnel", listener);
-                }
-            }
-            checkAllInternal();
-            return allReady;
-        });
+        submit(listener, () -> startAllSequence(listener));
     }
 
     void restartAll(Listener listener) {
@@ -175,40 +126,65 @@ final class JitiRuntimeController {
     }
 
     private boolean startAllInline(Listener listener) throws Exception {
-        cancelRequested = false;
-        desiredRunning = true;
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
+        return startAllSequence(listener);
+    }
+
+    /**
+     * Starts the independent Buddy tunnel first. REA is optional and is prepared only
+     * after the main path has had a chance to become available. If REA becomes ready,
+     * startProfile reconciles the active profile and performs a verified single-process
+     * restart only when its configured channel set differs from the desired set.
+     */
+    private boolean startAllSequence(Listener listener) throws Exception {
         requireBuddyMcp();
         requireControlPlaneKey();
+        progress(listener, "Проверка Buddy Linux и подготовка внутренних MCP-компонентов");
         Linux.install(app);
-        try { ReaRuntimeInstaller.ensureHelperServers(app); }
-        catch (Exception e) {
-            record("rea-bridge", ComponentStatus.ERROR, 0, safe(e));
-            record("droidmcp", ComponentStatus.ERROR, 0, safe(e));
+        try {
+            ReaRuntimeInstaller.ensureHelperServers(app);
+        } catch (Exception helperError) {
+            record("rea-bridge", ComponentStatus.ERROR, 0,
+                    "Внутренние Bridge/DroidMCP компоненты не подготовлены: " + safe(helperError));
+            record("droidmcp", ComponentStatus.ERROR, 0,
+                    "Внутренние Bridge/DroidMCP компоненты не подготовлены: " + safe(helperError));
         }
+
+        // The primary Buddy connection must not wait for REA downloads, DNS, or source recovery.
+        boolean allReady = startProfile("buddy-tunnel", listener);
         boolean reaReady = false;
-        if (LegacyRuntimeConflictDetector.hasLegacyReaConflict()) {
+        boolean reaEnabled = app.getSharedPreferences("runtime", Context.MODE_PRIVATE)
+                .getBoolean("rea_enabled", true);
+        if (!reaEnabled) {
+            record("rea-android", ComponentStatus.STOPPED, 0,
+                    "Optional REA channel is disabled; the Buddy main tunnel runs independently");
+        } else if (LegacyRuntimeConflictDetector.hasLegacyReaConflict()) {
             record("rea-android", ComponentStatus.BLOCKED, 0,
-                    "Legacy REA-Termux-Android health port is occupied; rea channel withheld");
+                    "Legacy REA-Termux-Android health port is occupied; separate legacy tunnel is not touched and rea channel is withheld");
         } else {
             try {
+                progress(listener, "Проверка и установка REA 6.5.0, live probe 207 tools / 6 prompts");
                 ReaRuntimeInstaller.ensureReady(app, message -> progress(listener, message));
                 reaReady = ReaRuntimeInstaller.isReady(app);
-            } catch (Exception e) {
-                record("rea-android", ComponentStatus.ERROR, 0, "REA channel unavailable: " + safe(e));
+                if (!reaReady) throw new IllegalStateException("REA 6.5.0 live readiness probe did not pass");
+                record("rea-android", ComponentStatus.AVAILABLE, 0,
+                        "REA runtime verified; reconciling optional channel rea in the existing Buddy main profile");
+            } catch (Exception reaError) {
+                record("rea-android", ComponentStatus.ERROR, 0,
+                        "REA channel unavailable; Buddy main tunnel remains independent: " + safe(reaError));
             }
         }
-        boolean ready = true;
-        for (String id : DependencyPlanner.startupOrder(registry, selectedProfiles())) {
-            if ("rea-bridge".equals(id) || "droidmcp".equals(id) || "buddy-tunnel".equals(id)) {
-                if ("buddy-tunnel".equals(id) && !reaReady) {
-                    event("rea-android", "OPTIONAL_CHANNEL", "Buddy main tunnel will start without REA channel");
-                }
-                ready &= startProfile(id, listener);
-            }
-        }
+
+        // A second call is a no-op when the profile already has the desired channel.
+        // If REA just became ready, startProfile safely stops the old process before
+        // rewriting/relaunching the same tunnel ID with channel rea.
+        if (reaReady) allReady &= startProfile("buddy-tunnel", listener);
+        else event("rea-android", "OPTIONAL_CHANNEL",
+                "REA channel is not attached; Buddy main tunnel continues without it");
+
+        allReady &= startProfile("rea-bridge", listener);
+        allReady &= startProfile("droidmcp", listener);
         checkAllInternal();
-        return ready;
+        return allReady;
     }
 
     private void stopAllInternal(Listener listener) {
@@ -243,7 +219,7 @@ final class JitiRuntimeController {
                 return false;
             }
         } else if ("buddy-tunnel".equals(id)) {
-            directory = "tunnel-client"; configName = "buddy-myai.yaml"; expectedTools = (ReaRuntimeInstaller.isReady(app) && !LegacyRuntimeConflictDetector.hasLegacyReaConflict()) ? 207 : 0;
+            directory = "tunnel-client"; configName = "buddy-myai.yaml"; expectedTools = reaChannelShouldBeAttached() ? 207 : 0;
             operation = "start.buddy-tunnel";
             if (LegacyRuntimeConflictDetector.hasLegacyBuddyConflict()) {
                 record(id, ComponentStatus.BLOCKED, 0, "A legacy Buddy tunnel port is occupied; no duplicate process started");
@@ -256,6 +232,18 @@ final class JitiRuntimeController {
 
         File runtimeDir = new File(app.getFilesDir(), "runtime/" + directory);
         File config = new File(runtimeDir, configName);
+        if ("buddy-tunnel".equals(id) && config.isFile()) {
+            boolean configuredRea = profileHasReaChannel(config);
+            boolean desiredRea = reaChannelShouldBeAttached();
+            if (configuredRea != desiredRea && readOwnedIdentity(runtimeDir, config) != null) {
+                stopProfile(id, listener);
+                if (readPid(runtimeDir) > 0 || readOwnedIdentity(runtimeDir, config) != null) {
+                    record(id, ComponentStatus.BLOCKED, readPid(runtimeDir),
+                            "Existing Buddy tunnel could not be safely stopped for optional REA channel reconciliation");
+                    return false;
+                }
+            }
+        }
         RuntimeSnapshot before = store.snapshot(id);
         if (before != null && before.status == ComponentStatus.READY) return true;
         if (readOwnedIdentity(runtimeDir, config) != null) {
@@ -481,6 +469,22 @@ final class JitiRuntimeController {
         return SecretRedactor.redact(RuntimeHealthProbe.diagnostics(new File(runtimeDir, "health.url")));
     }
 
+    private boolean reaChannelShouldBeAttached() {
+        return app.getSharedPreferences("runtime", Context.MODE_PRIVATE).getBoolean("rea_enabled", true)
+                && !LegacyRuntimeConflictDetector.hasLegacyReaConflict()
+                && ReaRuntimeInstaller.isReady(app);
+    }
+
+    private boolean profileHasReaChannel(File config) {
+        if (config == null || !config.isFile()) return false;
+        try {
+            String yaml = new String(Files.readAllBytes(config.toPath()), StandardCharsets.UTF_8);
+            return yaml.contains("    - channel: rea\\n");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     private void checkAllInternal() {
         boolean mcp = RuntimeHealthProbe.isBuddyMcpAvailable(app);
         record("buddy-mcp", mcp ? ComponentStatus.READY : ComponentStatus.NOT_READY, 0,
@@ -491,11 +495,28 @@ final class JitiRuntimeController {
         checkProfileState("rea-bridge", "bridge-tunnel", "stdio-mcp.yaml", 6);
         checkProfileState("droidmcp", "droidmcp-tunnel", "stdio-mcp.yaml", 5);
         checkProfileState("buddy-tunnel", "tunnel-client", "buddy-myai.yaml",
-                (ReaRuntimeInstaller.isReady(app) && !LegacyRuntimeConflictDetector.hasLegacyReaConflict()) ? 207 : 0);
-        if (ReaRuntimeInstaller.isReady(app)
-                && store.snapshot("buddy-tunnel") != null
-                && store.snapshot("buddy-tunnel").status == ComponentStatus.READY) {
-            record("rea-android", ComponentStatus.READY, 0, "REA channel is included in Buddy main profile");
+                reaChannelShouldBeAttached() ? 207 : 0);
+
+        File buddyConfig = new File(app.getFilesDir(), "runtime/tunnel-client/buddy-myai.yaml");
+        if (!app.getSharedPreferences("runtime", Context.MODE_PRIVATE).getBoolean("rea_enabled", true)) {
+            record("rea-android", ComponentStatus.STOPPED, 0, "Optional REA channel disabled by user");
+        } else if (LegacyRuntimeConflictDetector.hasLegacyReaConflict()) {
+            record("rea-android", ComponentStatus.BLOCKED, 0, "Legacy REA tunnel conflict; optional channel withheld");
+        } else if (!ReaRuntimeInstaller.isReady(app)) {
+            record("rea-android", ComponentStatus.UNAVAILABLE, 0, "Pinned REA runtime is not currently verified");
+        } else if (!profileHasReaChannel(buddyConfig)) {
+            record("rea-android", ComponentStatus.AVAILABLE, 0,
+                    "Pinned REA runtime is ready but channel rea is not present in the active Buddy profile");
+        } else {
+            RuntimeSnapshot buddy = store.snapshot("buddy-tunnel");
+            if (buddy != null && buddy.status == ComponentStatus.READY
+                    && RuntimeHealthProbe.isMcpDiscovered(new File(buddyConfig.getParentFile(), "health.url"), 207)) {
+                record("rea-android", ComponentStatus.READY, 0,
+                        "REA channel rea is present in the active Buddy profile and its exact 207-tool catalog is discovered");
+            } else {
+                record("rea-android", ComponentStatus.NOT_READY, 0,
+                        "REA channel is configured but its live 207-tool tunnel readiness is not confirmed");
+            }
         }
     }
 
@@ -546,12 +567,17 @@ final class JitiRuntimeController {
         for (String id : Arrays.asList("rea-bridge", "droidmcp", "buddy-tunnel")) {
             RuntimeSnapshot snapshot = store.snapshot(id);
             if (snapshot == null || snapshot.status == ComponentStatus.READY
-                    || snapshot.status == ComponentStatus.BLOCKED || snapshot.status == ComponentStatus.UNAVAILABLE) continue;
+                    || snapshot.status == ComponentStatus.BLOCKED) continue;
+            boolean missingProfile = snapshot.status == ComponentStatus.UNAVAILABLE
+                    && "Profile is not installed".equals(snapshot.detail);
+            if (snapshot.status == ComponentStatus.UNAVAILABLE && !missingProfile) continue;
             if (!Secrets.has(app, "tunnel_control_plane_api_key")) continue;
             int attempts = retryCounts.containsKey(id) ? retryCounts.get(id) : 0;
             String failure = snapshot.detail == null ? "" : snapshot.detail.toLowerCase(java.util.Locale.ROOT);
             RecoveryPolicy.ErrorClass error;
-            if (failure.contains("401") || failure.contains("403") || failure.contains("unauthorized")
+            if (missingProfile) {
+                error = RecoveryPolicy.ErrorClass.PROCESS_MISSING;
+            } else if (failure.contains("401") || failure.contains("403") || failure.contains("unauthorized")
                     || failure.contains("authentication") || failure.contains("credential")) {
                 error = RecoveryPolicy.ErrorClass.AUTHENTICATION;
             } else if (failure.contains("permission") || failure.contains("access denied")) {
@@ -569,7 +595,47 @@ final class JitiRuntimeController {
             if (!decision.retry || now < next || !breaker.mayProbe(now)) continue;
             retryCounts.put(id, attempts + 1);
             retryAfter.put(id, now + decision.delayMillis);
+            if ("rea-bridge".equals(id) || "droidmcp".equals(id)) {
+                try {
+                    ReaRuntimeInstaller.ensureHelperServers(app);
+                } catch (Exception helperError) {
+                    record(id, ComponentStatus.ERROR, 0, "Helper payload recovery failed: " + safe(helperError));
+                    breaker.recordFailure("helper-payload-recovery", now);
+                    continue;
+                }
+            }
             startProfile(id, null);
+        }
+
+        // REA is an optional channel, not a fourth profile. Recover it independently,
+        // then let startProfile perform a verified in-place identity-preserving restart.
+        if (app.getSharedPreferences("runtime", Context.MODE_PRIVATE).getBoolean("rea_enabled", true)
+                && !LegacyRuntimeConflictDetector.hasLegacyReaConflict()
+                && !ReaRuntimeInstaller.isReady(app)
+                && Secrets.has(app, "tunnel_control_plane_api_key")) {
+            int attempts = retryCounts.containsKey("rea-android") ? retryCounts.get("rea-android") : 0;
+            long now = System.currentTimeMillis();
+            long next = retryAfter.containsKey("rea-android") ? retryAfter.get("rea-android") : 0L;
+            CircuitBreaker breaker = breakers.computeIfAbsent("rea-android",
+                    key -> new CircuitBreaker(2, 120_000L));
+            RecoveryPolicy.Decision decision = recovery.decide(RecoveryPolicy.ErrorClass.TRANSIENT, attempts);
+            if (decision.retry && now >= next && breaker.mayProbe(now)) {
+                retryCounts.put("rea-android", attempts + 1);
+                retryAfter.put("rea-android", now + decision.delayMillis);
+                try {
+                    ReaRuntimeInstaller.ensureReady(app, null);
+                    if (ReaRuntimeInstaller.isReady(app)) {
+                        breaker.recordSuccess();
+                        retryCounts.remove("rea-android");
+                        retryAfter.remove("rea-android");
+                        startProfile("buddy-tunnel", null);
+                    }
+                } catch (Exception error) {
+                    record("rea-android", ComponentStatus.ERROR, 0,
+                            "Automatic REA recovery failed; Buddy main tunnel remains independent: " + safe(error));
+                    breaker.recordFailure(error.getClass().getSimpleName(), now);
+                }
+            }
         }
     }
 
