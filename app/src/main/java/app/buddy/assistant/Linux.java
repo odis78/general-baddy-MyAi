@@ -17,7 +17,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 
@@ -90,6 +92,71 @@ final class Linux {
                 "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"));
         a.addAll(Arrays.asList(cmd));
         return a;
+    }
+
+    /** Builds the same isolated PRoot command with an explicit guest working directory and environment. */
+    static List<String> commandAt(Context c, String workingDirectory, Map<String, String> extraEnvironment,
+                                  String... cmd) {
+        if (workingDirectory == null || !workingDirectory.startsWith("/")) {
+            throw new IllegalArgumentException("Absolute Alpine working directory is required");
+        }
+        String lib = c.getApplicationInfo().nativeLibraryDir;
+        List<String> args = new ArrayList<>(Arrays.asList(lib + "/libproot.so",
+                "--kill-on-exit", "--link2symlink", "-0",
+                "-r", root(c).getAbsolutePath(),
+                "-b", "/dev", "-b", "/proc", "-b", "/sys",
+                "-b", root(c).getAbsolutePath() + "/etc/buddy/asound-cards:/proc/asound/cards",
+                "-w", workingDirectory));
+        if (new File("/system/fonts").isDirectory()) {
+            args.addAll(Arrays.asList("-b", "/system/fonts:/usr/share/fonts/android"));
+        }
+        args.addAll(Arrays.asList("/usr/bin/env", "-i", "HOME=/root", "LANG=C.UTF-8",
+                "TERM=xterm-256color", "COLORTERM=truecolor",
+                "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"));
+        if (extraEnvironment != null) {
+            for (Map.Entry<String, String> entry : extraEnvironment.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null
+                        && entry.getKey().matches("[A-Z_][A-Z0-9_]*")
+                        && entry.getValue().indexOf('\n') < 0 && entry.getValue().indexOf('\r') < 0) {
+                    args.add(entry.getKey() + "=" + entry.getValue());
+                } else {
+                    throw new IllegalArgumentException("Invalid fixed Alpine environment entry");
+                }
+            }
+        }
+        args.addAll(Arrays.asList(cmd));
+        return args;
+    }
+
+    /** Same isolated command with Android system partitions exposed for the fixed Bridge helper. */
+    static List<String> commandAtWithSystem(Context c, String workingDirectory,
+                                            Map<String, String> extraEnvironment, String... cmd) {
+        List<String> args = commandAt(c, workingDirectory, extraEnvironment, cmd);
+        int workingDirectoryFlag = args.indexOf("-w");
+        if (workingDirectoryFlag < 0) throw new IllegalStateException("PRoot working directory flag is missing");
+        String[] binds = {"/system", "/apex", "/vendor", "/product", "/system_ext"};
+        for (String bind : binds) {
+            if (new File(bind).isDirectory()) {
+                args.add(workingDirectoryFlag, bind);
+                args.add(workingDirectoryFlag, "-b");
+                workingDirectoryFlag += 2;
+            }
+        }
+        return args;
+    }
+
+    /** Exposes shared storage only to the read-only DroidMCP process. */
+    static List<String> commandAtWithStorage(Context c, String workingDirectory,
+                                             Map<String, String> extraEnvironment, String... cmd) {
+        List<String> args = commandAt(c, workingDirectory, extraEnvironment, cmd);
+        int workingDirectoryFlag = args.indexOf("-w");
+        if (workingDirectoryFlag < 0) throw new IllegalStateException("PRoot working directory flag is missing");
+        File storage = new File("/storage/emulated/0");
+        if (storage.isDirectory()) {
+            args.add(workingDirectoryFlag, storage.getAbsolutePath() + ":" + storage.getAbsolutePath());
+            args.add(workingDirectoryFlag, "-b");
+        }
+        return args;
     }
 
     static ProcessBuilder builder(Context c, String... cmd) {
