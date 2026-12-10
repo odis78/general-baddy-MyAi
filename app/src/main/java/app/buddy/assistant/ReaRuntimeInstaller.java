@@ -3,6 +3,7 @@ package app.buddy.assistant;
 import android.content.Context;
 import android.content.res.AssetManager;
 import android.os.StatFs;
+import android.util.Log;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -12,6 +13,7 @@ import java.security.MessageDigest;
 
 /** First-run installer for the isolated REA 6.5.0 MCP runtime inside Buddy's Alpine rootfs. */
 final class ReaRuntimeInstaller {
+    private static final String TAG = "BuddyReaInstaller";
     static final String VERSION = "6.5.0";
     static final String NODE_VERSION = "v26.13.1";
     static final int EXPECTED_TOOLS = 207;
@@ -145,15 +147,24 @@ final class ReaRuntimeInstaller {
     static boolean isInstalled(Context context) {
         File root = Linux.root(context);
         File marker = new File(root, "root/.buddy-rea-runtime-version");
-        if (!marker.isFile()) return false;
+        if (!marker.isFile()) {
+            Log.w(TAG, "isInstalled=false: runtime marker missing at " + marker.getAbsolutePath());
+            return false;
+        }
         try {
             // Accept the previous six-line marker for in-place upgrades; helper/source revisions are repaired separately.
             String[] lines = new String(java.nio.file.Files.readAllBytes(marker.toPath()),
                     java.nio.charset.StandardCharsets.UTF_8).split("\\n");
-            if ((lines.length != 3 && lines.length != 4 && lines.length != 6)
-                    || !VERSION.equals(lines[0])
-                    || !NODE_VERSION.equals(lines[1])
-                    || !PACKAGE_SHA256.equals(lines[2])) return false;
+            boolean markerShape = lines.length == 3 || lines.length == 4 || lines.length == 6;
+            boolean markerVersion = markerShape && VERSION.equals(lines[0]);
+            boolean markerNode = markerShape && NODE_VERSION.equals(lines[1]);
+            boolean markerPackage = markerShape && PACKAGE_SHA256.equals(lines[2]);
+            if (!markerShape || !markerVersion || !markerNode || !markerPackage) {
+                Log.w(TAG, "isInstalled=false: marker validation failed; lines=" + lines.length
+                        + " shape=" + markerShape + " version=" + markerVersion
+                        + " node=" + markerNode + " packageHash=" + markerPackage);
+                return false;
+            }
             // Core readiness must not depend on Android storage grants or an attached ADB device.
             // The original REA workflow requires the adb client binary, not a live device connection.
             String output = Linux.exec(context,
@@ -164,8 +175,19 @@ final class ReaRuntimeInstaller {
                             + "&& command -v adb >/dev/null "
                             + "&& test \"$(sha256sum /root/rea/package-lock.json | cut -d ' ' -f1)\" = \"" + REA_LOCK_SHA256 + "\"",
                     30);
-            return output.contains(NODE_VERSION) && output.trim().endsWith("[exit 0]");
-        } catch (Exception ignored) {
+            boolean nodeOk = output.contains(NODE_VERSION);
+            boolean commandOk = output.trim().endsWith("[exit 0]");
+            if (!nodeOk || !commandOk) {
+                Log.w(TAG, "isInstalled=false: runtime file probe failed; nodeVersionMatch="
+                        + nodeOk + " commandExitZero=" + commandOk + " outputChars=" + output.length()
+                        + " tail=" + diagnosticTail(output));
+                return false;
+            }
+            Log.i(TAG, "isInstalled=true: marker and pinned runtime file checks passed");
+            return true;
+        } catch (Exception error) {
+            Log.w(TAG, "isInstalled=false: probe threw " + error.getClass().getSimpleName()
+                    + ": " + safeDiagnostic(error.getMessage()));
             return false;
         }
     }
@@ -229,9 +251,15 @@ final class ReaRuntimeInstaller {
                     java.nio.charset.StandardCharsets.UTF_8);
         } catch (Exception error) {
             verifiedRuntimeMarker = null;
+            Log.w(TAG, "REA live probe skipped: runtime marker unreadable: "
+                    + error.getClass().getSimpleName());
             return false;
         }
-        if (markerValue.equals(verifiedRuntimeMarker)) return true;
+        if (markerValue.equals(verifiedRuntimeMarker)) {
+            Log.i(TAG, "REA live probe accepted cached verification for unchanged marker");
+            return true;
+        }
+        long startedNanos = System.nanoTime();
         try {
             String output = Linux.exec(app,
                     "cd /root/rea && REA_ROOT=/root/rea "
@@ -242,14 +270,38 @@ final class ReaRuntimeInstaller {
                             + "&& test -s /tmp/buddy-rea-startup-probe.json "
                             + "&& echo REA_MCP_RUNTIME_READY=207/207",
                     90);
-            if (output.contains("REA_MCP_RUNTIME_READY=207/207")
-                    && output.trim().endsWith("[exit 0]")) {
+            long elapsedMs = (System.nanoTime() - startedNanos) / 1_000_000L;
+            boolean readyMarker = output.contains("REA_MCP_RUNTIME_READY=207/207");
+            boolean exitZero = output.trim().endsWith("[exit 0]");
+            if (readyMarker && exitZero) {
                 verifiedRuntimeMarker = markerValue;
+                Log.i(TAG, "REA live probe passed: elapsedMs=" + elapsedMs
+                        + " outputChars=" + output.length());
                 return true;
             }
-        } catch (Exception ignored) { }
+            Log.w(TAG, "REA live probe failed: elapsedMs=" + elapsedMs
+                    + " readyMarker=" + readyMarker + " exitZero=" + exitZero
+                    + " outputChars=" + output.length() + " tail=" + diagnosticTail(output));
+        } catch (Exception error) {
+            long elapsedMs = (System.nanoTime() - startedNanos) / 1_000_000L;
+            Log.w(TAG, "REA live probe threw: elapsedMs=" + elapsedMs + " type="
+                    + error.getClass().getSimpleName() + " message=" + safeDiagnostic(error.getMessage()));
+        }
         verifiedRuntimeMarker = null;
         return false;
+    }
+
+    private static String diagnosticTail(String output) {
+        if (output == null) return "<null>";
+        String value = output.trim();
+        if (value.length() > 600) value = value.substring(value.length() - 600);
+        return safeDiagnostic(value).replace('\n', ' ');
+    }
+
+    private static String safeDiagnostic(String value) {
+        if (value == null) return "<none>";
+        return value.replaceAll("(?i)(authorization|api[_-]?key|token)(\\s*[:=]\\s*)[^\\s,;]+",
+                "$1$2<redacted>");
     }
 
     /** Repairs only the pinned source checkout; it never replaces the installed REA runtime. */
