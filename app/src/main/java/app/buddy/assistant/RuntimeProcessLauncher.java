@@ -75,6 +75,7 @@ final class RuntimeProcessLauncher {
             ensureSecureFile(new File(runtimeDir, "launcher.log"));
             ensureSecureFile(new File(runtimeDir, "tunnel-client.log"));
             process = createProcessBuilder(binary, config, runtimeDir).start();
+            writeSupervisorPid(process, runtimeDir);
             handoffSecrets(process, apiKeyFifo, apiKey, authHeaderFifo,
                     "Bearer " + buddyToken, discoveryHeaderFifo, "Bearer " + buddyToken);
             cleanupSecretFiles(runtimeDir);
@@ -151,9 +152,6 @@ final class RuntimeProcessLauncher {
         File supervisorPid = new File(runtimeDir, "buddy-supervisor.pid");
         preserveOrRejectExistingSupervisor(supervisorPid, binary, config, new File("/proc"));
         ProcessBuilder builder = new ProcessBuilder(Arrays.asList(
-                "/system/bin/sh", "-c",
-                "umask 077; pidvar=$(printf '\044'); eval \"pid=$pidvar$pidvar\"; printf '%s\\n' \"$pid\" > \"$1\"; shift; exec \"$@\"",
-                "buddy-runtime", supervisorPid.getAbsolutePath(),
                 binary.getAbsolutePath(), "run", "--config", config.getAbsolutePath()));
         builder.directory(runtimeDir);
         Map<String, String> env = builder.environment();
@@ -176,6 +174,28 @@ final class RuntimeProcessLauncher {
         builder.redirectErrorStream(true);
         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(runtimeDir, "launcher.log")));
         return builder;
+    }
+
+    private static void writeSupervisorPid(Process process, File runtimeDir) throws IOException {
+        if (process == null || runtimeDir == null || !process.isAlive()) {
+            throw new IOException("Tunnel Client exited before its PID could be recorded");
+        }
+        long pid = process.pid();
+        if (pid <= 0 || pid > Integer.MAX_VALUE) throw new IOException("Tunnel Client returned an invalid PID");
+        File target = new File(runtimeDir, "buddy-supervisor.pid");
+        File staging = new File(runtimeDir, "buddy-supervisor.pid.installing");
+        try (FileOutputStream output = new FileOutputStream(staging, false)) {
+            output.write((Long.toString(pid) + "\n").getBytes(StandardCharsets.US_ASCII));
+            output.getFD().sync();
+        }
+        try {
+            Os.chmod(staging.getAbsolutePath(), 0600);
+            if (!staging.renameTo(target)) throw new IOException("Tunnel Client PID marker could not be published atomically");
+        } catch (android.system.ErrnoException error) {
+            throw new IOException("Tunnel Client PID marker permissions could not be secured", error);
+        } finally {
+            if (staging.exists()) staging.delete();
+        }
     }
 
     /**
