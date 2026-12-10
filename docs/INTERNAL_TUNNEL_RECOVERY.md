@@ -50,7 +50,7 @@ The candidate embeds and verifies these exact payloads:
 | REA tools probe | SHA-256 \`e5c2d2776e6179925da832d7c1176ecd26f0434c3182d9e8686e6bd8f13f469d\` |
 | Bridge 0.1.3 | SHA-256 \`de8b033446e82b3e54570d681151cae5a8df2ef16e22f5d9bcc2757ecd0bb292\` |
 | DroidMCP 0.4.0 | SHA-256 \`75156254216e1b524d9e5eaac03fe113b432529a9bd1009e8698558c8d03a265\` |
-| Tunnel Client executable | SHA-256 \`f7c651958ffebf6e495d72f1406ee7603b6ebab3b77c211f9071e4b54904fb0e\` |
+| Tunnel Client executable | SHA-256 generated from audited patched source at build time; verified against the packaged library and injected into `RuntimeBinaryLocator` |
 
 The REA count is intentionally reported as two different interfaces: Doctor = 208 tools / 6 prompts; public MCP \`tools/list\` = 207 tools. The public catalog probe must pass 207/207. Do not add a synthetic tool to make the public list say 208.
 
