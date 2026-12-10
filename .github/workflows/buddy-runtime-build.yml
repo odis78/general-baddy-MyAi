@@ -212,9 +212,9 @@ jobs:
         run: |
           set -euo pipefail
           echo "EMULATOR_HOST_ARCH=$(uname -m)"
-          test "$(uname -m)" = "x86_64"
-          test -x "$ANDROID_HOME/emulator/emulator" || true
-          echo "ANDROID_EMULATOR_MODE=ARM64_GUEST_SOFTWARE_EMULATION"
+          test "$(uname -m)" = "aarch64"
+          test -x "$ANDROID_HOME/emulator/emulator"
+          echo "ANDROID_EMULATOR_MODE=NATIVE_ARM64_HOST_SOFTWARE_ACCELERATION_DISABLED"
       - name: Install, launch and inspect Buddy on Android 11 ARM64
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
