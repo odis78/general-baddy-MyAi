@@ -103,7 +103,7 @@ jobs:
             test -s /root/rea/skills/reverse-engineer-anything/references/connection-and-recovery.md
             mkdir -p /root/.agents/skills
             cp -R /root/rea/skills/reverse-engineer-anything /root/.agents/skills/
-            test "$(cd /root/rea/skills/reverse-engineer-anything && find . -type f -exec sha256sum {} \\; | sort | sha256sum)" = "$(cd /root/.agents/skills/reverse-engineer-anything && find . -type f -exec sha256sum {} \\; | sort | sha256sum)"
+            test "$(cd /root/rea/skills/reverse-engineer-anything && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum)" = "$(cd /root/.agents/skills/reverse-engineer-anything && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum)"
             cp /work/app/src/main/assets/runtime/rea-package-lock.json /root/rea/package-lock.json
             cmp -s /work/app/src/main/assets/runtime/rea-package-lock.json /root/rea/package-lock.json
             cp /work/app/src/main/assets/runtime/rea_tools_list_probe.mjs /root/rea/scripts/rea_tools_list_probe.mjs
