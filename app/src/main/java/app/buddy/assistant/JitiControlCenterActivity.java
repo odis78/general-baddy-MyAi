@@ -37,7 +37,7 @@ public final class JitiControlCenterActivity extends Screen {
     private static final int AMBER = 0xFFFFC46B;
     private static final int GREEN = 0xFF7DD3A7;
 
-    private final ComponentRegistry registry = ComponentRegistry.historicalBaseline();
+    private final ComponentRegistry registry = app.jiti.controlcenter.core.EmbeddedBuddyRegistry.create();
     private EventStore store;
     private LinearLayout page;
     private TextView summary;
