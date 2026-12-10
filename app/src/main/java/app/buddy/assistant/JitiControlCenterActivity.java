@@ -1,6 +1,10 @@
 package app.buddy.assistant;
 
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
+import android.net.Uri;
+import android.content.Intent;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -48,6 +52,7 @@ public final class JitiControlCenterActivity extends Screen {
     private Button restartButton;
     private Button stopButton;
     private Switch autoRecoverySwitch;
+    private Button storageAccessButton;
     private final Map<String, TextView> liveViews = new HashMap<>();
 
     @Override protected void onCreate(Bundle state) {
@@ -61,6 +66,9 @@ public final class JitiControlCenterActivity extends Screen {
         if (store != null && page != null) {
             refreshRegistry();
             updateControlAvailability();
+            if (storageAccessButton != null) {
+                storageAccessButton.setVisibility(Environment.isExternalStorageManager() ? View.GONE : View.VISIBLE);
+            }
             JitiRuntimeController controller = currentController();
             if (controller != null && autoRecoverySwitch != null) {
                 autoRecoverySwitch.setChecked(controller.isAutoRecoveryEnabled());
@@ -113,8 +121,13 @@ public final class JitiControlCenterActivity extends Screen {
 
         addSection(page, "Внутренний runtime Buddy");
         Button key = button("Настроить Control Plane API Key");
-        key.setOnClickListener(v -> startActivity(new android.content.Intent(this, ControlPlaneKeyActivity.class)));
+        key.setOnClickListener(v -> startActivity(new Intent(this, ControlPlaneKeyActivity.class)));
         addCard(page, key, 8);
+        storageAccessButton = button("Разрешить доступ ко всем файлам для DroidMCP");
+        storageAccessButton.setOnClickListener(v -> openAllFilesSettings());
+        storageAccessButton.setVisibility(Environment.isExternalStorageManager() ? View.GONE : View.VISIBLE);
+        addCard(page, storageAccessButton, 8);
+        addTop(page, text("Это отдельное разрешение Android для чтения файлов. Спецвозможности Buddy его не заменяют. Доступ используется только read-only DroidMCP.", 12, MUTED, false), 6);
 
         diagnostics = text("Проверка ещё не запускалась.", 12, MUTED, false);
         addSection(page, "Диагностика");
@@ -204,6 +217,19 @@ public final class JitiControlCenterActivity extends Screen {
     private JitiRuntimeController currentController() {
         BuddyService service = BuddyService.get();
         return service == null ? null : service.jitiRuntimeController();
+    }
+
+    private void openAllFilesSettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Exception unavailable) {
+            try { startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); }
+            catch (Exception ignored) {
+                diagnostics.setText("Android не открыл экран разрешения доступа ко всем файлам.");
+            }
+        }
     }
 
     private void updateControlAvailability() {
