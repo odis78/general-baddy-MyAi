@@ -583,7 +583,7 @@ final class JitiRuntimeController {
         if (closed || !desiredRunning || cancelRequested) return;
         checkAllInternal();
         if (!autoRecovery) return;
-        for (String id : Arrays.asList("rea-bridge", "droidmcp", "buddy-tunnel")) {
+        for (String id : Arrays.asList("buddy-tunnel", "rea-bridge", "droidmcp")) {
             RuntimeSnapshot snapshot = store.snapshot(id);
             if (snapshot == null || snapshot.status == ComponentStatus.READY
                     || snapshot.status == ComponentStatus.BLOCKED) continue;
