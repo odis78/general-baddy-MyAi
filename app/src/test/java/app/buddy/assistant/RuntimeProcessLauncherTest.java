@@ -148,7 +148,7 @@ public class RuntimeProcessLauncherTest {
         File dir = Files.createTempDirectory("buddy-launch-test").toFile();
         try {
             try {
-                RuntimeProcessLauncher.createProcessBuilder(null, new File(dir, "config"), dir);
+                RuntimeProcessLauncher.createProcessBuilder(null, new File(dir, "config"), dir, new File(dir, "proc"), 10000);
                 fail("missing binary accepted");
             } catch (IllegalArgumentException expected) { }
         } finally {
