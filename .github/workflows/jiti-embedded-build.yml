@@ -75,21 +75,129 @@ jobs:
 
   rea-alpine-smoke:
     name: Verify REA 6.5.0, Bridge and DroidMCP on Alpine ARM64
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     needs: [source-audit]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Enable ARM64 container emulation on the standard runner
+      - name: Verify native ARM64 runner
         run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-user-binfmt binfmt-support
-          sudo update-binfmts --enable qemu-aarch64
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          docker info --format '{{.Architecture}}' | grep -E '^(aarch64|arm64)
+            ! command -v java
+            mkdir -p /tmp/rea-package /root/rea
+            npm pack rea-agents@6.5.0 --pack-destination /tmp/rea-package >/dev/null
+            PACKED_REA="$(find /tmp/rea-package /work/dist -maxdepth 1 -type f -name "rea-agents-6.5.0.tgz" -print -quit)"
+            test -n "$PACKED_REA"
+            echo "531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699  $PACKED_REA" | sha256sum -c
+            tar -xzf "$PACKED_REA" -C /root/rea --strip-components=1
+            test -s /root/rea/skills/reverse-engineer-anything/SKILL.md
+            grep -F "name: reverse-engineer-anything" /root/rea/skills/reverse-engineer-anything/SKILL.md >/dev/null
+            test -s /root/rea/skills/reverse-engineer-anything/references/connection-and-recovery.md
+            mkdir -p /root/.agents/skills
+            cp -R /root/rea/skills/reverse-engineer-anything /root/.agents/skills/
+            test "$(cd /root/rea/skills/reverse-engineer-anything && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum)" = "$(cd /root/.agents/skills/reverse-engineer-anything && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum)"
+            cp /work/app/src/main/assets/runtime/rea-package-lock.json /root/rea/package-lock.json
+            cmp -s /work/app/src/main/assets/runtime/rea-package-lock.json /root/rea/package-lock.json
+            cp /work/app/src/main/assets/runtime/rea_tools_list_probe.mjs /root/rea/scripts/rea_tools_list_probe.mjs
+            cd /root/rea
+            npm ci --omit=dev --no-audit --no-fund
+            set +e
+            REA_ROOT=/root/rea REA_MCP_INPUT_SCHEMA_PROFILE=compact REA_MCP_OUTPUT_SCHEMA_PROFILE=off REA_MCP_MAX_RESPONSE_BYTES=10485760 node scripts/rea.mjs mcp doctor --format json > /work/dist/rea-mcp-doctor.json
+            DOCTOR_EXIT=$?
+            set -e
+            node /work/scripts/verify_rea_mcp_doctor.mjs /work/dist/rea-mcp-doctor.json
+            test "$DOCTOR_EXIT" -eq 0
+            node /root/rea/scripts/rea_tools_list_probe.mjs /root/rea/scripts/rea.mjs > /work/dist/rea-mcp-tools-probe.json
+            git clone --depth 1 --branch rea-agents-6.5.0 https://github.com/morluto/rea.git /root/rea-source
+            test "$(git -C /root/rea-source rev-parse HEAD)" = "3b79af28e80785afce9f5998d8f03289402a1847"
+            git -C /root/rea-source fsck --full
+            test -z "$(git -C /root/rea-source status --porcelain=v1 --untracked-files=all)"
+            cmp -s /work/app/src/main/assets/runtime/rea-package-lock.json /root/rea-source/package-lock.json
+            mkdir -p /tmp/buddy-droidmcp-fixture
+            printf "buddy-smoke-ok\\n" > /tmp/buddy-droidmcp-fixture/smoke.txt
+            printf "secret=must-not-leak\\n" > /tmp/buddy-droidmcp-fixture/.env
+            ln -s /etc/passwd /tmp/buddy-droidmcp-fixture/escape-to-etc
+            node /work/scripts/mcp_stdio_smoke.mjs bridge /work/app/src/main/assets/runtime/termux-bridge-0.1.3.mjs /root/rea-source
+            node /work/scripts/mcp_stdio_smoke.mjs droidmcp /work/app/src/main/assets/runtime/droidmcp-filesystem-0.4.0.mjs /tmp/buddy-droidmcp-fixture
+            cp "$PACKED_REA" /work/dist/rea-agents-6.5.0.tgz
+          '
+          echo '531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699  dist/rea-agents-6.5.0.tgz' | sha256sum --check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rea-agents-6.5.0-alpine-arm64
+          path: dist/*
+          if-no-files-found: error
+
+  android-apk:
+    name: Build and verify embedded Buddy APK
+    needs: [source-audit, tunnel-client-runtime, rea-alpine-smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: true
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: tunnel-client-0.0.19-arm64
+          path: dist
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: rea-agents-6.5.0-alpine-arm64
+          path: rea-dist
+      - name: Stage and verify pinned runtime payloads
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/runtime app/src/main/jniLibs/arm64-v8a
+          echo '531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699  rea-dist/rea-agents-6.5.0.tgz' | sha256sum --check
+          echo 'f7c651958ffebf6e495d72f1406ee7603b6ebab3b77c211f9071e4b54904fb0e  dist/tunnel-client-runtime' | sha256sum --check
+          cp rea-dist/rea-agents-6.5.0.tgz app/src/main/assets/runtime/
+          cp dist/tunnel-client-runtime app/src/main/jniLibs/arm64-v8a/libtunnel-client.so
+          chmod 755 app/src/main/jniLibs/arm64-v8a/libtunnel-client.so
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+      - name: Build PRoot and native helpers
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" >/dev/null
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" native/build.sh
+      - name: Run unit tests and build APK
+        run: ./gradlew --no-daemon testGithubDebugUnitTest assembleGithubDebug
+      - name: Verify APK identity, signature and embedded runtime
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/github/debug -type f -name '*.apk' -print -quit)"
+          test -n "$APK" && test -s "$APK"
+          TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$TOOLS/aapt" dump badging "$APK" | grep -F "package: name='app.buddy.assistant.internal'"
+          "$TOOLS/apksigner" verify --verbose "$APK"
+          unzip -Z1 "$APK" | grep -Fx 'lib/arm64-v8a/libtunnel-client.so'
+          unzip -Z1 "$APK" | grep -Fx 'assets/runtime/rea-agents-6.5.0.tgz'
+          unzip -p "$APK" lib/arm64-v8a/libtunnel-client.so | sha256sum | grep -F 'f7c651958ffebf6e495d72f1406ee7603b6ebab3b77c211f9071e4b54904fb0e'
+          unzip -p "$APK" assets/runtime/rea-agents-6.5.0.tgz | sha256sum | grep -F '531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699'
+          unzip -p "$APK" assets/runtime/rea-package-lock.json | sha256sum | grep -F '0482085372c563c99b32519f51339eb280adc2bd83efdba6a8efd7cd4a49e9f0'
+          unzip -p "$APK" assets/runtime/rea_tools_list_probe.mjs | sha256sum | grep -F 'f07c976c693e933a7c8b7e418fb609e1c4f7be231c0381bc81f31e5aa5368ec4'
+          unzip -p "$APK" assets/runtime/termux-bridge-0.1.3.mjs | sha256sum | grep -F 'de8b033446e82b3e54570d681151cae5a8df2ef16e22f5d9bcc2757ecd0bb292'
+          unzip -p "$APK" assets/runtime/droidmcp-filesystem-0.4.0.mjs | sha256sum | grep -F '75156254216e1b524d9e5eaac03fe113b432529a9bd1009e8698558c8d03a265'
+          if unzip -Z1 "$APK" | grep -Eq 'lib/arm64-v8a/libcloudflared\.so'; then exit 1; fi
+          mkdir -p dist
+          cp "$APK" dist/buddy-control-center.apk
+          sha256sum dist/buddy-control-center.apk | tee dist/apk-sha256.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: buddy-control-center-apk
+          path: dist/buddy-control-center.apk
+          if-no-files-found: error
+
       - name: Package and test pinned MCP servers
         run: |
           set -euo pipefail
           mkdir -p dist
-          docker run --rm --platform linux/arm64 -v "$PWD:/work" -w /work alpine:3.24.2 sh -c '
+          docker run --rm -v "$PWD:/work" -w /work alpine:3.24.2 sh -c '
             set -eux
+            test "$(uname -m)" = aarch64
             apk add --no-cache nodejs-current npm python3 make g++ linux-headers git android-tools >/dev/null
             ! command -v java
             mkdir -p /tmp/rea-package /root/rea
