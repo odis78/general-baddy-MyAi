@@ -87,6 +87,10 @@ public class RuntimeProcessLauncherTest {
             String argv = binary.getAbsolutePath() + "\0run\0--config\0"
                     + config.getAbsolutePath() + "\0";
             Files.write(new File(process, "cmdline").toPath(), argv.getBytes(StandardCharsets.UTF_8));
+            int uid = android.os.Process.myUid();
+            Files.write(new File(process, "status").toPath(),
+                    ("Name:\\ttunnel-client\\nUid:\\t" + uid + "\\t" + uid + "\\t" + uid + "\\t" + uid + "\\n")
+                            .getBytes(StandardCharsets.UTF_8));
             try {
                 RuntimeProcessLauncher.preserveOrRejectExistingSupervisor(pid, binary, config, proc);
                 fail("duplicate supervisor launch was accepted");
@@ -97,6 +101,7 @@ public class RuntimeProcessLauncherTest {
         } finally {
             RuntimeProcessLauncher.cleanupSecretFiles(dir);
             new File(process, "cmdline").delete();
+            new File(process, "status").delete();
             process.delete();
             proc.delete();
             pid.delete();
