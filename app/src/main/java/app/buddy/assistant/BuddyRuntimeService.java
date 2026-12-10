@@ -251,7 +251,8 @@ public final class BuddyRuntimeService extends Service {
             }
         }
         if (stopping || Thread.currentThread().isInterrupted()) return;
-        boolean desiredReaChannel = reaPreference && !legacyReaConflictAtStart && reaRuntimeReady;
+        try {
+            boolean desiredReaChannel = reaPreference && !legacyReaConflictAtStart && reaRuntimeReady;
             boolean mainReadyForReaProfile = supervisor != null && supervisor.isReady();
             boolean reaProfileMismatch = reaChannelConfigured != desiredReaChannel;
             if (reaProfileMismatch) {
