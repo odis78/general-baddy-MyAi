@@ -41,7 +41,13 @@ trap 'adb logcat -d > "$ARTIFACTS/logcat-final.txt" 2>&1 || true; adb shell uiau
 
 APK="$(find dist -maxdepth 1 -type f -name '*.apk' -print -quit)"
 test -s "$APK" || fail "APK artifact missing"
-test "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" = "arm64-v8a" || fail "emulator ABI is not ARM64"
+EMULATOR_ABI="$(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
+[ "$EMULATOR_ABI" = "x86_64" ] || fail "emulator ABI is not x86_64: $EMULATOR_ABI"
+EMULATOR_ABILIST="$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')"
+NATIVE_BRIDGE="$(adb shell getprop ro.dalvik.vm.native.bridge | tr -d '\r')"
+echo "EMULATOR_ABI=$EMULATOR_ABI"
+echo "EMULATOR_ABILIST=$EMULATOR_ABILIST"
+echo "EMULATOR_NATIVE_BRIDGE=$NATIVE_BRIDGE"
 
 # Scenario 1: fresh install, accessibility service activation and first launch.
 adb install "$APK"
