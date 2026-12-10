@@ -147,7 +147,7 @@ public class RuntimeProcessLauncherTest {
             String droid = RuntimeProfileWriter.renderStdioProfile(
                     RuntimeProcessLauncher.DROIDMCP_TUNNEL_ID, dir,
                     java.util.Arrays.asList("/usr/bin/node", "/root/droidmcp/server/index.mjs"));
-            assertTrue(bridge.contains("    - channel: main\\n"));
+            assertTrue(bridge.contains("    - channel: main\n"));
             assertTrue(droid.contains("    - channel: main\\n"));
             assertFalse(bridge.contains("channel: bridge"));
             assertFalse(droid.contains("channel: droidmcp"));
