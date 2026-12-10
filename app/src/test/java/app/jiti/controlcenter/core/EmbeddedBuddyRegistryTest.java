@@ -24,6 +24,8 @@ public final class EmbeddedBuddyRegistryTest {
         ComponentRegistry registry = EmbeddedBuddyRegistry.create();
         assertTrue(registry.get("rea-android").title.contains("inside Buddy main tunnel"));
         assertTrue(registry.get("remote-tunnel-rea").title.contains("Legacy"));
+        assertTrue(registry.get("rea-android").dependencies.contains("rea-mcp"));
+        assertFalse(registry.get("buddy-tunnel").dependencies.contains("rea-android"));
         assertEquals(3, EmbeddedTunnelTopology.activeProfiles().size());
         assertFalse(EmbeddedTunnelTopology.isActiveTunnelId(
                 EmbeddedTunnelTopology.LEGACY_REA_ANDROID_TUNNEL_ID));
@@ -34,11 +36,22 @@ public final class EmbeddedBuddyRegistryTest {
         java.util.LinkedHashSet<String> selected = new java.util.LinkedHashSet<>();
         selected.add("rea-bridge");
         selected.add("droidmcp");
+        selected.add("rea-android");
         selected.add("buddy-tunnel");
         java.util.List<String> order = DependencyPlanner.startupOrder(registry, selected);
         assertTrue(order.indexOf("rea-bridge") < order.indexOf("droidmcp"));
         assertTrue(order.indexOf("droidmcp") < order.indexOf("rea-android"));
         assertTrue(order.indexOf("rea-android") < order.indexOf("buddy-tunnel"));
+    }
+
+    @Test public void reaRestartDoesNotRestartBuddyMainTunnel() {
+        ComponentRegistry registry = EmbeddedBuddyRegistry.create();
+        java.util.LinkedHashSet<String> failed = new java.util.LinkedHashSet<>();
+        failed.add("rea-android");
+        DependencyPlanner.RestartPlan plan = DependencyPlanner.restartPlan(registry, failed);
+        assertTrue(plan.affectedComponents.contains("rea-android"));
+        assertFalse(plan.affectedComponents.contains("buddy-tunnel"));
+        assertFalse(plan.startOrder.contains("buddy-tunnel"));
     }
 
     @Test public void monitorAndProcessControllerBelongToBuddy() {

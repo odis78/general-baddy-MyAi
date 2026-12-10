@@ -588,7 +588,7 @@ final class JitiRuntimeController {
     }
 
     private Set<String> selectedProfiles() {
-        return new LinkedHashSet<>(Arrays.asList("rea-bridge", "droidmcp", "buddy-tunnel"));
+        return new LinkedHashSet<>(Arrays.asList("rea-bridge", "droidmcp", "rea-android", "buddy-tunnel"));
     }
 
     private void record(String id, ComponentStatus status, int pid, String detail) {

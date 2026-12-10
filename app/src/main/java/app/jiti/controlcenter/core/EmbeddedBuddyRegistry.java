@@ -62,8 +62,6 @@ public final class EmbeddedBuddyRegistry {
                 dependencies.clear();
                 dependencies.add("buddy-linux");
                 dependencies.add("rea-mcp");
-            } else if ("buddy-tunnel".equals(source.id)) {
-                dependencies.add("rea-android");
             }
             adapted.add(new ComponentSpec(source.id, title, source.category, detail, evidence,
                     dependencies, source.controllable, source.endpoint));
