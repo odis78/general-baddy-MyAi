@@ -66,6 +66,7 @@ final class JitiRuntimeController {
     private final CommandGate commandGate;
     private volatile boolean autoRecovery;
     private volatile boolean desiredRunning;
+    private volatile boolean cancelRequested;
     private volatile boolean closed;
 
     JitiRuntimeController(Context context) {
@@ -92,6 +93,7 @@ final class JitiRuntimeController {
     }
 
     void startAll(Listener listener) {
+        cancelRequested = false;
         desiredRunning = true;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
         submit(listener, () -> {
@@ -129,7 +131,7 @@ final class JitiRuntimeController {
             List<String> plan = DependencyPlanner.startupOrder(registry, selectedProfiles());
             boolean allReady = true;
             for (String id : plan) {
-                if (closed || Thread.currentThread().isInterrupted()) return false;
+                if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
                 if ("rea-bridge".equals(id)) {
                     allReady &= startProfile("rea-bridge", listener);
                 } else if ("droidmcp".equals(id)) {
@@ -146,6 +148,7 @@ final class JitiRuntimeController {
     }
 
     void restartAll(Listener listener) {
+        cancelRequested = true;
         submit(listener, () -> {
             stopAllInternal(listener);
             return startAllInline(listener);
@@ -153,6 +156,7 @@ final class JitiRuntimeController {
     }
 
     void stopAll(Listener listener) {
+        cancelRequested = true;
         desiredRunning = false;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, false).apply();
         submit(listener, () -> {
@@ -170,6 +174,7 @@ final class JitiRuntimeController {
     }
 
     private boolean startAllInline(Listener listener) throws Exception {
+        cancelRequested = false;
         desiredRunning = true;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
         requireBuddyMcp();
@@ -301,7 +306,7 @@ final class JitiRuntimeController {
     private boolean awaitReady(String id, File runtimeDir, int expectedTools, Listener listener) {
         File health = new File(runtimeDir, "health.url");
         long deadline = System.currentTimeMillis() + PROFILE_WAIT_MS;
-        while (!closed && System.currentTimeMillis() < deadline) {
+        while (!closed && !cancelRequested && System.currentTimeMillis() < deadline) {
             Process process = ownedProcesses.get(id);
             if (process != null && !process.isAlive()) {
                 record(id, ComponentStatus.ERROR, readPid(runtimeDir), "Tunnel Client process exited before READY");
@@ -500,7 +505,7 @@ final class JitiRuntimeController {
     }
 
     private void monitorCycle() {
-        if (closed || !desiredRunning) return;
+        if (closed || !desiredRunning || cancelRequested) return;
         checkAllInternal();
         if (!autoRecovery) return;
         for (String id : Arrays.asList("rea-bridge", "droidmcp", "buddy-tunnel")) {
@@ -598,6 +603,7 @@ final class JitiRuntimeController {
     void shutdown() {
         if (closed) return;
         closed = true;
+        cancelRequested = true;
         monitor.shutdownNow();
         worker.shutdownNow();
         Thread cleanup = new Thread(this::signalAllOwnedForShutdown, "jiti-shutdown");
