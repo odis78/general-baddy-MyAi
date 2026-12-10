@@ -91,6 +91,8 @@ final class RuntimeProcessLauncher {
 
     static Process startBridgeConfigured(Context context) throws Exception {
         Context app = context.getApplicationContext();
+        // Bridge imports the pinned REA source tree; verify/repair that checkout before using /root/rea-source.
+        ReaRuntimeInstaller.ensureSourceCheckout(app);
         Map<String, String> guestEnvironment = new java.util.LinkedHashMap<>();
         guestEnvironment.put("BUDDY_BRIDGE_REA_ROOT", "/root/rea-source");
         guestEnvironment.put("BUDDY_ANDROID_PACKAGE", app.getPackageName());
