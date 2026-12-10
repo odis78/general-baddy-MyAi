@@ -28,6 +28,18 @@ public final class EmbeddedBuddyRegistryTest {
                 EmbeddedTunnelTopology.LEGACY_REA_ANDROID_TUNNEL_ID));
     }
 
+    @Test public void plannerPreservesBridgeDroidThenReaChannelThenBuddyMainOrder() {
+        ComponentRegistry registry = EmbeddedBuddyRegistry.create();
+        java.util.LinkedHashSet<String> selected = new java.util.LinkedHashSet<>();
+        selected.add("rea-bridge");
+        selected.add("droidmcp");
+        selected.add("buddy-tunnel");
+        java.util.List<String> order = DependencyPlanner.startupOrder(registry, selected);
+        assertTrue(order.indexOf("rea-bridge") < order.indexOf("droidmcp"));
+        assertTrue(order.indexOf("droidmcp") < order.indexOf("rea-android"));
+        assertTrue(order.indexOf("rea-android") < order.indexOf("buddy-tunnel"));
+    }
+
     @Test public void monitorAndProcessControllerBelongToBuddy() {
         ComponentRegistry registry = EmbeddedBuddyRegistry.create();
         assertTrue(registry.get("jiti-monitor-service").title.contains("inside BuddyService"));
