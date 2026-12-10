@@ -109,7 +109,12 @@ jobs:
             cp /work/app/src/main/assets/runtime/rea_tools_list_probe.mjs /root/rea/scripts/rea_tools_list_probe.mjs
             cd /root/rea
             npm ci --omit=dev --no-audit --no-fund
+            set +e
             REA_ROOT=/root/rea REA_MCP_INPUT_SCHEMA_PROFILE=compact REA_MCP_OUTPUT_SCHEMA_PROFILE=off REA_MCP_MAX_RESPONSE_BYTES=10485760 node scripts/rea.mjs mcp doctor --format json > /work/dist/rea-mcp-doctor.json
+            DOCTOR_EXIT=$?
+            set -e
+            node -e 'const r=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")); console.log(JSON.stringify({healthy:r.healthy,server:r.server,inventory:r.inventory,identity:r.identity,request_flow:r.request_flow,checks:r.checks},null,2))' /work/dist/rea-mcp-doctor.json
+            test "$DOCTOR_EXIT" -eq 0
             node /work/scripts/verify_rea_mcp_doctor.mjs /work/dist/rea-mcp-doctor.json
             node /root/rea/scripts/rea_tools_list_probe.mjs /root/rea/scripts/rea.mjs > /work/dist/rea-mcp-tools-probe.json
             git clone --depth 1 --branch rea-agents-6.5.0 https://github.com/morluto/rea.git /root/rea-source
