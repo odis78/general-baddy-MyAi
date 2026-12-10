@@ -100,6 +100,6 @@ grep -Fq 'args.confirmed !== true' "$BRIDGE"
 test "$(sha256sum "$BRIDGE" | awk '{print $1}')" = "de8b033446e82b3e54570d681151cae5a8df2ef16e22f5d9bcc2757ecd0bb292"
 test "$(sha256sum "$DROID" | awk '{print $1}')" = "75156254216e1b524d9e5eaac03fe113b432529a9bd1009e8698558c8d03a265"
 test "$(sha256sum app/src/main/assets/runtime/rea-package-lock.json | awk '{print $1}')" = "0482085372c563c99b32519f51339eb280adc2bd83efdba6a8efd7cd4a49e9f0"
-test "$(sha256sum app/src/main/assets/runtime/rea_tools_list_probe.mjs | awk '{print $1}')" = "e5c2d2776e6179925da832d7c1176ecd26f0434c3182d9e8686e6bd8f13f469d"
+test "$(sha256sum app/src/main/assets/runtime/rea_tools_list_probe.mjs | awk '{print $1}')" = "f07c976c693e933a7c8b7e418fb609e1c4f7be231c0381bc81f31e5aa5368ec4"
 
 echo "Buddy internal runtime source and asset checks passed."
