@@ -398,7 +398,7 @@ final class RuntimeProcessLauncher {
                 if (args.length < 4 || !binary.getAbsolutePath().equals(args[0])
                         || !"run".equals(args[1]) || !"--config".equals(args[2])
                         || !config.getAbsolutePath().equals(args[3])) continue;
-                if (!processUidMatches(entry, android.os.Process.myUid())) continue;
+                if (!processUidMatches(entry, expectedUid)) continue;
                 String startTime = processStartTime(entry);
                 String executable = new File(entry, "exe").getCanonicalPath();
                 if (found != null) throw new IllegalStateException("Multiple matching Tunnel Client processes found; refusing to choose an owner");
