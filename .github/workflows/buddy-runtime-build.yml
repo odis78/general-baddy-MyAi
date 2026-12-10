@@ -202,7 +202,7 @@ jobs:
   android-emulator-smoke:
     name: Install and launch Buddy on an ARM64 Android emulator
     needs: [android-apk]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
@@ -224,7 +224,7 @@ jobs:
           profile: pixel_2
           emulator-boot-timeout: 900
           disable-linux-hw-accel: true
-          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect -accel off
           disable-animations: true
           script: |
             set -euo pipefail
