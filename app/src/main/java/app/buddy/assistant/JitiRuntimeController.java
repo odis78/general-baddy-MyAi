@@ -600,11 +600,29 @@ final class JitiRuntimeController {
         closed = true;
         monitor.shutdownNow();
         worker.shutdownNow();
-        Thread cleanup = new Thread(() -> {
-            try { worker.awaitTermination(2500, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) { }
-            try { stopAllInternal(null); } catch (Exception ignored) { }
-        }, "jiti-shutdown");
+        Thread cleanup = new Thread(this::signalAllOwnedForShutdown, "jiti-shutdown");
+        cleanup.setDaemon(false);
         cleanup.start();
-        try { cleanup.join(3000); } catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+    }
+
+    /** Fast best-effort SIGTERM only; no waits or force-kills on Android's service-destroy path. */
+    private void signalAllOwnedForShutdown() {
+        List<String> order = DependencyPlanner.shutdownOrder(registry, selectedProfiles());
+        for (String id : order) {
+            String directory;
+            String configName;
+            if ("buddy-tunnel".equals(id)) {
+                directory = "tunnel-client"; configName = "buddy-myai.yaml";
+            } else if ("droidmcp".equals(id)) {
+                directory = "droidmcp-tunnel"; configName = "stdio-mcp.yaml";
+            } else if ("rea-bridge".equals(id)) {
+                directory = "bridge-tunnel"; configName = "stdio-mcp.yaml";
+            } else continue;
+            File runtimeDir = new File(app.getFilesDir(), "runtime/" + directory);
+            ProcessIdentity identity = readOwnedIdentity(runtimeDir, new File(runtimeDir, configName));
+            if (identity == null) continue;
+            try { Os.kill(identity.pid, OsConstants.SIGTERM); }
+            catch (Exception ignored) { }
+        }
     }
 }
