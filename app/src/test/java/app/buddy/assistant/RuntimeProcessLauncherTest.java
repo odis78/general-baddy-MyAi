@@ -138,6 +138,24 @@ public class RuntimeProcessLauncherTest {
         }
     }
 
+    @Test public void separateHelperProfilesUseRequiredMainChannel() throws Exception {
+        File dir = Files.createTempDirectory("buddy-helper-profile-test").toFile();
+        try {
+            String bridge = RuntimeProfileWriter.renderStdioProfile(
+                    RuntimeProcessLauncher.BRIDGE_TUNNEL_ID, dir,
+                    java.util.Arrays.asList("/usr/bin/node", "/root/bridge/server/index.mjs"));
+            String droid = RuntimeProfileWriter.renderStdioProfile(
+                    RuntimeProcessLauncher.DROIDMCP_TUNNEL_ID, dir,
+                    java.util.Arrays.asList("/usr/bin/node", "/root/droidmcp/server/index.mjs"));
+            assertTrue(bridge.contains("    - channel: main\\n"));
+            assertTrue(droid.contains("    - channel: main\\n"));
+            assertFalse(bridge.contains("channel: bridge"));
+            assertFalse(droid.contains("channel: droidmcp"));
+        } finally {
+            dir.delete();
+        }
+    }
+
     @Test public void preservesExistingHelperTunnelIdentities() {
         assertEquals("tunnel_6ae28b8f01788191b42901f090964502", RuntimeProcessLauncher.BRIDGE_TUNNEL_ID);
         assertEquals("tunnel_6af1637e86788191aa429d5518d41938", RuntimeProcessLauncher.DROIDMCP_TUNNEL_ID);
