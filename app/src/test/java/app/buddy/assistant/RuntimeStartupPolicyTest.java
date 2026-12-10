@@ -4,9 +4,9 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class RuntimeStartupPolicyTest {
-    @Test public void defersCombinedMainProfileUntilReaIsReadyAndLegacyRouteIsFree() {
-        assertTrue(RuntimeStartupPolicy.deferMainUntilReaReady(true, false, false));
-        assertTrue(RuntimeStartupPolicy.deferMainUntilReaReady(true, true, true));
+    @Test public void optionalReaChannelNeverBlocksMainBuddyTunnel() {
+        assertFalse(RuntimeStartupPolicy.deferMainUntilReaReady(true, false, false));
+        assertFalse(RuntimeStartupPolicy.deferMainUntilReaReady(true, true, true));
         assertFalse(RuntimeStartupPolicy.deferMainUntilReaReady(true, true, false));
         assertFalse(RuntimeStartupPolicy.deferMainUntilReaReady(false, false, false));
     }
