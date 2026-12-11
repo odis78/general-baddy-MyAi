@@ -120,6 +120,11 @@ public final class JitiRuntimeController {
     }
 
     public void stopBuddyTunnel(Listener listener, boolean userConfirmed) {
+        if (userConfirmed) {
+            desiredRunning = false;
+            app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, false).apply();
+            event("system", "DESIRED_RUNNING", "Full-stack auto-recovery disabled because the user explicitly stopped the Buddy main tunnel");
+        }
         submit(listener, () -> {
             if (!userConfirmed) {
                 record("buddy-tunnel", ComponentStatus.BLOCKED, readPid(
