@@ -96,7 +96,7 @@ jobs:
           if-no-files-found: error
 
   android-cgo-dns-probe:
-    name: Probe Android ARM64 CGO Tunnel Client build (diagnostic only)
+    name: Build pinned Tunnel Client 0.0.19 Android ARM64 CGO runtime
     runs-on: ubuntu-latest
     needs: [source-audit]
     steps:
@@ -142,8 +142,15 @@ jobs:
           ! grep -E 'libc\.so\.6|libpthread\.so|ld-linux|/usr/lib/' dist/android-elf-dynamic.txt
           grep -E 'Shared library: \[libc\.so\]' dist/android-elf-dynamic.txt
           test -x dist/tunnel-client-android-arm64
-          sha256sum dist/tunnel-client-android-arm64
-          echo 'ANDROID_CGO_DNS_PROBE=COMPILED_AND_ELF_CHECKED'
+          echo '233d63e32c7af485fe7697715d98c4c035a8bf31a66ad42d2f9e74ad37ce7c3c  dist/tunnel-client-android-arm64' | sha256sum --check
+          cp dist/tunnel-client-android-arm64 dist/tunnel-client-runtime
+          chmod 755 dist/tunnel-client-runtime
+          echo 'ANDROID_CGO_RUNTIME=ELF_AND_SHA256_VERIFIED'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tunnel-client-0.0.19-android-arm64
+          path: dist/tunnel-client-runtime
+          if-no-files-found: error
   rea-alpine-smoke:
     name: Verify REA 6.5.0, Bridge and DroidMCP on Alpine ARM64
     runs-on: ubuntu-24.04-arm
@@ -210,7 +217,7 @@ jobs:
 
   android-apk:
     name: Build and verify embedded Buddy APK
-    needs: [source-audit, tunnel-client-runtime, rea-alpine-smoke]
+    needs: [source-audit, android-cgo-dns-probe, rea-alpine-smoke]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -218,7 +225,7 @@ jobs:
           submodules: true
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
-          name: tunnel-client-0.0.19-arm64
+          name: tunnel-client-0.0.19-android-arm64
           path: dist
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
@@ -229,7 +236,9 @@ jobs:
           set -euo pipefail
           mkdir -p app/src/main/assets/runtime app/src/main/jniLibs/arm64-v8a
           echo '531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699  rea-dist/rea-agents-6.5.0.tgz' | sha256sum --check
-          echo 'f7c651958ffebf6e495d72f1406ee7603b6ebab3b77c211f9071e4b54904fb0e  dist/tunnel-client-runtime' | sha256sum --check
+          echo '233d63e32c7af485fe7697715d98c4c035a8bf31a66ad42d2f9e74ad37ce7c3c  dist/tunnel-client-runtime' | sha256sum --check
+          readelf -l dist/tunnel-client-runtime | grep -F '/system/bin/linker64'
+          readelf -d dist/tunnel-client-runtime | grep -F 'Shared library: [libc.so]'
           cp rea-dist/rea-agents-6.5.0.tgz app/src/main/assets/runtime/
           cp dist/tunnel-client-runtime app/src/main/jniLibs/arm64-v8a/libtunnel-client.so
           chmod 755 app/src/main/jniLibs/arm64-v8a/libtunnel-client.so
@@ -256,7 +265,10 @@ jobs:
           "$TOOLS/apksigner" verify --verbose "$APK"
           unzip -Z1 "$APK" | grep -Fx 'lib/arm64-v8a/libtunnel-client.so'
           unzip -Z1 "$APK" | grep -Fx 'assets/runtime/rea-agents-6.5.0.tgz'
-          unzip -p "$APK" lib/arm64-v8a/libtunnel-client.so | sha256sum | grep -F 'f7c651958ffebf6e495d72f1406ee7603b6ebab3b77c211f9071e4b54904fb0e'
+          unzip -p "$APK" lib/arm64-v8a/libtunnel-client.so > dist/apk-tunnel-client
+          sha256sum dist/apk-tunnel-client | grep -F '233d63e32c7af485fe7697715d98c4c035a8bf31a66ad42d2f9e74ad37ce7c3c'
+          readelf -l dist/apk-tunnel-client | grep -F '/system/bin/linker64'
+          readelf -d dist/apk-tunnel-client | grep -F 'Shared library: [libc.so]'
           unzip -p "$APK" assets/runtime/rea-agents-6.5.0.tgz | sha256sum | grep -F '531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699'
           unzip -p "$APK" assets/runtime/rea-package-lock.json | sha256sum | grep -F '0482085372c563c99b32519f51339eb280adc2bd83efdba6a8efd7cd4a49e9f0'
           unzip -p "$APK" assets/runtime/rea_tools_list_probe.mjs | sha256sum | grep -F 'f07c976c693e933a7c8b7e418fb609e1c4f7be231c0381bc81f31e5aa5368ec4'
