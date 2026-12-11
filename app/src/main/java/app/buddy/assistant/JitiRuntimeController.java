@@ -122,6 +122,7 @@ public final class JitiRuntimeController {
     }
 
     public void startBuddyTunnel(Listener listener) {
+        cancelRequested = false;
         submit(listener, () -> {
             setProfileDesired("buddy-tunnel", true);
             return startProfile("buddy-tunnel", listener);
@@ -150,6 +151,7 @@ public final class JitiRuntimeController {
                         "Restart requires explicit confirmation and one of the three fixed embedded profiles");
                 return false;
             }
+            cancelRequested = false;
             setProfileDesired(id, true);
             stopProfile(id, listener, true);
             RuntimeSnapshot stopped = store.snapshot(id);
