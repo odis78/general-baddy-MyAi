@@ -21,8 +21,6 @@ import android.widget.TextView;
 import android.widget.Switch;
 
 import java.text.SimpleDateFormat;
-import java.io.BufferedReader;
-import java.io.FileReader;
 import java.util.List;
 import java.util.Date;
 import java.util.HashMap;
