@@ -119,12 +119,13 @@ public final class JitiRuntimeController {
     }
 
     public void startBuddyTunnel(Listener listener) {
-        setProfileDesired("buddy-tunnel", true);
-        submit(listener, () -> startProfile("buddy-tunnel", listener));
+        submit(listener, () -> {
+            setProfileDesired("buddy-tunnel", true);
+            return startProfile("buddy-tunnel", listener);
+        });
     }
 
     public void stopBuddyTunnel(Listener listener, boolean userConfirmed) {
-        if (userConfirmed) setProfileDesired("buddy-tunnel", false);
         submit(listener, () -> {
             if (!userConfirmed) {
                 record("buddy-tunnel", ComponentStatus.BLOCKED, readPid(
@@ -132,6 +133,7 @@ public final class JitiRuntimeController {
                         "Buddy tunnel stop requires explicit user confirmation");
                 return false;
             }
+            setProfileDesired("buddy-tunnel", false);
             stopProfile("buddy-tunnel", listener, true);
             RuntimeSnapshot snapshot = store.snapshot("buddy-tunnel");
             return snapshot != null && snapshot.status == ComponentStatus.STOPPED;
