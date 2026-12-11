@@ -44,6 +44,12 @@ jobs:
           grep -F 'exitCode == 0 && internalError == -1' app/src/main/java/app/buddy/assistant/BuddyRuntimeAdapter.java
           ! grep -E 'ProcessBuilder|Runtime\.exec' app/src/main/java/app/buddy/assistant/BuddyRuntimeAdapter.java
           grep -F 'BuddyRuntimeAdapter.runEnvironmentAudit(this)' app/src/main/java/app/buddy/assistant/JitiControlCenterActivity.java
+          grep -F 'REA_CHANNEL_STATUS' app/src/main/java/app/buddy/assistant/BuddyRuntimeAdapter.java
+          grep -F 'category = "MCP channel"' app/src/main/java/app/jiti/controlcenter/core/EmbeddedBuddyRegistry.java
+          grep -F 'category = "Legacy conflict identity"' app/src/main/java/app/jiti/controlcenter/core/EmbeddedBuddyRegistry.java
+          grep -F 'diagnosticStore = new EventStore(getApplicationContext())' app/src/main/java/app/buddy/assistant/JitiControlCenterActivity.java
+          grep -F 'diagnosticStore.close()' app/src/main/java/app/buddy/assistant/JitiControlCenterActivity.java
+          grep -F 'SKIPPED: legacy unauthenticated 401 challenge' app/src/main/java/app/buddy/assistant/BuddyRuntimeAdapter.java
           test -f app/src/test/java/app/buddy/assistant/BuddyRuntimeAdapterTest.java
           grep -F 'boundsDiagnosticOutputAndMarksTruncation' app/src/test/java/app/buddy/assistant/BuddyRuntimeAdapterTest.java
           ! grep -F 'com.termux.permission.RUN_COMMAND' app/src/main/AndroidManifest.xml

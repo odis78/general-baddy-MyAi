@@ -43,7 +43,7 @@ final class BuddyRuntimeAdapter {
         BUDDY_TUNNEL_HEALTH,
         BRIDGE_TUNNEL_HEALTH,
         DROIDMCP_TUNNEL_HEALTH,
-        REA_ANDROID_TUNNEL_HEALTH,
+        REA_CHANNEL_STATUS,
         BUDDY_MCP_LISTENER_CHALLENGE,
         PROCESS_LIST,
         PROCESS_EXECUTABLE,
@@ -135,7 +135,7 @@ final class BuddyRuntimeAdapter {
                 Operation.BUDDY_TUNNEL_HEALTH,
                 Operation.BRIDGE_TUNNEL_HEALTH,
                 Operation.DROIDMCP_TUNNEL_HEALTH,
-                Operation.REA_ANDROID_TUNNEL_HEALTH,
+                Operation.REA_CHANNEL_STATUS,
                 Operation.PROCESS_LIST,
                 Operation.PROCESS_EXECUTABLE,
                 Operation.PROCESS_CMDLINE
@@ -270,7 +270,7 @@ final class BuddyRuntimeAdapter {
                 return "buddy-tunnel";
             case BRIDGE_TUNNEL_HEALTH: return "rea-bridge";
             case DROIDMCP_TUNNEL_HEALTH: return "droidmcp";
-            case REA_ANDROID_TUNNEL_HEALTH: return "rea-android";
+            case REA_CHANNEL_STATUS: return "rea-android";
             default: return "system";
         }
     }
