@@ -95,6 +95,53 @@ jobs:
           path: dist/tunnel-client-runtime
           if-no-files-found: error
 
+  android-cgo-dns-probe:
+    name: Probe Android ARM64 CGO Tunnel Client build (diagnostic only)
+    runs-on: ubuntu-latest
+    needs: [source-audit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install pinned Android NDK
+        run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" >/dev/null
+          test -x "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: openai/tunnel-client
+          ref: 01d67bb4da0d8359b808b4761f8db171ab682cd7
+          path: tunnel-client
+      - name: Apply the exact production runtime hardening patch
+        run: python3 scripts/patch_tunnel_client_runtime.py tunnel-client
+      - name: Cross-compile Android ARM64 binary and test packages
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          docker run --rm --cap-drop=SYS_PTRACE \
+            -v "$PWD/tunnel-client:/src" \
+            -v "$PWD/dist:/out" \
+            -v "$ANDROID_HOME/ndk/27.2.12479018:/ndk:ro" \
+            -w /src golang:1.27.3 sh -c '
+              set -eux
+              export CGO_ENABLED=1 GOOS=android GOARCH=arm64
+              export CC=/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang
+              go test -mod=readonly -c -o /out/client-runtime.test ./cmd/client-runtime
+              go build -mod=readonly -trimpath -buildvcs=false \
+                -ldflags "-X github.com/openai/tunnel-client/pkg/version.Flavor=runtime -X github.com/openai/tunnel-client/pkg/version.GitSHA=01d67bb4da0d8359b808b4761f8db171ab682cd7 -X github.com/openai/tunnel-client/pkg/version.BuildFlags=-trimpath,-buildvcs=false" \
+                -o /out/tunnel-client-android-arm64 ./cmd/client-runtime
+            '
+      - name: Verify Android ELF format and dynamic dependencies
+        run: |
+          set -euo pipefail
+          file dist/tunnel-client-android-arm64
+          readelf -h dist/tunnel-client-android-arm64 | grep -E 'Class:.*ELF64|Machine:.*AArch64'
+          readelf -l dist/tunnel-client-android-arm64 | grep -F '/system/bin/linker64'
+          readelf -d dist/tunnel-client-android-arm64 | tee dist/android-elf-dynamic.txt
+          ! grep -E 'libc\.so\.6|libpthread\.so|ld-linux|/usr/lib/' dist/android-elf-dynamic.txt
+          grep -E 'Shared library: \[libc\.so\]' dist/android-elf-dynamic.txt
+          test -x dist/tunnel-client-android-arm64
+          sha256sum dist/tunnel-client-android-arm64
+          echo 'ANDROID_CGO_DNS_PROBE=COMPILED_AND_ELF_CHECKED'
   rea-alpine-smoke:
     name: Verify REA 6.5.0, Bridge and DroidMCP on Alpine ARM64
     runs-on: ubuntu-24.04-arm
