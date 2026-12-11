@@ -304,6 +304,87 @@ public class RuntimeHealthProbeTest {
         }
     }
 
+
+    @Test public void acceptsHttpStreamableMainChannelAfterSuccessfulStartupProbe() throws Exception {
+        File dir = Files.createTempDirectory("buddy-http-mcp-health-test").toFile();
+        String now = Instant.now().toString();
+        String body = "{\"schema_version\":1,\"component\":\"mcp\",\"status\":\"unknown\",\"state\":\"not_observed\",\"limited\":false,"
+                + "\"details\":{\"channel\":\"main\",\"transport\":\"http-streamable\",\"evidence\":\"unsupported_transport\","
+                + "\"startup_probe\":{\"state\":\"succeeded\",\"observed_at\":\"" + now + "\"}}}";
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Thread responder = respondOnce(server, body);
+            File url = new File(dir, "health.url");
+            Files.write(url.toPath(), ("http://127.0.0.1:" + server.getLocalPort()).getBytes(StandardCharsets.UTF_8));
+            assertTrue(RuntimeHealthProbe.isMcpDiscovered(url, 0));
+            assertFalse(RuntimeHealthProbe.isMcpDiscovered(url, 5));
+            responder.join(2000);
+        } finally {
+            new File(dir, "health.url").delete();
+            dir.delete();
+        }
+    }
+
+    @Test public void rejectsHttpStreamableMainChannelWhileStartupProbeIsPending() throws Exception {
+        File dir = Files.createTempDirectory("buddy-http-mcp-pending-test").toFile();
+        String body = "{\"schema_version\":1,\"component\":\"mcp\",\"status\":\"unknown\",\"state\":\"not_observed\",\"limited\":false,"
+                + "\"details\":{\"channel\":\"main\",\"transport\":\"http-streamable\",\"evidence\":\"unsupported_transport\","
+                + "\"startup_probe\":{\"state\":\"pending\"}}}";
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Thread responder = respondOnce(server, body);
+            File url = new File(dir, "health.url");
+            Files.write(url.toPath(), ("http://127.0.0.1:" + server.getLocalPort()).getBytes(StandardCharsets.UTF_8));
+            assertFalse(RuntimeHealthProbe.isMcpDiscovered(url, 0));
+            responder.join(2000);
+        } finally {
+            new File(dir, "health.url").delete();
+            dir.delete();
+        }
+    }
+
+    @Test public void requiresAcceptedRemoteResponseForHttpStreamableTunnel() throws Exception {
+        File dir = Files.createTempDirectory("buddy-http-remote-health-test").toFile();
+        String now = Instant.now().toString();
+        String body = "{\"schema_version\":1,\"live\":true,\"ready\":true,\"components\":{"
+                + "\"mcp\":{\"status\":\"unknown\",\"state\":\"not_observed\",\"limited\":false,\"details\":{"
+                + "\"channel\":\"main\",\"transport\":\"http-streamable\",\"evidence\":\"unsupported_transport\","
+                + "\"startup_probe\":{\"state\":\"succeeded\",\"observed_at\":\"" + now + "\"}}},"
+                + "\"control-plane\":{\"status\":\"ok\",\"state\":\"idle\",\"details\":{\"consecutive_failures\":0,\"configured_wait_seconds\":30,\"deadline_seconds\":60,\"last_success\":\"" + now + "\"}}}}";
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Thread responder = respondOnce(server, body);
+            File url = new File(dir, "health.url");
+            Files.write(url.toPath(), ("http://127.0.0.1:" + server.getLocalPort()).getBytes(StandardCharsets.UTF_8));
+            assertFalse(RuntimeHealthProbe.isRemoteConnected(url, 0));
+            responder.join(2000);
+        } finally {
+            new File(dir, "health.url").delete();
+            dir.delete();
+        }
+    }
+
+    @Test public void diagnosticsShowHttpToolCatalogAsNotObservedUntilForwardedTraffic() throws Exception {
+        File dir = Files.createTempDirectory("buddy-http-health-diagnostics-test").toFile();
+        String now = Instant.now().toString();
+        String body = "{\"schema_version\":1,\"live\":true,\"ready\":true,\"components\":{"
+                + "\"mcp\":{\"status\":\"unknown\",\"state\":\"not_observed\",\"limited\":false,\"details\":{"
+                + "\"channel\":\"main\",\"transport\":\"http-streamable\",\"evidence\":\"unsupported_transport\","
+                + "\"tools_list\":{\"ok\":false,\"complete\":false,\"partial\":false,\"limited\":false,\"retained_count\":0,\"tool_names\":[]},"
+                + "\"startup_probe\":{\"state\":\"succeeded\",\"observed_at\":\"" + now + "\"}}},"
+                + "\"control-plane\":{\"status\":\"ok\",\"state\":\"idle\",\"details\":{\"last_success\":\"" + now + "\"}}}}";
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Thread responder = respondOnce(server, body);
+            File url = new File(dir, "health.url");
+            Files.write(url.toPath(), ("http://127.0.0.1:" + server.getLocalPort()).getBytes(StandardCharsets.UTF_8));
+            String summary = RuntimeHealthProbe.diagnostics(url);
+            assertTrue(summary.contains("transport=http-streamable"));
+            assertTrue(summary.contains("tools=not-observed"));
+            assertTrue(summary.contains("startupProbe=succeeded"));
+            responder.join(2000);
+        } finally {
+            new File(dir, "health.url").delete();
+            dir.delete();
+        }
+    }
+
     private Thread respondOnce(ServerSocket server, String body) {
         Thread responder = new Thread(() -> {
             try (Socket socket = server.accept()) {
