@@ -115,6 +115,41 @@ final class JitiRuntimeController {
         });
     }
 
+    void startBuddyTunnel(Listener listener) {
+        submit(listener, () -> startProfile("buddy-tunnel", listener));
+    }
+
+    void stopBuddyTunnel(Listener listener, boolean userConfirmed) {
+        submit(listener, () -> {
+            if (!userConfirmed) {
+                record("buddy-tunnel", ComponentStatus.BLOCKED, readPid(
+                        new File(app.getFilesDir(), "runtime/tunnel-client")),
+                        "Buddy tunnel stop requires explicit user confirmation");
+                return false;
+            }
+            stopProfile("buddy-tunnel", listener, true);
+            RuntimeSnapshot snapshot = store.snapshot("buddy-tunnel");
+            return snapshot != null && snapshot.status == ComponentStatus.STOPPED;
+        });
+    }
+
+    void restartProfile(String id, Listener listener, boolean userConfirmed) {
+        submit(listener, () -> {
+            if (!userConfirmed || !("buddy-tunnel".equals(id) || "rea-bridge".equals(id) || "droidmcp".equals(id))) {
+                record(id == null ? "system" : id, ComponentStatus.BLOCKED, 0,
+                        "Restart requires explicit confirmation and one of the three fixed embedded profiles");
+                return false;
+            }
+            stopProfile(id, listener, true);
+            RuntimeSnapshot stopped = store.snapshot(id);
+            if (stopped == null || stopped.status != ComponentStatus.STOPPED) {
+                progress(listener, "Перезапуск отменён: безопасная остановка профиля не подтверждена.");
+                return false;
+            }
+            return startProfile(id, listener);
+        });
+    }
+
     void checkAll(Listener listener) {
         submit(listener, () -> {
             checkAllInternal();

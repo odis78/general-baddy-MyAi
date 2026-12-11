@@ -1,11 +1,17 @@
 package app.buddy.assistant;
 
-import android.os.Bundle;
+import android.Manifest;
 import android.app.AlertDialog;
+import android.app.NotificationManager;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Environment;
 import android.provider.Settings;
-import android.net.Uri;
-import android.content.Intent;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -14,15 +20,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Switch;
 
-import java.io.File;
-import java.io.FileReader;
-import java.io.BufferedReader;
-import java.io.FileInputStream;
-import java.net.HttpURLConnection;
-import java.net.URI;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 import app.jiti.controlcenter.core.ComponentRegistry;
@@ -36,7 +37,7 @@ import app.jiti.controlcenter.core.ToolCatalog;
 import app.jiti.controlcenter.core.ToolSpec;
 import app.jiti.controlcenter.storage.EventStore;
 
-/** JITI Control Center embedded as a Buddy screen. This first adapter is read-only by design. */
+/** Full JITI Control Center screen embedded in Buddy; all runtime actions use the internal Buddy controller. */
 public final class JitiControlCenterActivity extends Screen {
     private static final int BG = 0xFF10151D;
     private static final int CARD = 0xFF1B2430;
@@ -44,39 +45,67 @@ public final class JitiControlCenterActivity extends Screen {
     private static final int MUTED = 0xFF9AA8B8;
     private static final int AMBER = 0xFFFFC46B;
     private static final int GREEN = 0xFF7DD3A7;
+    private static final int REQUEST_NOTIFICATIONS = 4201;
+    private static final long UI_REFRESH_MS = 15_000L;
 
     private final ComponentRegistry registry = app.jiti.controlcenter.core.EmbeddedBuddyRegistry.create();
-    private EventStore store;
+    private final Map<String, TextView> liveStatusViews = new HashMap<>();
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private EventStore eventStore;
     private LinearLayout page;
     private TextView summary;
+    private TextView runtimeStatusView;
+    private TextView buddyControlStatusView;
     private TextView diagnostics;
+    private TextView eventLogView;
+    private Button runtimeCheckButton;
+    private Button monitorStartButton;
+    private Button monitorStopButton;
+    private Button buddyStartButton;
+    private Button buddyStopButton;
+    private Button buddyRestartButton;
     private Button checkButton;
     private Button startButton;
     private Button restartButton;
     private Button stopButton;
-    private Switch autoRecoverySwitch;
     private Button storageAccessButton;
-    private final Map<String, TextView> liveViews = new HashMap<>();
+    private Switch autoRecoverySwitch;
+    private boolean diagnosticsInFlight;
+    private boolean buddyOperationInFlight;
+
+    private final Runnable refreshRunnable = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || isDestroyed()) return;
+            refreshEventLog();
+            refreshLiveStatuses();
+            refreshRuntimeControls();
+            refreshRegistry();
+            uiHandler.postDelayed(this, UI_REFRESH_MS);
+        }
+    };
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        store = new EventStore(this);
+        eventStore = new EventStore(this);
         render();
     }
 
     @Override protected void onResume() {
         super.onResume();
-        if (store != null && page != null) {
-            refreshRegistry();
-            updateControlAvailability();
-            if (storageAccessButton != null) {
-                storageAccessButton.setVisibility(Environment.isExternalStorageManager() ? View.GONE : View.VISIBLE);
-            }
-            JitiRuntimeController controller = currentController();
-            if (controller != null && autoRecoverySwitch != null) {
-                autoRecoverySwitch.setChecked(controller.isAutoRecoveryEnabled());
-            }
-        }
+        refreshAll();
+        uiHandler.removeCallbacks(refreshRunnable);
+        uiHandler.postDelayed(refreshRunnable, UI_REFRESH_MS);
+    }
+
+    @Override protected void onPause() {
+        uiHandler.removeCallbacks(refreshRunnable);
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        uiHandler.removeCallbacksAndMessages(null);
+        if (eventStore != null) eventStore.close();
+        super.onDestroy();
     }
 
     private void render() {
@@ -88,8 +117,8 @@ public final class JitiControlCenterActivity extends Screen {
         scroll.addView(page);
 
         page.addView(text("JITI CONTROL CENTER", 22, FG, true));
-        addTop(page, text("Встроенный реестр инфраструктуры • 0.2.1-alpha", 13, MUTED, false), 5);
-        addCard(page, text("Управление встроено в Buddy. Для работы с Android используется существующая служба специальных возможностей Buddy. Отдельная служба Accessibility и Termux RUN_COMMAND не используются.", 13, AMBER, true), 12);
+        addTop(page, text("Реестр инфраструктуры • встроенная версия Buddy", 13, MUTED, false), 5);
+        addCard(page, text("JITI сохранён внутри Buddy. Существующая Buddy AccessibilityService и Buddy MCP остаются единственными Android/MCP-хостами. Управление туннелями выполняется только внутренним фиксированным runtime-контроллером. Termux RUN_COMMAND не используется.", 13, AMBER, true), 12);
 
         addSection(page, "Управление системой");
         LinearLayout controls = new LinearLayout(this);
@@ -101,10 +130,10 @@ public final class JitiControlCenterActivity extends Screen {
         startButton.setOnClickListener(v -> startAll());
         controls.addView(startButton, matchWrap());
         restartButton = button("Перезапустить всё");
-        restartButton.setOnClickListener(v -> restartAll());
+        restartButton.setOnClickListener(v -> confirmRestartAll());
         controls.addView(restartButton, matchWrap());
         stopButton = button("Остановить всё");
-        stopButton.setOnClickListener(v -> stopAll());
+        stopButton.setOnClickListener(v -> confirmStopAll());
         controls.addView(stopButton, matchWrap());
         autoRecoverySwitch = new Switch(this);
         autoRecoverySwitch.setText("Автовосстановление трёх профилей");
@@ -117,10 +146,43 @@ public final class JitiControlCenterActivity extends Screen {
             if (controller != null) controller.setAutoRecovery(checked);
         });
         addTop(controls, autoRecoverySwitch, 10);
-        summary = text("Команды выполняются единым контроллером внутри BuddyService. Запуск доступен только при активной службе Buddy.", 12, MUTED, false);
         addCard(page, controls, 8);
-        addTop(page, summary, 8);
-        updateControlAvailability();
+        summary = text("Контроллер JITI принадлежит процессу Buddy, а не циклу подключения AccessibilityService.", 12, MUTED, false);
+        addCard(page, summary, 8);
+
+        addSection(page, "Подключение Buddy Runtime");
+        runtimeStatusView = text("Состояние ещё не проверено.", 12, MUTED, false);
+        addCard(page, runtimeStatusView, 8);
+        runtimeCheckButton = button("Безопасная проверка Buddy Runtime");
+        runtimeCheckButton.setOnClickListener(v -> runRuntimeDiagnostics());
+        addCard(page, runtimeCheckButton, 8);
+        Button settings = button("Настройки JITI");
+        settings.setOnClickListener(v -> openAppSettings());
+        addCard(page, settings, 6);
+
+        LinearLayout monitorRow = new LinearLayout(this);
+        monitorStartButton = button("Запустить мониторинг");
+        monitorStartButton.setOnClickListener(v -> requestNotificationAndStart());
+        monitorStopButton = button("Остановить мониторинг");
+        monitorStopButton.setOnClickListener(v -> JitiMonitorService.stop(this));
+        monitorRow.addView(monitorStartButton, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        monitorRow.addView(monitorStopButton, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        addCard(page, monitorRow, 6);
+        addTop(page, text("Фоновый мониторинг использует отдельный foreground service, проверяет состояние каждые 60 секунд и удерживает ограниченный по времени WakeLock. Остановка мониторинга снимает WakeLock.", 11, MUTED, false), 6);
+
+        buddyControlStatusView = text("Управление Buddy Tunnel Client ожидает проверки runtime и запуска мониторинга.", 11, MUTED, false);
+        addCard(page, buddyControlStatusView, 8);
+        LinearLayout buddyRow1 = new LinearLayout(this);
+        buddyStartButton = button("Запустить Buddy");
+        buddyStartButton.setOnClickListener(v -> startBuddyTunnel());
+        buddyStopButton = button("Остановить Buddy");
+        buddyStopButton.setOnClickListener(v -> confirmStopBuddyTunnel());
+        buddyRow1.addView(buddyStartButton, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        buddyRow1.addView(buddyStopButton, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        addCard(page, buddyRow1, 6);
+        buddyRestartButton = button("Перезапустить Buddy");
+        buddyRestartButton.setOnClickListener(v -> confirmRestartBuddyTunnel());
+        addCard(page, buddyRestartButton, 6);
 
         addSection(page, "Внутренний runtime Buddy");
         Button key = button("Настроить Control Plane API Key");
@@ -128,27 +190,22 @@ public final class JitiControlCenterActivity extends Screen {
         addCard(page, key, 8);
         storageAccessButton = button("Разрешить доступ ко всем файлам для DroidMCP");
         storageAccessButton.setOnClickListener(v -> openAllFilesSettings());
-        storageAccessButton.setVisibility(Environment.isExternalStorageManager() ? View.GONE : View.VISIBLE);
         addCard(page, storageAccessButton, 8);
-        addTop(page, text("Это отдельное разрешение Android для чтения файлов. Спецвозможности Buddy его не заменяют. Доступ используется только read-only DroidMCP.", 12, MUTED, false), 6);
-
-        diagnostics = text("Проверка ещё не запускалась.", 12, MUTED, false);
-        addSection(page, "Диагностика");
-        addCard(page, diagnostics, 8);
+        addTop(page, text("Control Plane API Key хранится зашифрованным в Android Keystore. Разрешение доступа ко всем файлам требуется только read-only DroidMCP и не заменяет Buddy Accessibility.", 12, MUTED, false), 6);
 
         addSection(page, "Реестр компонентов (" + registry.all().size() + ")");
         String category = "";
         for (ComponentSpec item : registry.all()) {
             if (!item.category.equals(category)) {
                 category = item.category;
-                addTop(page, text(category.toUpperCase(java.util.Locale.ROOT), 11, MUTED, true), 14);
+                addTop(page, text(category.toUpperCase(Locale.ROOT), 11, MUTED, true), 14);
             }
             addComponentCard(item);
         }
 
         addSection(page, "Каталог MCP-функций (" + ToolCatalog.baseCount()
                 + " базовых + " + ToolCatalog.optionalCount() + " браузерных)");
-        addCard(page, text("Каталог отражает исходный контракт JITI. Базовые и дополнительные функции показаны отдельно; наличие записи в каталоге само по себе не доказывает, что инструмент опубликован текущим Buddy MCP.", 12, MUTED, false), 8);
+        addCard(page, text("Каталог отражает исходный контракт JITI. Базовые и дополнительные функции показаны отдельно. Наличие имени в исходном каталоге не считается доказательством публикации инструмента текущим Buddy MCP: для этого требуется отдельный authenticated tools/list.", 12, MUTED, false), 8);
         String currentToolGroup = "";
         StringBuilder toolNames = new StringBuilder();
         for (ToolSpec tool : ToolCatalog.all()) {
@@ -164,56 +221,86 @@ public final class JitiControlCenterActivity extends Screen {
         }
         if (toolNames.length() > 0) addCard(page, text(toolNames.toString(), 12, FG, false), 6);
 
+        addSection(page, "Диагностика");
+        diagnostics = text("Проверка ещё не запускалась.", 12, MUTED, false);
+        addCard(page, diagnostics, 8);
+
         addSection(page, "Журнал событий");
-        addCard(page, text(buildEventLog(), 11, MUTED, false), 8);
+        eventLogView = text(buildEventLog(), 11, MUTED, false);
+        addCard(page, eventLogView, 8);
         setContentView(scroll);
+        refreshAll();
     }
 
     private void checkAll() {
         JitiRuntimeController controller = currentController();
-        if (controller != null) {
-            checkButton.setEnabled(false);
-            controller.checkAll(new JitiRuntimeController.Listener() {
-                @Override public void onProgress(String message) {
-                    runOnUiThread(() -> diagnostics.setText(message));
-                }
-                @Override public void onFinished(boolean allReady) {
-                    runOnUiThread(() -> {
-                        diagnostics.setText(allReady ? "Все три профиля прошли полную проверку." :
-                                "Проверка завершена. Смотри состояния и журнал ниже.");
-                        checkButton.setEnabled(true);
-                        refreshRegistry();
-                    });
-                }
-            });
+        if (controller == null) {
+            diagnostics.setText("Внутренний контроллер JITI недоступен.");
             return;
         }
-        runReadOnlyLocalDiagnostics();
+        setMainButtons(false);
+        diagnostics.setText("Выполняются read-only проверки всех внутренних компонентов…");
+        controller.checkAll(new JitiRuntimeController.Listener() {
+            @Override public void onProgress(String message) {
+                runOnUiThread(() -> diagnostics.setText(message));
+            }
+            @Override public void onFinished(boolean allReady) {
+                runOnUiThread(() -> {
+                    diagnostics.setText(allReady ? "Все настроенные профили прошли полную проверку." :
+                            "Проверка завершена. Смотри live-состояния и журнал событий.");
+                    setMainButtons(true);
+                    refreshAll();
+                });
+            }
+        });
     }
 
     private void startAll() {
         runControllerAction("start", (controller, listener) -> controller.startAll(listener));
     }
 
-    private void restartAll() {
+    private void confirmRestartAll() {
         new AlertDialog.Builder(this)
                 .setTitle("Перезапустить компоненты?")
-                .setMessage("Buddy сначала остановит принадлежащие ему процессы. Если хотя бы один процесс не завершится после SIGTERM или его идентичность нельзя будет подтвердить, запуск новой последовательности будет отменён.")
+                .setMessage("Buddy остановит только принадлежащие ему процессы с подтверждённой идентичностью. Если хотя бы один процесс не завершится после SIGTERM или его идентичность нельзя будет подтвердить, запуск новой последовательности будет отменён. SIGKILL не используется.")
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Перезапустить", (dialog, which) ->
-                        runControllerAction("restart", (controller, listener) ->
-                                controller.restartAll(listener, true)))
+                        runControllerAction("restart", (controller, listener) -> controller.restartAll(listener, true)))
                 .show();
     }
 
-    private void stopAll() {
+    private void confirmStopAll() {
         new AlertDialog.Builder(this)
                 .setTitle("Остановить компоненты?")
                 .setMessage("Будут остановлены только процессы с подтверждённой идентичностью, принадлежащие Buddy. Используется SIGTERM. Если процесс не завершится, он останется отмеченным как ошибка, без принудительного SIGKILL.")
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Остановить", (dialog, which) ->
-                        runControllerAction("stop", (controller, listener) ->
-                                controller.stopAll(listener, true)))
+                        runControllerAction("stop", (controller, listener) -> controller.stopAll(listener, true)))
+                .show();
+    }
+
+    private void startBuddyTunnel() {
+        runControllerAction("Buddy Tunnel start", (controller, listener) -> controller.startBuddyTunnel(listener));
+    }
+
+    private void confirmStopBuddyTunnel() {
+        new AlertDialog.Builder(this)
+                .setTitle("Остановить Buddy Tunnel Client?")
+                .setMessage("Будет отправлен SIGTERM только процессу с повторно подтверждёнными PID, executable и конфигурацией Buddy. При неуспешной проверке сигнал не отправляется. SIGKILL запрещён.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Остановить", (dialog, which) ->
+                        runControllerAction("Buddy Tunnel stop", (controller, listener) -> controller.stopBuddyTunnel(listener, true)))
+                .show();
+    }
+
+    private void confirmRestartBuddyTunnel() {
+        new AlertDialog.Builder(this)
+                .setTitle("Перезапустить Buddy Tunnel Client?")
+                .setMessage("Сначала выполняется безопасная остановка с SIGTERM и проверкой идентичности. Новый процесс запускается только после подтверждения STOPPED.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Перезапустить", (dialog, which) ->
+                        runControllerAction("Buddy Tunnel restart",
+                                (controller, listener) -> controller.restartProfile("buddy-tunnel", listener, true)))
                 .show();
     }
 
@@ -222,35 +309,114 @@ public final class JitiControlCenterActivity extends Screen {
     }
 
     private void runControllerAction(String action, ControllerAction operation) {
-        JitiRuntimeController controller = currentController();
-        if (controller == null) {
-            summary.setText("Buddy AccessibilityService не подключён. Сначала включи существующую службу Buddy.");
+        if (buddyOperationInFlight) {
+            diagnostics.setText("Операция уже выполняется. Повторная команда заблокирована.");
             return;
         }
-        setActionButtons(false);
+        JitiRuntimeController controller = currentController();
+        if (controller == null) {
+            summary.setText("Внутренний JITI controller недоступен.");
+            return;
+        }
+        buddyOperationInFlight = true;
+        setMainButtons(false);
+        refreshRuntimeControls();
         diagnostics.setText("Выполняется: " + action);
         operation.run(controller, new JitiRuntimeController.Listener() {
             @Override public void onProgress(String message) {
-                runOnUiThread(() -> diagnostics.setText(message));
+                runOnUiThread(() -> diagnostics.setText(SecretRedactor.redact(message)));
             }
-            @Override public void onFinished(boolean allReady) {
+            @Override public void onFinished(boolean success) {
                 runOnUiThread(() -> {
-                    if ("stop".equals(action)) {
-                        diagnostics.setText(allReady ? "Все принадлежащие Buddy процессы остановлены безопасно."
-                                : "Остановка завершена не полностью. Неподтверждённые PID сохранены без сигналов.");
-                    } else {
-                        diagnostics.setText(action + (allReady ? ": все профили готовы." :
-                                ": завершено частично или с ошибками. Проверь журнал."));
-                    }
-                    setActionButtons(true);
-                    refreshRegistry();
+                    diagnostics.setText(action + (success ? ": операция подтверждена." :
+                            ": операция завершена не полностью. Проверь live-состояния и журнал."));
+                    buddyOperationInFlight = false;
+                    setMainButtons(true);
+                    refreshAll();
+                    JitiMonitorService.pollNow(JitiControlCenterActivity.this);
                 });
             }
         });
     }
 
-    private JitiRuntimeController currentController() {
-        return ((BuddyApp) getApplication()).jitiRuntimeController();
+    private void runRuntimeDiagnostics() {
+        if (diagnosticsInFlight) return;
+        diagnosticsInFlight = true;
+        runtimeCheckButton.setEnabled(false);
+        diagnostics.setText("Проверяются Buddy Linux, pinned Tunnel Client, Buddy MCP, внутренние профили, health URL и MCP readiness. Секреты не выводятся.");
+        StringBuilder report = new StringBuilder();
+        boolean linux = Linux.installed(this);
+        report.append("Buddy Linux / Alpine: ").append(linux ? "INSTALLED" : "UNAVAILABLE").append('\n');
+        try {
+            java.io.File binary = RuntimeBinaryLocator.locate(this);
+            report.append("Tunnel Client: PINNED • ").append(binary.getName()).append('\n');
+            report.append("Tunnel Client SHA-256: ").append(RuntimeBinaryLocator.EXPECTED_SHA256).append('\n');
+        } catch (Exception error) {
+            report.append("Tunnel Client: UNAVAILABLE • ").append(error.getClass().getSimpleName()).append('\n');
+        }
+        boolean mcp = RuntimeHealthProbe.isBuddyMcpAvailable(this);
+        report.append("Buddy MCP 8766 authenticated initialize/tools/list/ping: ").append(mcp ? "READY" : "NOT READY").append('\n');
+        report.append("Compatibility listener 8765: ").append(RuntimeHealthProbe.isLoopbackPortOpen(8765) ? "OPEN" : "CLOSED").append('\n');
+        boolean keyReady = Secrets.has(this, "tunnel_control_plane_api_key")
+                && Secrets.get(this, "tunnel_control_plane_api_key") != null;
+        report.append("Control Plane API Key: ").append(keyReady ? "ENCRYPTED IN ANDROID KEYSTORE" : "MISSING").append('\n');
+        report.append("REA channel installer: ").append(ReaRuntimeInstaller.isReady(this) ? "LOCAL PROBE READY" : "NOT READY / NOT INSTALLED").append('\n');
+        report.append("Legacy REA tunnel conflict: ").append(LegacyRuntimeConflictDetector.hasLegacyReaConflict() ? "DETECTED, CHANNEL WITHHELD" : "NOT DETECTED").append('\n');
+        JitiRuntimeController controller = currentController();
+        if (controller == null) {
+            diagnostics.setText(report.append("JITI controller: UNAVAILABLE").toString());
+            diagnosticsInFlight = false;
+            runtimeCheckButton.setEnabled(true);
+            return;
+        }
+        controller.checkAll(new JitiRuntimeController.Listener() {
+            @Override public void onProgress(String message) {
+                runOnUiThread(() -> summary.setText(SecretRedactor.redact(message)));
+            }
+            @Override public void onFinished(boolean allReady) {
+                runOnUiThread(() -> {
+                    diagnostics.setText(report.append("Profile check: ").append(allReady ? "ALL READY" : "PARTIAL / NOT READY").toString());
+                    diagnosticsInFlight = false;
+                    runtimeCheckButton.setEnabled(true);
+                    refreshAll();
+                });
+            }
+        });
+    }
+
+    private void requestNotificationAndStart() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFICATIONS);
+            return;
+        }
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager == null || !manager.areNotificationsEnabled()) {
+            Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+            startActivity(intent);
+            return;
+        }
+        JitiMonitorService.start(this);
+        refreshRuntimeControls();
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_NOTIFICATIONS) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                requestNotificationAndStart();
+            } else {
+                log("system", "NOTIFICATION_PERMISSION_DENIED", "Foreground monitoring was not started");
+                refreshEventLog();
+            }
+        }
+    }
+
+    private void openAppSettings() {
+        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + getPackageName()));
+        startActivity(intent);
     }
 
     private void openAllFilesSettings() {
@@ -260,139 +426,112 @@ public final class JitiControlCenterActivity extends Screen {
             startActivity(intent);
         } catch (Exception unavailable) {
             try { startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); }
-            catch (Exception ignored) {
-                diagnostics.setText("Android не открыл экран разрешения доступа ко всем файлам.");
+            catch (Exception ignored) { diagnostics.setText("Android не открыл экран разрешения доступа ко всем файлам."); }
+        }
+    }
+
+    private void checkComponent(String componentId) {
+        JitiRuntimeController controller = currentController();
+        if (controller == null) return;
+        diagnostics.setText("Live-проверка " + componentId + "…");
+        controller.checkAll(new JitiRuntimeController.Listener() {
+            @Override public void onProgress(String message) {
+                runOnUiThread(() -> diagnostics.setText(SecretRedactor.redact(message)));
             }
+            @Override public void onFinished(boolean allReady) {
+                runOnUiThread(() -> {
+                    diagnostics.setText("Live-проверка завершена: " + componentId);
+                    refreshAll();
+                });
+            }
+        });
+    }
+
+    private void confirmRestartComponent(ComponentSpec item) {
+        if (!isRuntimeProfile(item.id)) return;
+        new AlertDialog.Builder(this)
+                .setTitle("Перезапустить " + item.title + "?")
+                .setMessage("Операция ограничена фиксированным профилем. Сначала проверяется идентичность процесса, отправляется SIGTERM, и запуск разрешается только после подтверждённой остановки. SIGKILL не используется.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Перезапустить", (dialog, which) ->
+                        runControllerAction(item.id + " restart",
+                                (controller, listener) -> controller.restartProfile(item.id, listener, true)))
+                .show();
+    }
+
+    private boolean isRuntimeProfile(String id) {
+        return "buddy-tunnel".equals(id) || "rea-bridge".equals(id) || "droidmcp".equals(id);
+    }
+
+    private JitiRuntimeController currentController() {
+        return ((BuddyApp) getApplication()).jitiRuntimeController();
+    }
+
+    private void setMainButtons(boolean enabled) {
+        if (checkButton != null) checkButton.setEnabled(enabled && !buddyOperationInFlight);
+        if (startButton != null) startButton.setEnabled(enabled && !buddyOperationInFlight);
+        if (restartButton != null) restartButton.setEnabled(enabled && !buddyOperationInFlight);
+        if (stopButton != null) stopButton.setEnabled(enabled && !buddyOperationInFlight);
+    }
+
+    private void refreshRuntimeControls() {
+        if (isFinishing() || isDestroyed()) return;
+        boolean linux = Linux.installed(this);
+        boolean binary;
+        try { RuntimeBinaryLocator.locate(this); binary = true; }
+        catch (Exception error) { binary = false; }
+        boolean mcp = RuntimeHealthProbe.isBuddyMcpAvailable(this);
+        boolean monitor = JitiMonitorService.running;
+        boolean key = Secrets.has(this, "tunnel_control_plane_api_key");
+        if (runtimeStatusView != null) {
+            runtimeStatusView.setText("Buddy Linux: " + (linux ? "INSTALLED" : "UNAVAILABLE")
+                    + " • Tunnel Client: " + (binary ? "PINNED" : "UNAVAILABLE")
+                    + " • Buddy MCP: " + (mcp ? "AUTHENTICATED" : "NOT READY")
+                    + " • Control Plane key: " + (key ? "STORED" : "MISSING")
+                    + " • Monitor: " + (monitor ? "RUNNING" : "STOPPED"));
+            runtimeStatusView.setTextColor(linux && binary && mcp ? GREEN : AMBER);
         }
-    }
-
-    private void updateControlAvailability() {
-        boolean enabled = currentController() != null;
-        if (startButton != null) startButton.setEnabled(enabled);
-        if (restartButton != null) restartButton.setEnabled(enabled);
-        if (stopButton != null) stopButton.setEnabled(enabled);
-        if (autoRecoverySwitch != null) autoRecoverySwitch.setEnabled(enabled);
-    }
-
-    private void setActionButtons(boolean enabled) {
-        boolean serviceReady = currentController() != null;
-        if (checkButton != null) checkButton.setEnabled(enabled);
-        if (startButton != null) startButton.setEnabled(enabled && serviceReady);
-        if (restartButton != null) restartButton.setEnabled(enabled && serviceReady);
-        if (stopButton != null) stopButton.setEnabled(serviceReady);
-    }
-
-    private void runReadOnlyLocalDiagnostics() {
-        checkButton.setEnabled(false);
-        diagnostics.setText("Выполняются read-only проверки локальных сервисов, процессов, динамических health URL и MCP-каталогов…");
-        new Thread(() -> {
-            StringBuilder report = new StringBuilder();
-            long now = System.currentTimeMillis();
-            boolean linux = Linux.installed(this);
-            save("buddy-linux", linux ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
-                    0, linux ? "Buddy Alpine/PRoot установлен" : "Buddy Linux ещё не установлен", now);
-            boolean access = BuddyService.get() != null;
-            save("buddy-accessibility", access ? ComponentStatus.RUNNING : ComponentStatus.UNAVAILABLE,
-                    0, access ? "BuddyService подключён" : "BuddyService не подключён", now);
-            boolean mcp = RuntimeHealthProbe.isBuddyMcpAvailable(this);
-            save("buddy-mcp", mcp ? ComponentStatus.READY : ComponentStatus.NOT_READY,
-                    0, "Authenticated local MCP probe on 127.0.0.1:" + McpServer.PORT, now);
-            report.append("Buddy Accessibility: ").append(access ? "RUNNING" : "NOT CONNECTED").append('\n');
-            report.append("Buddy MCP 8766: ").append(mcp ? "READY" : "NOT READY").append('\n');
-            report.append("Compatibility port 8765: ").append(RuntimeHealthProbe.isLoopbackPortOpen(8765) ? "OPEN" : "CLOSED").append('\n');
-            report.append("Buddy Linux: ").append(linux ? "INSTALLED" : "NOT INSTALLED").append('\n');
-            boolean keyReady = Secrets.has(this, "tunnel_control_plane_api_key")
-                    && Secrets.get(this, "tunnel_control_plane_api_key") != null;
-            save("control-plane-key", keyReady ? ComponentStatus.AVAILABLE : ComponentStatus.BLOCKED,
-                    0, keyReady ? "Encrypted credential is readable from Android Keystore" : "Control Plane key is not available", now);
-            report.append("Control Plane API Key: ").append(keyReady ? "STORED" : "MISSING").append('\n');
-            runOnUiThread(() -> {
-                diagnostics.setText(report.toString());
-                summary.setText("Read-only диагностика завершена. Полное управление доступно после подключения BuddyService.");
-                checkButton.setEnabled(true);
-                refreshRegistry();
-            });
-        }, "jiti-readonly-diagnostics").start();
-    }
-
-    private void checkProfile(String componentId, String directory, String configName,
-                              int expectedTools, StringBuilder report, long now) {
-        File runtimeDir = new File(getFilesDir(), "runtime/" + directory);
-        File config = new File(runtimeDir, configName);
-        File pidFile = new File(runtimeDir, "buddy-supervisor.pid");
-        File healthFile = new File(runtimeDir, "health.url");
-        int pid = readPid(pidFile);
-        ComponentStatus status;
-        String detail;
-        if (!runtimeDir.isDirectory() || !config.isFile()) {
-            status = ComponentStatus.UNAVAILABLE;
-            detail = "Внутренний профиль ещё не установлен";
-        } else if (pid <= 0) {
-            status = ComponentStatus.STOPPED;
-            detail = "PID отсутствует; процесс не считается запущенным";
-        } else if (!matchesProcess(pid, config)) {
-            status = ComponentStatus.BLOCKED;
-            detail = "PID найден, но идентичность процесса не подтверждена";
-        } else if (!RuntimeHealthProbe.isReady(healthFile)) {
-            status = ComponentStatus.RUNNING;
-            detail = "Процесс идентифицирован; динамический health endpoint не готов";
-        } else if (!RuntimeHealthProbe.isMcpDiscovered(healthFile, expectedTools)) {
-            status = ComponentStatus.NOT_READY;
-            detail = "Health доступен, но MCP discovery не подтвердил ожидаемый каталог";
-        } else if (!RuntimeHealthProbe.isRemoteConnected(healthFile, expectedTools)) {
-            status = ComponentStatus.NOT_READY;
-            detail = "Process, health and MCP discovery passed; accepted remote delivery/control-plane polling is not confirmed";
-        } else {
-            status = ComponentStatus.READY;
-            detail = SecretRedactor.redact(RuntimeHealthProbe.diagnostics(healthFile));
+        if (runtimeCheckButton != null) runtimeCheckButton.setEnabled(!diagnosticsInFlight);
+        if (monitorStartButton != null) monitorStartButton.setEnabled(!monitor);
+        if (monitorStopButton != null) monitorStopButton.setEnabled(monitor);
+        boolean controlsReady = linux && binary && mcp && monitor && !buddyOperationInFlight;
+        if (buddyStartButton != null) buddyStartButton.setEnabled(controlsReady);
+        if (buddyStopButton != null) buddyStopButton.setEnabled(controlsReady);
+        if (buddyRestartButton != null) buddyRestartButton.setEnabled(controlsReady);
+        if (buddyControlStatusView != null) {
+            String state = buddyOperationInFlight ? "Операция Buddy уже выполняется."
+                    : !linux ? "Buddy Linux не установлен."
+                    : !binary ? "Pinned Tunnel Client runtime недоступен или не прошёл SHA-256 проверку."
+                    : !mcp ? "Buddy MCP не прошёл authenticated initialize/tools/list/ping."
+                    : !monitor ? "Сначала запусти фоновый мониторинг."
+                    : "Управление Buddy Tunnel Client доступно. Запуск, остановка и перезапуск проверяют фиксированный профиль и process identity.";
+            buddyControlStatusView.setText(state);
+            buddyControlStatusView.setTextColor(controlsReady ? GREEN : AMBER);
         }
-        save(componentId, status, pid, detail, now);
-        if (report != null) report.append(componentId).append(": ").append(status.name())
-                .append(" · ").append(SecretRedactor.redact(detail)).append('\n');
+        if (storageAccessButton != null) storageAccessButton.setVisibility(
+                Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager() ? View.GONE : View.VISIBLE);
+        if (autoRecoverySwitch != null) autoRecoverySwitch.setEnabled(currentController() != null);
     }
 
-    private boolean matchesProcess(int pid, File config) {
-        File cmdline = new File("/proc/" + pid + "/cmdline");
-        if (!cmdline.isFile()) return false;
-        try (FileInputStream in = new FileInputStream(cmdline)) {
-            byte[] data = new byte[8192];
-            int n = in.read(data);
-            if (n <= 0) return false;
-            String value = new String(data, 0, n, StandardCharsets.UTF_8);
-            return value.contains("libtunnel-client.so")
-                    && value.contains(config.getAbsolutePath());
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
-
-    private int readPid(File file) {
-        if (!file.isFile()) return 0;
-        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
-            String line = reader.readLine();
-            int pid = line == null ? 0 : Integer.parseInt(line.trim());
-            return pid > 0 ? pid : 0;
-        } catch (Exception ignored) {
-            return 0;
-        }
-    }
-
-    private void save(String id, ComponentStatus status, int pid, String detail, long now) {
-        store.saveSnapshot(new RuntimeSnapshot(id, status, now, pid, 0, 0, detail));
-        store.append(new DiagnosticEvent(now, id, "READ_ONLY_CHECK", status.name() + ": " + detail));
+    private void refreshAll() {
+        refreshRuntimeControls();
+        refreshRegistry();
+        refreshLiveStatuses();
+        refreshEventLog();
+        if (autoRecoverySwitch != null) autoRecoverySwitch.setChecked(currentController().isAutoRecoveryEnabled());
     }
 
     private void refreshRegistry() {
         if (page == null) return;
         for (ComponentSpec item : registry.all()) {
-            TextView view = liveViews.get(item.id);
+            TextView view = liveStatusViews.get(item.id);
             if (view == null) continue;
-            RuntimeSnapshot snapshot = store.snapshot(item.id);
+            RuntimeSnapshot snapshot = eventStore.snapshot(item.id);
             if (snapshot == null) {
-                view.setText("Состояние: не проверено в этой установке · Историческое свидетельство: " + evidence(item.evidence));
+                view.setText("LIVE: НЕ ПРОВЕРЕНО • Историческое свидетельство: " + evidenceLabel(item.evidence));
                 view.setTextColor(MUTED);
             } else {
-                view.setText("Состояние: " + snapshot.status.name() + " · " + snapshot.detail);
+                view.setText(liveStatusLabel(snapshot));
                 view.setTextColor(snapshot.status == ComponentStatus.READY || snapshot.status == ComponentStatus.RUNNING
                         ? GREEN : snapshot.status == ComponentStatus.ERROR || snapshot.status == ComponentStatus.BLOCKED
                         ? AMBER : MUTED);
@@ -400,37 +539,113 @@ public final class JitiControlCenterActivity extends Screen {
         }
     }
 
-    private String buildEventLog() {
-        StringBuilder out = new StringBuilder();
-        for (DiagnosticEvent event : store.recent(20)) {
-            out.append(new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT)
-                    .format(new java.util.Date(event.timestampEpochMillis)))
-                    .append(" · ").append(event.componentId).append(" · ")
-                    .append(event.eventType).append(" · ").append(event.message).append('\n');
+    private void refreshLiveStatuses() { refreshRegistry(); }
+
+    private String liveStatusLabel(RuntimeSnapshot snapshot) {
+        long age = Math.max(0, System.currentTimeMillis() - snapshot.checkedAtEpochMillis);
+        long staleAfter = isRuntimeProfile(snapshot.componentId) || "buddy-mcp".equals(snapshot.componentId)
+                || "jiti-monitor-service".equals(snapshot.componentId) ? 120_000L : 600_000L;
+        boolean stale = age > staleAfter;
+        String detail = snapshot.detail == null ? "" : snapshot.detail;
+        if (detail.length() > 100) detail = detail.substring(0, 100) + "…";
+        return "LIVE: " + statusLabel(snapshot.status) + " • "
+                + new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date(snapshot.checkedAtEpochMillis))
+                + (stale ? " • УСТАРЕЛО" : "")
+                + (snapshot.errorCount > 0 ? " • errors=" + snapshot.errorCount : "")
+                + (snapshot.retryCount > 0 ? " • retries=" + snapshot.retryCount : "")
+                + (detail.isEmpty() ? "" : " • " + detail);
+    }
+
+    private String statusLabel(ComponentStatus status) {
+        switch (status) {
+            case CHECKING: return "ПРОВЕРКА";
+            case AVAILABLE: return "ДОСТУПЕН";
+            case PID_PRESENT: return "PID ЕСТЬ, IDENTITY НЕ ПРОВЕРЕН";
+            case RUNNING: return "РАБОТАЕТ";
+            case READY: return "ГОТОВ";
+            case STARTING: return "ЗАПУСК";
+            case STOPPED: return "ОСТАНОВЛЕН";
+            case NOT_READY: return "НЕ ГОТОВ";
+            case ERROR: return "ОШИБКА";
+            case UNAVAILABLE: return "НЕДОСТУПЕН";
+            case BLOCKED: return "ЗАБЛОКИРОВАН";
+            default: return "НЕ ПРОВЕРЕНО";
         }
-        return out.length() == 0 ? "Событий пока нет." : out.toString();
+    }
+
+    private String evidenceLabel(EvidenceStatus value) {
+        switch (value) {
+            case CONFIRMED_WORKING: return "ИСТОРИЧЕСКИ РАБОТАЛО";
+            case PRESENT_CONFIGURED: return "НАСТРОЕНО";
+            case OBSERVED_STOPPED: return "НАБЛЮДАЛОСЬ ОСТАНОВЛЕННЫМ";
+            default: return "НЕ ПРОВЕРЕНО";
+        }
     }
 
     private void addComponentCard(ComponentSpec item) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        card.setPadding(dp(13), dp(12), dp(13), dp(12));
         card.setBackgroundColor(CARD);
-        card.addView(text(item.title, 14, FG, true));
-        addTop(card, text(item.detail, 11, MUTED, false), 3);
-        TextView state = text("", 11, MUTED, false);
-        addTop(card, state, 5);
-        liveViews.put(item.id, state);
-        addTop(page, card, 6);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView name = text(item.title, 14, FG, true);
+        row.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(text(evidenceLabel(item.evidence), 10, evidenceColor(item.evidence), true));
+        card.addView(row);
+        TextView live = text("LIVE: НЕ ПРОВЕРЕНО", 10, MUTED, false);
+        liveStatusViews.put(item.id, live);
+        addTop(card, live, 3);
+        addTop(card, text(item.detail, 12, MUTED, false), 5);
+        if (!item.dependencies.isEmpty()) {
+            addTop(card, text("Зависимости: " + String.join(", ", item.dependencies), 10, MUTED, false), 4);
+        }
+        LinearLayout actions = new LinearLayout(this);
+        Button inspect = button("Live-проверка");
+        inspect.setOnClickListener(v -> checkComponent(item.id));
+        Button restart = button("Перезапустить");
+        restart.setEnabled(isRuntimeProfile(item.id));
+        restart.setOnClickListener(v -> confirmRestartComponent(item));
+        actions.addView(inspect, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        actions.addView(restart, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        addTop(card, actions, 8);
+        addCard(page, card, 7);
     }
 
-    private String evidence(EvidenceStatus value) {
-        switch (value) {
-            case CONFIRMED_WORKING: return "подтверждено в историческом checkpoint";
-            case PRESENT_CONFIGURED: return "было установлено/настроено";
-            case OBSERVED_STOPPED: return "наблюдалось остановленным";
-            default: return "не проверено";
+    private int evidenceColor(EvidenceStatus value) {
+        if (value == EvidenceStatus.CONFIRMED_WORKING) return GREEN;
+        if (value == EvidenceStatus.OBSERVED_STOPPED) return AMBER;
+        return MUTED;
+    }
+
+    private String buildEventLog() {
+        if (eventStore == null) return "Журнал пока пуст.";
+        java.util.List<DiagnosticEvent> events = eventStore.recent(20);
+        if (events.isEmpty()) return "Журнал пока пуст. Ошибки: 0 • блокировки: 0.";
+        StringBuilder value = new StringBuilder("Ошибки: ")
+                .append(eventStore.countType("ERROR") + eventStore.countType("PROBE_FAILED"))
+                .append(" • NOT_READY: ").append(eventStore.countType("NOT_READY"))
+                .append(" • блокировки: ").append(eventStore.countType("BLOCKED"))
+                .append(" • автозапуск: ").append(currentController().isAutoRecoveryEnabled() ? "включён" : "отключён")
+                .append("\n\n");
+        SimpleDateFormat format = new SimpleDateFormat("HH:mm:ss", Locale.getDefault());
+        for (DiagnosticEvent event : events) {
+            value.append(format.format(new Date(event.timestampEpochMillis)))
+                    .append("  ").append(event.componentId).append(" / ")
+                    .append(event.eventType).append("  ")
+                    .append(SecretRedactor.redact(event.message)).append('\n');
         }
+        return value.toString();
+    }
+
+    private void refreshEventLog() {
+        if (eventLogView != null) eventLogView.setText(buildEventLog());
+    }
+
+    private void log(String component, String type, String message) {
+        if (eventStore == null) return;
+        try { eventStore.append(new DiagnosticEvent(System.currentTimeMillis(), component, type, message)); }
+        catch (Exception ignored) { }
     }
 
     private void addSection(LinearLayout parent, String label) {

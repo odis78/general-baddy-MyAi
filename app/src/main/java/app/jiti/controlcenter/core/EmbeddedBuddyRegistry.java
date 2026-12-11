@@ -36,7 +36,7 @@ public final class EmbeddedBuddyRegistry {
             }
             if ("jiti-monitor-service".equals(source.id)) {
                 title = "JITI foreground monitor (separate service required)";
-                detail = "Original JITI MonitorService is not yet restored or declared in the Buddy manifest. This inventory entry remains UNVERIFIED; BuddyService is not its owner, and no monitor readiness is implied.";
+                detail = "Separate user-started specialUse foreground service; owns 60-second monitoring, notification and bounded WakeLock, never runtime process launch/stop.";
                 evidence = EvidenceStatus.UNVERIFIED;
             } else if ("tunnels-manager".equals(source.id)) {
                 title = "JITI embedded process controller";
@@ -64,8 +64,10 @@ public final class EmbeddedBuddyRegistry {
                 dependencies.add("buddy-linux");
                 dependencies.add("rea-mcp");
             }
+            boolean controllable = source.controllable || "buddy-tunnel".equals(source.id)
+                    || "rea-bridge".equals(source.id) || "droidmcp".equals(source.id);
             adapted.add(new ComponentSpec(source.id, title, source.category, detail, evidence,
-                    dependencies, source.controllable, source.endpoint));
+                    dependencies, controllable, source.endpoint));
         }
         return new ComponentRegistry(adapted);
     }
