@@ -104,7 +104,7 @@ public class RuntimeHealthProbeTest {
         assertTrue(incomplete.extra.contains("unexpected_live_tool"));
     }
 
-    @Test public void separatesBuddyMcpAuthenticationFromBaseToolCatalogReadiness() {
+    @Test public void separatesBuddyMcpAuthenticationFromBaseToolCatalogReadiness() throws Exception {
         JSONArray names = new JSONArray();
         for (app.jiti.controlcenter.core.ToolSpec spec : app.jiti.controlcenter.core.ToolCatalog.all()) {
             if (!spec.optionalFeature) names.put(new JSONObject().put("name", spec.name));
