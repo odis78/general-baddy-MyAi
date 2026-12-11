@@ -343,45 +343,96 @@ public final class JitiControlCenterActivity extends Screen {
         if (diagnosticsInFlight) return;
         diagnosticsInFlight = true;
         runtimeCheckButton.setEnabled(false);
-        diagnostics.setText("Проверяются Buddy Linux, pinned Tunnel Client, Buddy MCP, внутренние профили, health URL и MCP readiness. Секреты не выводятся.");
-        StringBuilder report = new StringBuilder();
-        boolean linux = Linux.installed(this);
-        report.append("Buddy Linux / Alpine: ").append(linux ? "INSTALLED" : "UNAVAILABLE").append('\n');
-        try {
-            java.io.File binary = RuntimeBinaryLocator.locate(this);
-            report.append("Tunnel Client: PINNED • ").append(binary.getName()).append('\n');
-            report.append("Tunnel Client SHA-256: ").append(RuntimeBinaryLocator.EXPECTED_SHA256).append('\n');
-        } catch (Exception error) {
-            report.append("Tunnel Client: UNAVAILABLE • ").append(error.getClass().getSimpleName()).append('\n');
-        }
-        boolean mcp = RuntimeHealthProbe.isBuddyMcpAvailable(this);
-        report.append("Buddy MCP 8766 authenticated initialize/tools/list/ping: ").append(mcp ? "READY" : "NOT READY").append('\n');
-        report.append("Compatibility listener 8765: ").append(RuntimeHealthProbe.isLoopbackPortOpen(8765) ? "OPEN" : "CLOSED").append('\n');
-        boolean keyReady = Secrets.has(this, "tunnel_control_plane_api_key")
-                && Secrets.get(this, "tunnel_control_plane_api_key") != null;
-        report.append("Control Plane API Key: ").append(keyReady ? "ENCRYPTED IN ANDROID KEYSTORE" : "MISSING").append('\n');
-        report.append("REA channel installer: ").append(ReaRuntimeInstaller.isReady(this) ? "LOCAL PROBE READY" : "NOT READY / NOT INSTALLED").append('\n');
-        report.append("Legacy REA tunnel conflict: ").append(LegacyRuntimeConflictDetector.hasLegacyReaConflict() ? "DETECTED, CHANNEL WITHHELD" : "NOT DETECTED").append('\n');
-        JitiRuntimeController controller = currentController();
-        if (controller == null) {
-            diagnostics.setText(report.append("JITI controller: UNAVAILABLE").toString());
-            diagnosticsInFlight = false;
-            runtimeCheckButton.setEnabled(true);
-            return;
-        }
-        controller.checkAll(new JitiRuntimeController.Listener() {
-            @Override public void onProgress(String message) {
-                runOnUiThread(() -> summary.setText(SecretRedactor.redact(message)));
+        diagnostics.setText("Проверяются Buddy Linux, pinned Tunnel Client, Buddy MCP, внутренние профили и локальная готовность REA. Работа выполняется в фоне; секреты не выводятся.");
+        new Thread(() -> {
+            StringBuilder report = new StringBuilder();
+            boolean linux = Linux.installed(this);
+            saveProbeSnapshot("buddy-linux", linux ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
+                    linux ? "Buddy Alpine/PRoot installed" : "Buddy Alpine/PRoot not installed");
+            report.append("Buddy Linux / Alpine: ").append(linux ? "INSTALLED" : "UNAVAILABLE").append('\n');
+
+            boolean binary = false;
+            try {
+                java.io.File file = RuntimeBinaryLocator.locate(this);
+                binary = true;
+                report.append("Tunnel Client: PINNED • ").append(file.getName()).append('\n');
+                report.append("Tunnel Client SHA-256: ").append(RuntimeBinaryLocator.EXPECTED_SHA256).append('\n');
+            } catch (Exception error) {
+                report.append("Tunnel Client: UNAVAILABLE • ").append(error.getClass().getSimpleName()).append('\n');
             }
-            @Override public void onFinished(boolean allReady) {
+            saveProbeSnapshot("tunnel-client", binary ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
+                    binary ? "Pinned Android ARM64 CGO binary SHA-256 verified" : "Pinned Tunnel Client binary unavailable or hash mismatch");
+
+            boolean mcp = RuntimeHealthProbe.isBuddyMcpAvailable(this);
+            saveProbeSnapshot("buddy-mcp", mcp ? ComponentStatus.READY : ComponentStatus.NOT_READY,
+                    mcp ? "Authenticated Buddy MCP initialize/tools/list/ping passed on 127.0.0.1:8766"
+                            : "Authenticated Buddy MCP probe did not pass");
+            report.append("Buddy MCP 8766 authenticated initialize/tools/list/ping: ").append(mcp ? "READY" : "NOT READY").append('\n');
+            report.append("Compatibility listener 8765: ").append(RuntimeHealthProbe.isLoopbackPortOpen(8765) ? "OPEN" : "CLOSED").append('\n');
+
+            boolean key = Secrets.has(this, "tunnel_control_plane_api_key")
+                    && Secrets.get(this, "tunnel_control_plane_api_key") != null;
+            saveProbeSnapshot("control-plane-key", key ? ComponentStatus.AVAILABLE : ComponentStatus.BLOCKED,
+                    key ? "Encrypted credential is readable from Android Keystore" : "Control Plane key is not available");
+            report.append("Control Plane API Key: ").append(key ? "ENCRYPTED IN ANDROID KEYSTORE" : "MISSING").append('\n');
+
+            boolean rea = ReaRuntimeInstaller.isReady(this);
+            saveProbeSnapshot("rea-mcp", rea ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
+                    rea ? "Pinned REA local runtime probe passed; remote delivery is checked separately" : "REA local runtime is not ready");
+            report.append("REA channel local 207-tool/6-prompt probe: ").append(rea ? "PASSED" : "NOT READY").append('\n');
+            boolean legacyRea = LegacyRuntimeConflictDetector.hasLegacyReaConflict();
+            report.append("Legacy REA tunnel conflict: ").append(legacyRea ? "DETECTED, channel withheld" : "NOT DETECTED").append('\n');
+
+            appendProfileFileState(report, "Buddy main", "runtime/tunnel-client/buddy-myai.yaml");
+            appendProfileFileState(report, "Bridge", "runtime/bridge-tunnel/stdio-mcp.yaml");
+            appendProfileFileState(report, "DroidMCP", "runtime/droidmcp-tunnel/stdio-mcp.yaml");
+
+            JitiRuntimeController controller = currentController();
+            if (controller == null) {
                 runOnUiThread(() -> {
-                    diagnostics.setText(report.append("Profile check: ").append(allReady ? "ALL READY" : "PARTIAL / NOT READY").toString());
+                    diagnostics.setText(report.append("JITI controller: UNAVAILABLE").toString());
                     diagnosticsInFlight = false;
                     runtimeCheckButton.setEnabled(true);
                     refreshAll();
                 });
+                return;
             }
-        });
+            controller.checkAll(new JitiRuntimeController.Listener() {
+                @Override public void onProgress(String message) {
+                    runOnUiThread(() -> summary.setText(SecretRedactor.redact(message)));
+                }
+                @Override public void onFinished(boolean allReady) {
+                    runOnUiThread(() -> {
+                        diagnostics.setText(report.append("Profile health/MCP/remote-delivery check: ")
+                                .append(allReady ? "ALL READY" : "PARTIAL / NOT READY").toString());
+                        diagnosticsInFlight = false;
+                        runtimeCheckButton.setEnabled(true);
+                        refreshAll();
+                    });
+                }
+            });
+        }, "jiti-runtime-diagnostics").start();
+    }
+
+    private void appendProfileFileState(StringBuilder report, String label, String relativePath) {
+        java.io.File file = new java.io.File(getFilesDir(), relativePath);
+        report.append(label).append(" profile: ").append(file.isFile() ? "CONFIG PRESENT" : "CONFIG MISSING")
+                .append(" • ").append(relativePath).append('\n');
+    }
+
+    private void saveProbeSnapshot(String id, ComponentStatus status, String detail) {
+        if (eventStore == null) return;
+        try {
+            RuntimeSnapshot previous = eventStore.snapshot(id);
+            int errors = previous == null ? 0 : previous.errorCount;
+            boolean failure = status == ComponentStatus.ERROR || status == ComponentStatus.NOT_READY
+                    || status == ComponentStatus.BLOCKED || status == ComponentStatus.UNAVAILABLE;
+            if (failure && (previous == null || previous.status != status || !detail.equals(previous.detail))) errors++;
+            eventStore.saveSnapshot(new RuntimeSnapshot(id, status, System.currentTimeMillis(), 0,
+                    errors, previous == null ? 0 : previous.retryCount, detail));
+            eventStore.append(new DiagnosticEvent(System.currentTimeMillis(), id,
+                    failure ? "PROBE_FAILED" : "PROBE_OK", detail));
+        } catch (Exception ignored) { }
     }
 
     private void requestNotificationAndStart() {
@@ -476,18 +527,20 @@ public final class JitiControlCenterActivity extends Screen {
 
     private void refreshRuntimeControls() {
         if (isFinishing() || isDestroyed()) return;
-        boolean linux = Linux.installed(this);
-        boolean binary;
-        try { RuntimeBinaryLocator.locate(this); binary = true; }
-        catch (Exception error) { binary = false; }
-        boolean mcp = RuntimeHealthProbe.isBuddyMcpAvailable(this);
+        RuntimeSnapshot linuxSnapshot = eventStore.snapshot("buddy-linux");
+        RuntimeSnapshot binarySnapshot = eventStore.snapshot("tunnel-client");
+        RuntimeSnapshot mcpSnapshot = eventStore.snapshot("buddy-mcp");
+        RuntimeSnapshot keySnapshot = eventStore.snapshot("control-plane-key");
+        boolean linux = freshAnd(linuxSnapshot, ComponentStatus.AVAILABLE);
+        boolean binary = freshAnd(binarySnapshot, ComponentStatus.AVAILABLE);
+        boolean mcp = freshAnd(mcpSnapshot, ComponentStatus.READY);
+        boolean key = freshAnd(keySnapshot, ComponentStatus.AVAILABLE);
         boolean monitor = JitiMonitorService.running;
-        boolean key = Secrets.has(this, "tunnel_control_plane_api_key");
         if (runtimeStatusView != null) {
-            runtimeStatusView.setText("Buddy Linux: " + (linux ? "INSTALLED" : "UNAVAILABLE")
-                    + " • Tunnel Client: " + (binary ? "PINNED" : "UNAVAILABLE")
-                    + " • Buddy MCP: " + (mcp ? "AUTHENTICATED" : "NOT READY")
-                    + " • Control Plane key: " + (key ? "STORED" : "MISSING")
+            runtimeStatusView.setText("Buddy Linux: " + snapshotStatus(linuxSnapshot)
+                    + " • Tunnel Client: " + snapshotStatus(binarySnapshot)
+                    + " • Buddy MCP: " + snapshotStatus(mcpSnapshot)
+                    + " • Control Plane key: " + (key ? "STORED" : "UNKNOWN / MISSING")
                     + " • Monitor: " + (monitor ? "RUNNING" : "STOPPED"));
             runtimeStatusView.setTextColor(linux && binary && mcp ? GREEN : AMBER);
         }
@@ -500,17 +553,28 @@ public final class JitiControlCenterActivity extends Screen {
         if (buddyRestartButton != null) buddyRestartButton.setEnabled(controlsReady);
         if (buddyControlStatusView != null) {
             String state = buddyOperationInFlight ? "Операция Buddy уже выполняется."
-                    : !linux ? "Buddy Linux не установлен."
-                    : !binary ? "Pinned Tunnel Client runtime недоступен или не прошёл SHA-256 проверку."
-                    : !mcp ? "Buddy MCP не прошёл authenticated initialize/tools/list/ping."
+                    : !linux ? "Buddy Linux не подтверждён последней проверкой."
+                    : !binary ? "Pinned Tunnel Client runtime не подтверждён последней SHA-256 проверкой."
+                    : !mcp ? "Buddy MCP не прошёл последнюю authenticated initialize/tools/list/ping проверку."
                     : !monitor ? "Сначала запусти фоновый мониторинг."
-                    : "Управление Buddy Tunnel Client доступно. Запуск, остановка и перезапуск проверяют фиксированный профиль и process identity.";
+                    : "Управление Buddy Tunnel Client доступно. Каждая команда проверяет фиксированный профиль и process identity.";
             buddyControlStatusView.setText(state);
             buddyControlStatusView.setTextColor(controlsReady ? GREEN : AMBER);
         }
         if (storageAccessButton != null) storageAccessButton.setVisibility(
                 Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager() ? View.GONE : View.VISIBLE);
         if (autoRecoverySwitch != null) autoRecoverySwitch.setEnabled(currentController() != null);
+    }
+
+    private boolean freshAnd(RuntimeSnapshot snapshot, ComponentStatus expected) {
+        return snapshot != null && snapshot.status == expected
+                && System.currentTimeMillis() - snapshot.checkedAtEpochMillis <= 120_000L;
+    }
+
+    private String snapshotStatus(RuntimeSnapshot snapshot) {
+        if (snapshot == null) return "UNKNOWN";
+        if (System.currentTimeMillis() - snapshot.checkedAtEpochMillis > 120_000L) return "STALE";
+        return snapshot.status.name();
     }
 
     private void refreshAll() {
