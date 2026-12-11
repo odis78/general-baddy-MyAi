@@ -21,8 +21,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
 import app.jiti.controlcenter.core.CircuitBreaker;
 import app.jiti.controlcenter.core.CommandGate;
@@ -38,7 +36,7 @@ import app.jiti.controlcenter.core.SecretRedactor;
 import app.jiti.controlcenter.storage.EventStore;
 
 /**
- * Single JITI lifecycle owner hosted by BuddyService. It never invokes Termux,
+ * Single process-wide JITI lifecycle owner hosted by BuddyApp. It never invokes Termux,
  * never accepts shell text, and only operates on the three fixed embedded profiles.
  */
 final class JitiRuntimeController {
@@ -51,13 +49,11 @@ final class JitiRuntimeController {
     private static final String AUTO_RECOVERY = "auto_recovery";
     private static final String DESIRED_RUNNING = "desired_running";
     private static final long PROFILE_WAIT_MS = 120_000L;
-    private static final long MONITOR_INTERVAL_SECONDS = 60L;
 
     private final Context app;
     private final EventStore store;
     private final ComponentRegistry registry = EmbeddedBuddyRegistry.create();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "jiti-lifecycle-owner"));
-    private final ScheduledExecutorService monitor = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "jiti-monitor"));
     private final Map<String, Process> ownedProcesses = new ConcurrentHashMap<>();
     private final Map<String, Integer> retryCounts = new ConcurrentHashMap<>();
     private final Map<String, Long> retryAfter = new ConcurrentHashMap<>();
@@ -79,9 +75,6 @@ final class JitiRuntimeController {
         SharedPreferences preferences = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         autoRecovery = preferences.getBoolean(AUTO_RECOVERY, false);
         desiredRunning = preferences.getBoolean(DESIRED_RUNNING, false);
-        monitor.scheduleWithFixedDelay(() -> {
-            if (!closed) worker.execute(this::monitorCycle);
-        }, MONITOR_INTERVAL_SECONDS, MONITOR_INTERVAL_SECONDS, TimeUnit.SECONDS);
     }
 
     boolean isAutoRecoveryEnabled() { return autoRecovery; }
@@ -126,6 +119,14 @@ final class JitiRuntimeController {
         submit(listener, () -> {
             checkAllInternal();
             progress(listener, "Read-only проверка завершена. Состояния записаны в журнал JITI.");
+            return allProfilesReady();
+        });
+    }
+
+    /** Called only by the user-started foreground monitor; the controller remains the sole process/recovery owner. */
+    void monitorNow(Listener listener) {
+        submit(listener, () -> {
+            monitorCycle();
             return allProfilesReady();
         });
     }
@@ -598,9 +599,9 @@ final class JitiRuntimeController {
     }
 
     private void monitorCycle() {
-        if (closed || !desiredRunning || cancelRequested) return;
+        if (closed || cancelRequested) return;
         checkAllInternal();
-        if (!autoRecovery) return;
+        if (!desiredRunning || !autoRecovery) return;
         for (String id : Arrays.asList("buddy-tunnel", "rea-bridge", "droidmcp")) {
             RuntimeSnapshot snapshot = store.snapshot(id);
             if (snapshot == null || snapshot.status == ComponentStatus.READY
@@ -765,7 +766,6 @@ final class JitiRuntimeController {
         if (closed) return;
         closed = true;
         cancelRequested = true;
-        monitor.shutdownNow();
         worker.shutdownNow();
         Thread cleanup = new Thread(this::signalAllOwnedForShutdown, "jiti-shutdown");
         cleanup.setDaemon(false);
