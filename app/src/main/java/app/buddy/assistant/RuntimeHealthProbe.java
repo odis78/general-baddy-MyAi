@@ -208,13 +208,13 @@ final class RuntimeHealthProbe {
         String lastOk = "not yet";
         String lastAccepted = "not yet";
         String lastError = "none";
+        String startupProbe = "not reported";
         try {
             JSONObject root = getHealthJson(urlFile, "/health?details=true");
             JSONObject components = root.optJSONObject("components");
             JSONObject mcp = components == null ? null : components.optJSONObject("mcp");
             JSONObject mcpDetails = mcp == null ? null : mcp.optJSONObject("details");
             JSONObject tools = mcpDetails == null ? null : mcpDetails.optJSONObject("tools_list");
-            String startupProbe = "not reported";
             if (mcpDetails != null) {
                 transport = mcpDetails.optString("transport", "unknown");
                 JSONObject probe = mcpDetails.optJSONObject("startup_probe");
