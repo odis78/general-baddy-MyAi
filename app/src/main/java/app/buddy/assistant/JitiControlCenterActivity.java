@@ -625,10 +625,9 @@ public final class JitiControlCenterActivity extends Screen {
         if (buddyRestartButton != null) buddyRestartButton.setEnabled(canStart);
         if (buddyControlStatusView != null) {
             String state = buddyOperationInFlight ? "Операция Buddy уже выполняется."
-                    : !linux ? "Buddy Linux не подтверждён последней проверкой."
                     : !binary ? "Pinned Tunnel Client runtime не подтверждён последней SHA-256 проверкой."
                     : !monitor ? "Сначала запусти фоновый мониторинг."
-                    : !mcp || !key ? "Запуск и перезапуск требуют готового Buddy MCP и сохранённого Control Plane API Key. Безопасная остановка остаётся доступной."
+                    : !linux || !mcp || !key ? "Запуск и перезапуск требуют Buddy Linux, authenticated Buddy MCP и сохранённого Control Plane API Key. Безопасная остановка остаётся доступной."
                     : "Управление Buddy Tunnel Client доступно. Каждая команда проверяет фиксированный профиль и process identity.";
             buddyControlStatusView.setText(state);
             buddyControlStatusView.setTextColor(controlsReady ? GREEN : AMBER);
