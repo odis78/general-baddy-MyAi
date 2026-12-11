@@ -214,8 +214,16 @@ final class RuntimeHealthProbe {
             JSONObject mcp = components == null ? null : components.optJSONObject("mcp");
             JSONObject mcpDetails = mcp == null ? null : mcp.optJSONObject("details");
             JSONObject tools = mcpDetails == null ? null : mcpDetails.optJSONObject("tools_list");
-            if (mcpDetails != null) transport = mcpDetails.optString("transport", "unknown");
-            if (tools != null) toolCount = tools.optInt("retained_count", -1);
+            String startupProbe = "not reported";
+            if (mcpDetails != null) {
+                transport = mcpDetails.optString("transport", "unknown");
+                JSONObject probe = mcpDetails.optJSONObject("startup_probe");
+                if (probe != null) startupProbe = probe.optString("state", "unknown");
+            }
+            if (tools != null) {
+                toolCount = tools.optInt("retained_count", -1);
+                if ("http-streamable".equals(transport) && !tools.optBoolean("ok", false)) toolCount = -2;
+            }
 
             JSONObject control = components == null ? null : components.optJSONObject("control-plane");
             JSONObject controlDetails = control == null ? null : control.optJSONObject("details");
@@ -236,7 +244,8 @@ final class RuntimeHealthProbe {
         if (lastError.length() > 140) lastError = lastError.substring(0, 140);
         return "healthPort=" + (port > 0 ? port : "unknown")
                 + " · transport=" + transport
-                + " · tools=" + (toolCount >= 0 ? toolCount : "unknown")
+                + " · tools=" + (toolCount == -2 ? "not-observed" : toolCount >= 0 ? toolCount : "unknown")
+                + " · startupProbe=" + startupProbe
                 + " · lastOK=" + lastOk
                 + " · lastAccepted=" + lastAccepted
                 + " · lastError=" + lastError;
@@ -304,6 +313,26 @@ final class RuntimeHealthProbe {
     private static boolean isMcpComponent(JSONObject root, int expectedTools) {
         JSONObject details = root.optJSONObject("details");
         if (details == null) return false;
+
+        // HTTP Streamable MCP has no owned stdio child, so v0.0.19 reports
+        // unsupported same-child evidence and exposes its independent startup probe.
+        // The local Buddy MCP initialize/tools/list/ping probe is required before
+        // the tunnel is launched; here we validate the Tunnel Client's own HTTP probe.
+        if ("http-streamable".equals(details.optString("transport", ""))) {
+            JSONObject startupProbe = details.optJSONObject("startup_probe");
+            return expectedTools == 0
+                    && root.optInt("schema_version", 1) == 1
+                    && (!root.has("component") || "mcp".equals(root.optString("component", "")))
+                    && "unknown".equals(root.optString("status", ""))
+                    && "not_observed".equals(root.optString("state", ""))
+                    && !root.optBoolean("limited", true)
+                    && "main".equals(details.optString("channel", ""))
+                    && "unsupported_transport".equals(details.optString("evidence", ""))
+                    && startupProbe != null
+                    && "succeeded".equals(startupProbe.optString("state", ""))
+                    && isValidTimestamp(startupProbe.optString("observed_at", ""));
+        }
+
         JSONObject initialize = details.optJSONObject("initialize");
         JSONObject serverDiscover = details.optJSONObject("server_discover");
         JSONObject tools = details.optJSONObject("tools_list");
