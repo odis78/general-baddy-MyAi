@@ -131,6 +131,8 @@ final class DebugLock {
     }
 
     private static synchronized void check(BuddyService svc) {
+        // Pairing and helper startup share Buddy's private ADB server; don't reconnect in the middle of pairing.
+        if (Background.setupInProgress()) return;
         if (reallyOn(svc)) {
             told = false;
             tried = false;
