@@ -32,6 +32,8 @@ import app.jiti.controlcenter.core.DiagnosticEvent;
 import app.jiti.controlcenter.core.EvidenceStatus;
 import app.jiti.controlcenter.core.RuntimeSnapshot;
 import app.jiti.controlcenter.core.SecretRedactor;
+import app.jiti.controlcenter.core.ToolCatalog;
+import app.jiti.controlcenter.core.ToolSpec;
 import app.jiti.controlcenter.storage.EventStore;
 
 /** JITI Control Center embedded as a Buddy screen. This first adapter is read-only by design. */
@@ -143,6 +145,24 @@ public final class JitiControlCenterActivity extends Screen {
             }
             addComponentCard(item);
         }
+
+        addSection(page, "Каталог MCP-функций (" + ToolCatalog.baseCount()
+                + " базовых + " + ToolCatalog.optionalCount() + " браузерных)");
+        addCard(page, text("Каталог отражает исходный контракт JITI. Базовые и дополнительные функции показаны отдельно; наличие записи в каталоге само по себе не доказывает, что инструмент опубликован текущим Buddy MCP.", 12, MUTED, false), 8);
+        String currentToolGroup = "";
+        StringBuilder toolNames = new StringBuilder();
+        for (ToolSpec tool : ToolCatalog.all()) {
+            if (!tool.group.equals(currentToolGroup)) {
+                if (toolNames.length() > 0) addCard(page, text(toolNames.toString(), 12, FG, false), 6);
+                currentToolGroup = tool.group;
+                toolNames = new StringBuilder(currentToolGroup).append(":\\n");
+            }
+            if (toolNames.charAt(toolNames.length() - 1) != '\\n') toolNames.append(", ");
+            toolNames.append(tool.name);
+            if (tool.risk == ToolSpec.Risk.PRIVILEGED) toolNames.append(" [PRIVILEGED]");
+            else if (tool.risk == ToolSpec.Risk.SENSITIVE_READ) toolNames.append(" [SENSITIVE]");
+        }
+        if (toolNames.length() > 0) addCard(page, text(toolNames.toString(), 12, FG, false), 6);
 
         addSection(page, "Журнал событий");
         addCard(page, text(buildEventLog(), 11, MUTED, false), 8);
