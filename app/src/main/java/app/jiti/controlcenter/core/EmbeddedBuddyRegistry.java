@@ -35,8 +35,9 @@ public final class EmbeddedBuddyRegistry {
                 evidence = EvidenceStatus.UNVERIFIED;
             }
             if ("jiti-monitor-service".equals(source.id)) {
-                title = "JITI monitor inside BuddyService";
-                detail = "One monitor owned by BuddyService; no second foreground or accessibility service.";
+                title = "JITI foreground monitor (separate service required)";
+                detail = "Original JITI MonitorService is not yet restored or declared in the Buddy manifest. This inventory entry remains UNVERIFIED; BuddyService is not its owner, and no monitor readiness is implied.";
+                evidence = EvidenceStatus.UNVERIFIED;
             } else if ("tunnels-manager".equals(source.id)) {
                 title = "JITI embedded process controller";
                 detail = "Single lifecycle owner inside Buddy; fixed operation IDs, no generic shell or Termux RUN_COMMAND.";
