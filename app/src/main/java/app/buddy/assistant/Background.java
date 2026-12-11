@@ -662,6 +662,12 @@ final class Background {
      * Settings (a phone that lets Buddy's adb grant it the right needs no walk).
      */
     static String start(Context c, boolean asked) {
+        return start(c, asked, false);
+    }
+
+    /** The pairing flow alone may start the helper while its own setup state is STARTING. */
+    private static String start(Context c, boolean asked, boolean pairingFlow) {
+        if (setupInProgress() && !pairingFlow) return "background mode setup is already in progress";
         if (asked) startBusy.incrementAndGet();
         String why;
         try {
@@ -1484,7 +1490,7 @@ final class Background {
                 Prefs.setBackgroundPaired(svc, true);
                 set(Step.STARTING, "");
                 sleep(1500); // the dialog closes and Wireless debugging lists the new device
-                String why = start(svc);
+                String why = start(svc, false, true);
                 if (why != null) {
                     fail(why, why.contains("paired")); // (paired just now: Start now is the way on)
                     return;
