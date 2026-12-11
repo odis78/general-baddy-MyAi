@@ -200,7 +200,8 @@ final class BuddyRuntimeAdapter {
                 return new Outcome(detail, "", ready ? 0 : 1);
             }
             case BUDDY_MCP_LISTENER_CHALLENGE:
-                return ok("legacy unauthenticated 401 challenge is intentionally not repeated; BUDDY_MCP_AUTH_PROBE above is the stronger authenticated check");
+                return new Outcome("SKIPPED: legacy unauthenticated 401 challenge is not treated as a health check; use the authenticated BUDDY_MCP_AUTH_PROBE result above",
+                        "", 2);
             case TUNNELS_SCRIPT_AUDIT:
                 return ok("external ~/bin/tunnels script is not used\nfixed internal operation allowlist is owned by JitiRuntimeController\nno generic shell or Termux RUN_COMMAND");
             case TUNNELS_SCRIPT_SHA256:
