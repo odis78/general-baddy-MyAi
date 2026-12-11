@@ -598,11 +598,10 @@ public final class JitiControlCenterActivity extends Screen {
         RuntimeSnapshot linuxSnapshot = eventStore.snapshot("buddy-linux");
         RuntimeSnapshot binarySnapshot = eventStore.snapshot("tunnel-client");
         RuntimeSnapshot mcpSnapshot = eventStore.snapshot("buddy-mcp");
-        RuntimeSnapshot keySnapshot = eventStore.snapshot("control-plane-key");
         boolean linux = freshAnd(linuxSnapshot, ComponentStatus.AVAILABLE);
-        boolean binary = freshAnd(binarySnapshot, ComponentStatus.AVAILABLE);
+        boolean binary = freshWithin(binarySnapshot, ComponentStatus.AVAILABLE, 24L * 60L * 60L * 1000L);
         boolean mcp = freshAnd(mcpSnapshot, ComponentStatus.READY);
-        boolean key = freshAnd(keySnapshot, ComponentStatus.AVAILABLE);
+        boolean key = Secrets.has(this, "tunnel_control_plane_api_key");
         boolean monitor = MonitorService.running;
         if (runtimeStatusView != null) {
             runtimeStatusView.setText("Buddy Linux: " + snapshotStatus(linuxSnapshot)
@@ -638,6 +637,11 @@ public final class JitiControlCenterActivity extends Screen {
     private boolean freshAnd(RuntimeSnapshot snapshot, ComponentStatus expected) {
         return snapshot != null && snapshot.status == expected
                 && System.currentTimeMillis() - snapshot.checkedAtEpochMillis <= 120_000L;
+    }
+
+    private boolean freshWithin(RuntimeSnapshot snapshot, ComponentStatus expected, long maxAgeMillis) {
+        return snapshot != null && snapshot.status == expected
+                && System.currentTimeMillis() - snapshot.checkedAtEpochMillis <= maxAgeMillis;
     }
 
     private String snapshotStatus(RuntimeSnapshot snapshot) {
