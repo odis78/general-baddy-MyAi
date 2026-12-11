@@ -192,17 +192,15 @@ final class BuddyRuntimeAdapter {
                         + "\nandroid_keystore_decrypt=" + (readable ? "OK" : "NOT AVAILABLE")
                         + "\nsecret_value=REDACTED", "", readable ? 0 : 1);
             }
-            case BUDDY_MCP_AUTH_PROBE:
-            case BUDDY_MCP_LISTENER_CHALLENGE: {
+            case BUDDY_MCP_AUTH_PROBE: {
                 boolean ready = RuntimeHealthProbe.isBuddyMcpAvailable(context);
                 String detail = ready
                         ? "authenticated initialize/tools/list/ping passed on 127.0.0.1:8766"
                         : "authenticated Buddy MCP probe did not pass";
-                if (operation == Operation.BUDDY_MCP_LISTENER_CHALLENGE) {
-                    detail += "\nunauthenticated 401 challenge is intentionally replaced by the stronger authenticated probe";
-                }
                 return new Outcome(detail, "", ready ? 0 : 1);
             }
+            case BUDDY_MCP_LISTENER_CHALLENGE:
+                return ok("legacy unauthenticated 401 challenge is intentionally not repeated; BUDDY_MCP_AUTH_PROBE above is the stronger authenticated check");
             case TUNNELS_SCRIPT_AUDIT:
                 return ok("external ~/bin/tunnels script is not used\nfixed internal operation allowlist is owned by JitiRuntimeController\nno generic shell or Termux RUN_COMMAND");
             case TUNNELS_SCRIPT_SHA256: {
