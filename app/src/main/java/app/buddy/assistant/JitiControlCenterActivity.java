@@ -349,6 +349,9 @@ public final class JitiControlCenterActivity extends Screen {
         diagnostics.setText("Проверяются Buddy Linux, pinned Tunnel Client, Buddy MCP, внутренние профили и локальная готовность REA. Работа выполняется в фоне; секреты не выводятся.");
         new Thread(() -> {
             StringBuilder report = new StringBuilder();
+            report.append("Android package: ").append(getPackageName()).append('\n');
+            report.append("Android UID: ").append(android.os.Process.myUid()).append('\n');
+            report.append("Buddy app version: ").append(BuildInfo.VERSION).append(" (").append(BuildInfo.VERSION_CODE).append(")").append('\n');
             boolean linux = Linux.installed(this);
             saveProbeSnapshot("buddy-linux", linux ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
                     linux ? "Buddy Alpine/PRoot installed" : "Buddy Alpine/PRoot not installed");
@@ -417,6 +420,10 @@ public final class JitiControlCenterActivity extends Screen {
                 @Override public void onFinished(boolean allReady) {
                     runOnUiThread(() -> {
                         report.append("Live profile/process inventory:\\n");
+                        appendProfileSnapshot(report, "buddy-linux");
+                        appendProfileSnapshot(report, "tunnel-client");
+                        appendProfileSnapshot(report, "control-plane-key");
+                        appendProfileSnapshot(report, "rea-mcp");
                         appendProfileSnapshot(report, "buddy-tunnel");
                         appendProfileSnapshot(report, "rea-bridge");
                         appendProfileSnapshot(report, "droidmcp");
