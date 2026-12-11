@@ -614,8 +614,8 @@ public final class JitiControlCenterActivity extends Screen {
         if (runtimeCheckButton != null) runtimeCheckButton.setEnabled(!diagnosticsInFlight);
         if (monitorStartButton != null) monitorStartButton.setEnabled(!monitor);
         if (monitorStopButton != null) monitorStopButton.setEnabled(monitor);
-        boolean controlsReady = linux && binary && monitor && !buddyOperationInFlight;
-        boolean canStart = controlsReady && mcp && key;
+        boolean controlsReady = binary && monitor && !buddyOperationInFlight;
+        boolean canStart = controlsReady && linux && mcp && key;
         if (buddyStartButton != null) buddyStartButton.setEnabled(canStart);
         if (buddyStopButton != null) buddyStopButton.setEnabled(controlsReady);
         if (buddyRestartButton != null) buddyRestartButton.setEnabled(canStart);
