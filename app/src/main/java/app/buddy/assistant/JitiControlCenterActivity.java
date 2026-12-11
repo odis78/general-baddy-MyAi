@@ -21,6 +21,8 @@ import android.widget.TextView;
 import android.widget.Switch;
 
 import java.text.SimpleDateFormat;
+import java.io.BufferedReader;
+import java.io.FileReader;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Locale;
@@ -356,7 +358,7 @@ public final class JitiControlCenterActivity extends Screen {
             try {
                 java.io.File file = RuntimeBinaryLocator.locate(this);
                 binary = true;
-                report.append("Tunnel Client: PINNED • ").append(file.getName()).append('\n');
+                report.append("Tunnel Client: v0.0.19 PINNED • ").append(file.getName()).append('\n');
                 report.append("Tunnel Client SHA-256: ").append(RuntimeBinaryLocator.EXPECTED_SHA256).append('\n');
             } catch (Exception error) {
                 report.append("Tunnel Client: UNAVAILABLE • ").append(error.getClass().getSimpleName()).append('\n');
@@ -364,6 +366,16 @@ public final class JitiControlCenterActivity extends Screen {
             saveProbeSnapshot("tunnel-client", binary ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
                     binary ? "Pinned Android ARM64 CGO binary SHA-256 verified" : "Pinned Tunnel Client binary unavailable or hash mismatch");
 
+            try {
+                java.io.File proot = RuntimeBinaryLocator.locateProot(this);
+                report.append("Bundled PRoot: AVAILABLE • ").append(proot.getName()).append('\n');
+            } catch (Exception error) {
+                report.append("Bundled PRoot: UNAVAILABLE • ").append(error.getClass().getSimpleName()).append('\n');
+            }
+            java.io.File alpineRelease = new java.io.File(Linux.root(this), "etc/alpine-release");
+            String alpineVersion = readBoundedText(alpineRelease, 128);
+            report.append("Alpine release: ").append(alpineVersion.isEmpty() ? "UNKNOWN" : alpineVersion).append('\n');
+            report.append("Legacy ~/bin/tunnels / Termux RUN_COMMAND: NOT USED • fixed internal Java lifecycle API\n");
             boolean mcp = RuntimeHealthProbe.isBuddyMcpAvailable(this);
             saveProbeSnapshot("buddy-mcp", mcp ? ComponentStatus.READY : ComponentStatus.NOT_READY,
                     mcp ? "Authenticated Buddy MCP initialize/tools/list/ping passed on 127.0.0.1:8766"
@@ -404,6 +416,12 @@ public final class JitiControlCenterActivity extends Screen {
                 }
                 @Override public void onFinished(boolean allReady) {
                     runOnUiThread(() -> {
+                        report.append("Live profile/process inventory:\\n");
+                        appendProfileSnapshot(report, "buddy-tunnel");
+                        appendProfileSnapshot(report, "rea-bridge");
+                        appendProfileSnapshot(report, "droidmcp");
+                        appendProfileSnapshot(report, "rea-android");
+                        appendProfileSnapshot(report, "buddy-mcp");
                         diagnostics.setText(report.append("Profile health/MCP/remote-delivery check: ")
                                 .append(allReady ? "ALL READY" : "PARTIAL / NOT READY").toString());
                         diagnosticsInFlight = false;
@@ -419,6 +437,48 @@ public final class JitiControlCenterActivity extends Screen {
         java.io.File file = new java.io.File(getFilesDir(), relativePath);
         report.append(label).append(" profile: ").append(file.isFile() ? "CONFIG PRESENT" : "CONFIG MISSING")
                 .append(" • ").append(relativePath).append('\n');
+        if (!file.isFile() || file.length() > 262_144L) return;
+        java.util.Set<String> safeKeys = new java.util.HashSet<>(java.util.Arrays.asList(
+                "server_url", "server-url", "url", "endpoint", "listen", "port", "transport", "channel", "protocol"));
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            String line;
+            int emitted = 0;
+            while ((line = reader.readLine()) != null && emitted < 24) {
+                int colon = line.indexOf(':');
+                if (colon <= 0) continue;
+                String key = line.substring(0, colon).trim().replace("\\\"", "").replace("'", "");
+                String lower = key.toLowerCase(Locale.ROOT);
+                if (!safeKeys.contains(lower) || lower.matches(".*(token|auth|secret|password|key).*")) continue;
+                String value = line.substring(colon + 1).trim();
+                if (value.isEmpty()) continue;
+                report.append("  ").append(key).append(": ")
+                        .append(SecretRedactor.redact(value)).append('\n');
+                emitted++;
+            }
+        } catch (Exception ignored) {
+            report.append("  endpoint audit: UNREADABLE\n");
+        }
+    }
+
+    private String readBoundedText(java.io.File file, int maxBytes) {
+        if (file == null || !file.isFile() || file.length() > maxBytes) return "";
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            String line = reader.readLine();
+            return line == null ? "" : SecretRedactor.redact(line.trim());
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private void appendProfileSnapshot(StringBuilder report, String id) {
+        RuntimeSnapshot snapshot = eventStore.snapshot(id);
+        if (snapshot == null) {
+            report.append(id).append(": UNKNOWN • no live snapshot\n");
+            return;
+        }
+        report.append(id).append(": ").append(snapshot.status)
+                .append(" • pid=").append(snapshot.pid)
+                .append(" • ").append(SecretRedactor.redact(snapshot.detail)).append('\n');
     }
 
     private void saveProbeSnapshot(String id, ComponentStatus status, String detail) {

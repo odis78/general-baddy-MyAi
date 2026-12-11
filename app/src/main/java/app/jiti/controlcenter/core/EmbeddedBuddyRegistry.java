@@ -82,6 +82,7 @@ public final class EmbeddedBuddyRegistry {
                     dependencies.clear();
                     dependencies.add("buddy-app");
                     dependencies.add("tunnel-client");
+                    dependencies.add("buddy-mcp");
                     break;
                 case "mcp-endpoint-audit":
                     dependencies.clear();
