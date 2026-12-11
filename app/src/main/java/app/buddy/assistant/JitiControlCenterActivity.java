@@ -250,8 +250,7 @@ public final class JitiControlCenterActivity extends Screen {
     }
 
     private JitiRuntimeController currentController() {
-        BuddyService service = BuddyService.get();
-        return service == null ? null : service.jitiRuntimeController();
+        return ((BuddyApp) getApplication()).jitiRuntimeController();
     }
 
     private void openAllFilesSettings() {

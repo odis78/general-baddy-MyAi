@@ -60,7 +60,6 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         return tools;
     }
     private McpServer server;
-    private JitiRuntimeController jitiRuntimeController;
     private AutoPause autoPause;
     private final KeepAwake keepAwake = new KeepAwake(this);
     private final WorkNotice workNotice = new WorkNotice(this);
@@ -78,7 +77,7 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
     }
 
     JitiRuntimeController jitiRuntimeController() {
-        return jitiRuntimeController;
+        return ((BuddyApp) getApplication()).jitiRuntimeController();
     }
 
     /** Update notices: Updates.maybeCheck asks GitHub at most once a day. */
@@ -127,7 +126,6 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         McpServer.load(this); // the tokens of runs that outlived an earlier process of Buddy's
         server = new McpServer(Prefs.token(this), this);
         server.start();
-        jitiRuntimeController = new JitiRuntimeController(this);
 
         // Hide the bubble on the lock screen.
         IntentFilter f = new IntentFilter();
@@ -492,10 +490,6 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
         RemoteSession.stop();
         SshServer.stop();
         CodexRemote.stop();
-        if (jitiRuntimeController != null) {
-            jitiRuntimeController.shutdown();
-            jitiRuntimeController = null;
-        }
         main.removeCallbacks(updateCheck);
         if (server != null) server.stop();
         if (autoPause != null) autoPause.stop();

@@ -6,6 +6,13 @@ import android.content.Context;
 /** The app's context, for code with no Context at hand (static helpers) that needs a string in the user's language. */
 public class BuddyApp extends Application {
     private static Context ctx;
+    private JitiRuntimeController jitiRuntimeController;
+
+    /** One process-wide JITI runtime owner, independent of Buddy AccessibilityService reconnects. */
+    synchronized JitiRuntimeController jitiRuntimeController() {
+        if (jitiRuntimeController == null) jitiRuntimeController = new JitiRuntimeController(this);
+        return jitiRuntimeController;
+    }
 
     @Override
     public void onCreate() {
