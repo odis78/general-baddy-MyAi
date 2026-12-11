@@ -30,7 +30,7 @@ jobs:
           bash -n native/build.sh
           grep -F 'PORT = 8766' app/src/main/java/app/buddy/assistant/McpServer.java
           grep -F 'COMPAT_PORT = 8765' app/src/main/java/app/buddy/assistant/McpServer.java
-          grep -F 'new JitiRuntimeController(this)' app/src/main/java/app/buddy/assistant/BuddyService.java
+          grep -F 'new JitiRuntimeController(this)' app/src/main/java/app/buddy/assistant/BuddyApp.java
           grep -F 'EmbeddedBuddyRegistry.create()' app/src/main/java/app/buddy/assistant/JitiRuntimeController.java
           grep -F 'ReaRuntimeInstaller.ensureSourceCheckout(app)' app/src/main/java/app/buddy/assistant/RuntimeProcessLauncher.java
           grep -F 'writeStdioProfile(config, tunnelId, runtimeDir, command)' app/src/main/java/app/buddy/assistant/RuntimeProcessLauncher.java
