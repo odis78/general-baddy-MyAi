@@ -546,14 +546,15 @@ public final class JitiControlCenterActivity extends Screen {
         if (runtimeCheckButton != null) runtimeCheckButton.setEnabled(!diagnosticsInFlight);
         if (monitorStartButton != null) monitorStartButton.setEnabled(!monitor);
         if (monitorStopButton != null) monitorStopButton.setEnabled(monitor);
-        boolean controlsReady = binary && monitor && !buddyOperationInFlight;
+        boolean canStop = binary && !buddyOperationInFlight;
+        boolean controlsReady = canStop && monitor;
         boolean canStart = controlsReady && linux && mcp && key;
         if (buddyStartButton != null) buddyStartButton.setEnabled(canStart);
-        if (buddyStopButton != null) buddyStopButton.setEnabled(controlsReady);
+        if (buddyStopButton != null) buddyStopButton.setEnabled(canStop);
         if (buddyRestartButton != null) buddyRestartButton.setEnabled(canStart);
         if (startButton != null) startButton.setEnabled(canStart);
         if (restartButton != null) restartButton.setEnabled(canStart);
-        if (stopButton != null) stopButton.setEnabled(controlsReady);
+        if (stopButton != null) stopButton.setEnabled(canStop);
         for (Button profileRestart : profileRestartButtons.values()) profileRestart.setEnabled(canStart);
         if (buddyControlStatusView != null) {
             String state = buddyOperationInFlight ? "Операция Buddy уже выполняется."

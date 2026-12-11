@@ -49,6 +49,12 @@ jobs:
           grep -F 'category = "Legacy conflict identity"' app/src/main/java/app/jiti/controlcenter/core/EmbeddedBuddyRegistry.java
           grep -F 'diagnosticStore = new EventStore(getApplicationContext())' app/src/main/java/app/buddy/assistant/JitiControlCenterActivity.java
           grep -F 'diagnosticStore.close()' app/src/main/java/app/buddy/assistant/JitiControlCenterActivity.java
+          grep -F 'setTitle("Запустить инфраструктуру Buddy?")' app/src/main/java/app/buddy/assistant/JitiControlCenterActivity.java
+          grep -F 'setTitle("Запустить Buddy Tunnel Client?")' app/src/main/java/app/buddy/assistant/JitiControlCenterActivity.java
+          grep -F 'boolean canStop = binary && !buddyOperationInFlight;' app/src/main/java/app/buddy/assistant/JitiControlCenterActivity.java
+          grep -F 'requireBuddyMcp();' app/src/main/java/app/buddy/assistant/JitiRuntimeController.java
+          grep -F 'requireControlPlaneKey();' app/src/main/java/app/buddy/assistant/JitiRuntimeController.java
+          grep -F 'RuntimeBinaryLocator.locate(app);' app/src/main/java/app/buddy/assistant/JitiRuntimeController.java
           grep -F 'SKIPPED: legacy unauthenticated 401 challenge' app/src/main/java/app/buddy/assistant/BuddyRuntimeAdapter.java
           test -f app/src/test/java/app/buddy/assistant/BuddyRuntimeAdapterTest.java
           grep -F 'boundsDiagnosticOutputAndMarksTruncation' app/src/test/java/app/buddy/assistant/BuddyRuntimeAdapterTest.java
