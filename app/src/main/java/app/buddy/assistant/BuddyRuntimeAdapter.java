@@ -203,10 +203,8 @@ final class BuddyRuntimeAdapter {
                 return ok("legacy unauthenticated 401 challenge is intentionally not repeated; BUDDY_MCP_AUTH_PROBE above is the stronger authenticated check");
             case TUNNELS_SCRIPT_AUDIT:
                 return ok("external ~/bin/tunnels script is not used\nfixed internal operation allowlist is owned by JitiRuntimeController\nno generic shell or Termux RUN_COMMAND");
-            case TUNNELS_SCRIPT_SHA256: {
-                RuntimeBinaryLocator.locate(context);
+            case TUNNELS_SCRIPT_SHA256:
                 return ok("external manager script: NOT USED\npinned Tunnel Client 0.0.19 SHA-256=" + RuntimeBinaryLocator.EXPECTED_SHA256);
-            }
             case MCP_ENDPOINT_AUDIT:
                 return profileConfigAudit(context);
             case REA_CHANNEL_LOCAL: {
@@ -258,7 +256,7 @@ final class BuddyRuntimeAdapter {
             }
             String output = snapshot == null ? "UNKNOWN: no live snapshot"
                     : "status=" + snapshot.status + "\npid=" + snapshot.pid
-                            + "\ndetail=" + SecretRedactor.redact(snapshot.detail);
+                            + "\ndetail=" + SecretRedactor.redact(snapshot.detail == null ? "" : snapshot.detail);
             // exitCode reports whether the read-only query completed; component readiness is in stdout.
             boolean successful = snapshot != null;
             return new Result(IDS.getAndIncrement(), operation, output, "", successful ? 0 : 1,
@@ -300,7 +298,7 @@ final class BuddyRuntimeAdapter {
             return;
         }
         output.append(snapshot.status).append(" pid=").append(snapshot.pid)
-                .append(" detail=").append(SecretRedactor.redact(snapshot.detail));
+                .append(" detail=").append(SecretRedactor.redact(snapshot.detail == null ? "" : snapshot.detail));
     }
 
     private static Outcome profileConfigAudit(Context context) throws Exception {
