@@ -322,20 +322,20 @@ public final class MonitorService extends Service {
     }
 
     public static void start(Context context) {
-        Intent intent = new Intent(context, JitiMonitorService.class);
+        Intent intent = new Intent(context, MonitorService.class);
         if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent);
         else context.startService(intent);
     }
 
     public static void stop(Context context) {
-        Intent intent = new Intent(context, JitiMonitorService.class);
+        Intent intent = new Intent(context, MonitorService.class);
         intent.setAction(ACTION_STOP);
         context.startService(intent);
     }
 
     public static void pollNow(Context context) {
         if (!running) return;
-        Intent intent = new Intent(context, JitiMonitorService.class);
+        Intent intent = new Intent(context, MonitorService.class);
         intent.setAction(ACTION_POLL_NOW);
         context.startService(intent);
     }

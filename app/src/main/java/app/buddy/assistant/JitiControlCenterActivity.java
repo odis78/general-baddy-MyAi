@@ -36,6 +36,7 @@ import app.jiti.controlcenter.core.SecretRedactor;
 import app.jiti.controlcenter.core.ToolCatalog;
 import app.jiti.controlcenter.core.ToolSpec;
 import app.jiti.controlcenter.storage.EventStore;
+import app.jiti.controlcenter.service.MonitorService;
 
 /** Full JITI Control Center screen embedded in Buddy; all runtime actions use the internal Buddy controller. */
 public final class JitiControlCenterActivity extends Screen {
@@ -333,7 +334,7 @@ public final class JitiControlCenterActivity extends Screen {
                     buddyOperationInFlight = false;
                     setMainButtons(true);
                     refreshAll();
-                    JitiMonitorService.pollNow(JitiControlCenterActivity.this);
+                    MonitorService.pollNow(JitiControlCenterActivity.this);
                 });
             }
         });
@@ -448,7 +449,7 @@ public final class JitiControlCenterActivity extends Screen {
             startActivity(intent);
             return;
         }
-        JitiMonitorService.start(this);
+        MonitorService.start(this);
         refreshRuntimeControls();
     }
 
@@ -535,7 +536,7 @@ public final class JitiControlCenterActivity extends Screen {
         boolean binary = freshAnd(binarySnapshot, ComponentStatus.AVAILABLE);
         boolean mcp = freshAnd(mcpSnapshot, ComponentStatus.READY);
         boolean key = freshAnd(keySnapshot, ComponentStatus.AVAILABLE);
-        boolean monitor = JitiMonitorService.running;
+        boolean monitor = MonitorService.running;
         if (runtimeStatusView != null) {
             runtimeStatusView.setText("Buddy Linux: " + snapshotStatus(linuxSnapshot)
                     + " • Tunnel Client: " + snapshotStatus(binarySnapshot)
