@@ -123,6 +123,10 @@ jobs:
           assert "RuntimeProcessLauncher.startConfigured(app)" in controller
           assert "RuntimeProcessLauncher.startBridgeConfigured(app)" in controller
           assert "RuntimeProcessLauncher.startDroidMcpConfigured(app)" in controller
+          for component_id in ("buddy-mcp", "buddy-mcp-auth", "buddy-tools"):
+              assert f'record("{component_id}"' in controller, f"distinct Buddy component status missing: {component_id}"
+          assert "mcpProbe.isAuthenticated()" in controller
+          assert "mcpProbe.hasCompleteBaseCatalog()" in controller
           print("JITI_UI_AND_SINGLE_PROCESS_OWNER_CONTRACT=PASS")
           PY
           echo "JITI_EMBEDDED_SOURCE_AUDIT=PASS"

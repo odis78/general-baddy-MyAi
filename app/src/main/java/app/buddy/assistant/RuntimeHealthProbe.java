@@ -44,8 +44,16 @@ final class RuntimeHealthProbe {
             this.failure = failure == null ? "" : failure;
         }
 
+        boolean isAuthenticated() {
+            return identityVerified && pingVerified && catalog != null;
+        }
+
+        boolean hasCompleteBaseCatalog() {
+            return catalog != null && catalog.baseCatalogReady();
+        }
+
         boolean isReady() {
-            return identityVerified && pingVerified && catalog != null && catalog.baseCatalogReady();
+            return isAuthenticated() && hasCompleteBaseCatalog();
         }
 
         String summary() {

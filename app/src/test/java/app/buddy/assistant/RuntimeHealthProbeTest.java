@@ -104,6 +104,34 @@ public class RuntimeHealthProbeTest {
         assertTrue(incomplete.extra.contains("unexpected_live_tool"));
     }
 
+    @Test public void separatesBuddyMcpAuthenticationFromBaseToolCatalogReadiness() {
+        JSONArray names = new JSONArray();
+        for (app.jiti.controlcenter.core.ToolSpec spec : app.jiti.controlcenter.core.ToolCatalog.all()) {
+            if (!spec.optionalFeature) names.put(new JSONObject().put("name", spec.name));
+        }
+        app.jiti.controlcenter.core.ToolCatalogAudit complete =
+                RuntimeHealthProbe.auditBuddyToolCatalog(names);
+        RuntimeHealthProbe.BuddyMcpProbeResult fullyReady =
+                new RuntimeHealthProbe.BuddyMcpProbeResult(true, true, complete, "");
+        assertTrue(fullyReady.isAuthenticated());
+        assertTrue(fullyReady.hasCompleteBaseCatalog());
+        assertTrue(fullyReady.isReady());
+
+        names.remove(0);
+        app.jiti.controlcenter.core.ToolCatalogAudit incomplete =
+                RuntimeHealthProbe.auditBuddyToolCatalog(names);
+        RuntimeHealthProbe.BuddyMcpProbeResult authenticatedButIncomplete =
+                new RuntimeHealthProbe.BuddyMcpProbeResult(true, true, incomplete, "");
+        assertTrue(authenticatedButIncomplete.isAuthenticated());
+        assertFalse(authenticatedButIncomplete.hasCompleteBaseCatalog());
+        assertFalse(authenticatedButIncomplete.isReady());
+
+        RuntimeHealthProbe.BuddyMcpProbeResult wrongIdentity =
+                new RuntimeHealthProbe.BuddyMcpProbeResult(false, true, complete, "identity mismatch");
+        assertFalse(wrongIdentity.isAuthenticated());
+        assertFalse(wrongIdentity.isReady());
+    }
+
     @Test public void rejectsBuddyCatalogMissingPhoneControlTools() throws Exception {
         JSONObject response = new JSONObject().put("jsonrpc", "2.0").put("id", 2)
                 .put("result", new JSONObject().put("tools", new JSONArray()

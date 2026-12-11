@@ -580,8 +580,14 @@ public final class JitiRuntimeController {
     private void checkAllInternal() {
         RuntimeHealthProbe.BuddyMcpProbeResult mcpProbe = RuntimeHealthProbe.probeBuddyMcp(app);
         boolean mcp = mcpProbe.isReady();
-        record("buddy-mcp", mcp ? ComponentStatus.READY : ComponentStatus.NOT_READY, 0,
-                "Authenticated Buddy MCP probe: " + mcpProbe.summary());
+        boolean mcpAuthenticated = mcpProbe.isAuthenticated();
+        boolean buddyToolsReady = mcpProbe.hasCompleteBaseCatalog();
+        record("buddy-mcp", mcpAuthenticated ? ComponentStatus.READY : ComponentStatus.NOT_READY, 0,
+                "Buddy MCP endpoint identity and authenticated ping: " + mcpProbe.summary());
+        record("buddy-mcp-auth", mcpAuthenticated ? ComponentStatus.READY : ComponentStatus.NOT_READY, 0,
+                "Authenticated initialize, complete tools/list pagination and ping: " + mcpProbe.summary());
+        record("buddy-tools", buddyToolsReady ? ComponentStatus.READY : ComponentStatus.NOT_READY, 0,
+                "JITI base MCP tool catalog audit: " + mcpProbe.summary());
         record("buddy-linux", Linux.installed(app) ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
                 0, Linux.installed(app) ? "Buddy Alpine/PRoot installed" : "Buddy Alpine/PRoot not installed");
         File buddyConfig = new File(app.getFilesDir(), "runtime/tunnel-client/buddy-myai.yaml");
