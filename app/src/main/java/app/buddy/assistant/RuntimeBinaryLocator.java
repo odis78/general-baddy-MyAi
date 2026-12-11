@@ -9,12 +9,12 @@ import java.io.InputStream;
 import java.security.MessageDigest;
 
 /**
- * Locates the static Linux ARM64 runtime extracted by Android from lib/arm64-v8a.
+ * Locates the Android ARM64 CGO runtime extracted by Android from lib/arm64-v8a.
  * Android restricts execution from ordinary app data files; nativeLibraryDir is the supported executable location.
  */
 final class RuntimeBinaryLocator {
     static final String LIBRARY_NAME = "libtunnel-client.so";
-    static final String EXPECTED_SHA256 = "f7c651958ffebf6e495d72f1406ee7603b6ebab3b77c211f9071e4b54904fb0e";
+    static final String EXPECTED_SHA256 = "233d63e32c7af485fe7697715d98c4c035a8bf31a66ad42d2f9e74ad37ce7c3c";
 
     private RuntimeBinaryLocator() { }
 
