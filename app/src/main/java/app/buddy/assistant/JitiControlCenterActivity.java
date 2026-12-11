@@ -1,6 +1,7 @@
 package app.buddy.assistant;
 
 import android.os.Bundle;
+import android.app.AlertDialog;
 import android.os.Environment;
 import android.provider.Settings;
 import android.net.Uri;
@@ -175,11 +176,25 @@ public final class JitiControlCenterActivity extends Screen {
     }
 
     private void restartAll() {
-        runControllerAction("restart", (controller, listener) -> controller.restartAll(listener));
+        new AlertDialog.Builder(this)
+                .setTitle("Перезапустить компоненты?")
+                .setMessage("Buddy сначала остановит принадлежащие ему процессы. Если хотя бы один процесс не завершится после SIGTERM или его идентичность нельзя будет подтвердить, запуск новой последовательности будет отменён.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Перезапустить", (dialog, which) ->
+                        runControllerAction("restart", (controller, listener) ->
+                                controller.restartAll(listener, true)))
+                .show();
     }
 
     private void stopAll() {
-        runControllerAction("stop", (controller, listener) -> controller.stopAll(listener));
+        new AlertDialog.Builder(this)
+                .setTitle("Остановить компоненты?")
+                .setMessage("Будут остановлены только процессы с подтверждённой идентичностью, принадлежащие Buddy. Используется SIGTERM. Если процесс не завершится, он останется отмеченным как ошибка, без принудительного SIGKILL.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Остановить", (dialog, which) ->
+                        runControllerAction("stop", (controller, listener) ->
+                                controller.stopAll(listener, true)))
+                .show();
     }
 
     private interface ControllerAction {
