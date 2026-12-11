@@ -1,4 +1,4 @@
-package app.buddy.assistant;
+package app.jiti.controlcenter.service;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -15,6 +15,10 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 
+import app.buddy.assistant.BuddyApp;
+import app.buddy.assistant.JitiControlCenterActivity;
+import app.buddy.assistant.JitiRuntimeController;
+
 import app.jiti.controlcenter.core.ComponentStatus;
 import app.jiti.controlcenter.core.DiagnosticEvent;
 import app.jiti.controlcenter.core.RuntimeSnapshot;
@@ -25,9 +29,9 @@ import app.jiti.controlcenter.storage.EventStore;
  * notification and bounded WakeLock only. JitiRuntimeController remains the sole
  * owner of process launch, stop and recovery operations.
  */
-public final class JitiMonitorService extends Service {
-    static final String ACTION_STOP = "app.buddy.assistant.action.STOP_JITI_MONITOR";
-    static final String ACTION_POLL_NOW = "app.buddy.assistant.action.POLL_JITI_NOW";
+public final class MonitorService extends Service {
+    static final String ACTION_STOP = "app.jiti.controlcenter.action.STOP_MONITOR";
+    static final String ACTION_POLL_NOW = "app.jiti.controlcenter.action.POLL_NOW";
     private static final String CHANNEL_ID = "jiti_monitor";
     private static final int NOTIFICATION_ID = 4101;
     private static final long POLL_INTERVAL_MS = 60_000L;
@@ -231,7 +235,7 @@ public final class JitiMonitorService extends Service {
         Intent open = new Intent(this, JitiControlCenterActivity.class);
         PendingIntent content = PendingIntent.getActivity(this, 4102, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | immutableFlag());
-        Intent stop = new Intent(this, JitiMonitorService.class);
+        Intent stop = new Intent(this, MonitorService.class);
         stop.setAction(ACTION_STOP);
         PendingIntent stopIntent = PendingIntent.getService(this, 4103, stop,
                 PendingIntent.FLAG_UPDATE_CURRENT | immutableFlag());
@@ -317,19 +321,19 @@ public final class JitiMonitorService extends Service {
         super.onDestroy();
     }
 
-    static void start(Context context) {
+    public static void start(Context context) {
         Intent intent = new Intent(context, JitiMonitorService.class);
         if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent);
         else context.startService(intent);
     }
 
-    static void stop(Context context) {
+    public static void stop(Context context) {
         Intent intent = new Intent(context, JitiMonitorService.class);
         intent.setAction(ACTION_STOP);
         context.startService(intent);
     }
 
-    static void pollNow(Context context) {
+    public static void pollNow(Context context) {
         if (!running) return;
         Intent intent = new Intent(context, JitiMonitorService.class);
         intent.setAction(ACTION_POLL_NOW);

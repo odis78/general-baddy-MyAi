@@ -39,8 +39,8 @@ import app.jiti.controlcenter.storage.EventStore;
  * Single process-wide JITI lifecycle owner hosted by BuddyApp. It never invokes Termux,
  * never accepts shell text, and only operates on the three fixed embedded profiles.
  */
-final class JitiRuntimeController {
-    interface Listener {
+public final class JitiRuntimeController {
+    public interface Listener {
         void onProgress(String message);
         void onFinished(boolean allReady);
     }
@@ -77,22 +77,22 @@ final class JitiRuntimeController {
         desiredRunning = preferences.getBoolean(DESIRED_RUNNING, false);
     }
 
-    boolean isAutoRecoveryEnabled() { return autoRecovery; }
+    public boolean isAutoRecoveryEnabled() { return autoRecovery; }
 
-    void setAutoRecovery(boolean enabled) {
+    public void setAutoRecovery(boolean enabled) {
         autoRecovery = enabled;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(AUTO_RECOVERY, enabled).apply();
         event("system", "AUTO_RECOVERY", enabled ? "Automatic recovery enabled by user" : "Automatic recovery disabled by user");
     }
 
-    void startAll(Listener listener) {
+    public void startAll(Listener listener) {
         cancelRequested = false;
         desiredRunning = true;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
         submit(listener, () -> startAllSequence(listener));
     }
 
-    void restartAll(Listener listener, boolean userConfirmed) {
+    public void restartAll(Listener listener, boolean userConfirmed) {
         cancelRequested = true;
         submit(listener, () -> {
             stopAllInternal(listener, userConfirmed);
@@ -105,7 +105,7 @@ final class JitiRuntimeController {
         });
     }
 
-    void stopAll(Listener listener, boolean userConfirmed) {
+    public void stopAll(Listener listener, boolean userConfirmed) {
         cancelRequested = true;
         desiredRunning = false;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, false).apply();
@@ -115,11 +115,11 @@ final class JitiRuntimeController {
         });
     }
 
-    void startBuddyTunnel(Listener listener) {
+    public void startBuddyTunnel(Listener listener) {
         submit(listener, () -> startProfile("buddy-tunnel", listener));
     }
 
-    void stopBuddyTunnel(Listener listener, boolean userConfirmed) {
+    public void stopBuddyTunnel(Listener listener, boolean userConfirmed) {
         submit(listener, () -> {
             if (!userConfirmed) {
                 record("buddy-tunnel", ComponentStatus.BLOCKED, readPid(
@@ -133,7 +133,7 @@ final class JitiRuntimeController {
         });
     }
 
-    void restartProfile(String id, Listener listener, boolean userConfirmed) {
+    public void restartProfile(String id, Listener listener, boolean userConfirmed) {
         submit(listener, () -> {
             if (!userConfirmed || !("buddy-tunnel".equals(id) || "rea-bridge".equals(id) || "droidmcp".equals(id))) {
                 record(id == null ? "system" : id, ComponentStatus.BLOCKED, 0,
@@ -150,7 +150,7 @@ final class JitiRuntimeController {
         });
     }
 
-    void checkAll(Listener listener) {
+    public void checkAll(Listener listener) {
         submit(listener, () -> {
             checkAllInternal();
             progress(listener, "Read-only проверка завершена. Состояния записаны в журнал JITI.");
@@ -159,7 +159,7 @@ final class JitiRuntimeController {
     }
 
     /** Called only by the user-started foreground monitor; the controller remains the sole process/recovery owner. */
-    void monitorNow(Listener listener) {
+    public void monitorNow(Listener listener) {
         submit(listener, () -> {
             monitorCycle();
             return allProfilesReady();

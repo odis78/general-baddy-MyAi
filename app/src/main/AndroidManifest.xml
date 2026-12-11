@@ -312,7 +312,7 @@
             android:taskAffinity="" />
 
         <service
-            android:name=".JitiMonitorService"
+            android:name="app.jiti.controlcenter.service.MonitorService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property

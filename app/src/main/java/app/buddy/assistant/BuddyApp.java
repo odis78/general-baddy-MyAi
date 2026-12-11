@@ -9,7 +9,7 @@ public class BuddyApp extends Application {
     private JitiRuntimeController jitiRuntimeController;
 
     /** One process-wide JITI runtime owner, independent of Buddy AccessibilityService reconnects. */
-    synchronized JitiRuntimeController jitiRuntimeController() {
+    public synchronized JitiRuntimeController jitiRuntimeController() {
         if (jitiRuntimeController == null) jitiRuntimeController = new JitiRuntimeController(this);
         return jitiRuntimeController;
     }
