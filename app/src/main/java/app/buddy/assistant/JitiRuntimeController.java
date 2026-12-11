@@ -83,7 +83,10 @@ public final class JitiRuntimeController {
     public void setAutoRecovery(boolean enabled) {
         autoRecovery = enabled;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(AUTO_RECOVERY, enabled).apply();
-        event("system", "AUTO_RECOVERY", enabled ? "Automatic recovery enabled by user" : "Automatic recovery disabled by user");
+        try {
+            worker.execute(() -> event("system", "AUTO_RECOVERY", enabled
+                    ? "Automatic recovery enabled by user" : "Automatic recovery disabled by user"));
+        } catch (RuntimeException ignored) { }
     }
 
     public void startAll(Listener listener) {
