@@ -348,21 +348,22 @@ public final class JitiControlCenterActivity extends Screen {
         runtimeCheckButton.setEnabled(false);
         diagnostics.setText("Выполняются фиксированные read-only операции Buddy Runtime. Для каждой сохраняются exitCode, stdout, stderr, internalError, длительность и признак усечения. Командная строка и произвольный shell недоступны.");
         new Thread(() -> {
+            EventStore diagnosticStore = new EventStore(getApplicationContext());
             StringBuilder report = new StringBuilder("Buddy Runtime diagnostic session\n");
             List<BuddyRuntimeAdapter.Result> environment = BuddyRuntimeAdapter.runEnvironmentAudit(this);
             for (BuddyRuntimeAdapter.Result result : environment) {
                 appendAdapterResult(report, result);
                 switch (result.operation) {
                     case TUNNEL_CLIENT_VERSION:
-                        saveProbeSnapshot("tunnel-client", result.succeeded() ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
+                        saveProbeSnapshot(diagnosticStore, "tunnel-client", result.succeeded() ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
                                 result.succeeded() ? "Pinned Tunnel Client 0.0.19 SHA-256 verified" : result.stderr);
                         break;
                     case BUDDY_ENV_SOURCE_AUDIT:
-                        saveProbeSnapshot("control-plane-key", result.succeeded() ? ComponentStatus.AVAILABLE : ComponentStatus.BLOCKED,
+                        saveProbeSnapshot(diagnosticStore, "control-plane-key", result.succeeded() ? ComponentStatus.AVAILABLE : ComponentStatus.BLOCKED,
                                 result.succeeded() ? "Encrypted Control Plane credential is readable from Android Keystore" : "Control Plane key missing or unreadable");
                         break;
                     case REA_CHANNEL_LOCAL:
-                        saveProbeSnapshot("rea-mcp", result.succeeded() ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
+                        saveProbeSnapshot(diagnosticStore, "rea-mcp", result.succeeded() ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
                                 result.succeeded() ? "REA local 207-tool/6-prompt probe passed; remote delivery remains separate" : "REA local runtime is not ready");
                         break;
                     default:
@@ -379,6 +380,7 @@ public final class JitiControlCenterActivity extends Screen {
                     runtimeCheckButton.setEnabled(true);
                     refreshAll();
                 });
+                diagnosticStore.close();
                 return;
             }
             controller.checkAll(new JitiRuntimeController.Listener() {
@@ -386,7 +388,8 @@ public final class JitiControlCenterActivity extends Screen {
                     runOnUiThread(() -> { if (isFinishing() || isDestroyed()) return; summary.setText(SecretRedactor.redact(message)); });
                 }
                 @Override public void onFinished(boolean allReady) {
-                    List<BuddyRuntimeAdapter.Result> live = BuddyRuntimeAdapter.runLiveInventory(eventStore);
+                    List<BuddyRuntimeAdapter.Result> live = BuddyRuntimeAdapter.runLiveInventory(diagnosticStore);
+                    diagnosticStore.close();
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
                         report.append("\nLive controller inventory\n");
@@ -707,6 +710,19 @@ public final class JitiControlCenterActivity extends Screen {
         } catch (Exception ignored) {
             // The Activity may be closing while the background diagnostic worker finishes.
         }
+    }
+
+    private void saveProbeSnapshot(EventStore target, String id, ComponentStatus status, String detail) {
+        if (target == null) return;
+        try {
+            long now = System.currentTimeMillis();
+            RuntimeSnapshot previous = target.snapshot(id);
+            int errors = status == ComponentStatus.ERROR || status == ComponentStatus.BLOCKED
+                    || status == ComponentStatus.UNAVAILABLE
+                    ? (previous == null ? 1 : previous.errorCount + 1) : 0;
+            target.saveSnapshot(new RuntimeSnapshot(id, status, now, 0, errors, 0, detail));
+            target.append(new DiagnosticEvent(now, id, status.name(), SecretRedactor.redact(detail)));
+        } catch (Exception ignored) { }
     }
 
     private void log(String component, String type, String message) {
