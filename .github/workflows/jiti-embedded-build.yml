@@ -86,6 +86,45 @@ jobs:
           assert 'actual_node' in installer and 'v26.13.1' in installer, "installed Node.js version must be exact"
           print("JITI_LIFECYCLE_SOURCE_CONTRACT=PASS")
           PY
+          python3 - <<'PY'
+          from pathlib import Path
+          activity = Path("app/src/main/java/app/buddy/assistant/JitiControlCenterActivity.java").read_text()
+          monitor = Path("app/src/main/java/app/jiti/controlcenter/service/MonitorService.java").read_text()
+          controller = Path("app/src/main/java/app/buddy/assistant/JitiRuntimeController.java").read_text()
+          # Preserve the original JITI screen's major functional sections and controls.
+          for label in (
+              "Управление системой", "Настройки JITI", "Запустить мониторинг",
+              "Остановить мониторинг", "Запустить Buddy", "Остановить Buddy",
+              "Перезапустить Buddy", "Реестр компонентов", "Каталог MCP-функций",
+              "Диагностика", "Журнал событий", "Live-проверка", "Перезапустить"
+          ):
+              assert label in activity, f"original JITI UI contract missing: {label}"
+          for callback in (
+              "checkAll()", "startAll()", "confirmRestartAll()", "confirmStopAll()",
+              "requestNotificationAndStart()", "MonitorService.stop(this)",
+              "startBuddyTunnel()", "confirmStopBuddyTunnel()",
+              "confirmRestartBuddyTunnel()", "runRuntimeDiagnostics()",
+              "checkComponent(item.id)", "confirmRestartComponent(item)"
+          ):
+              assert callback in activity, f"JITI UI action is no longer wired: {callback}"
+          # MonitorService owns only monitoring lifecycle; controller owns process lifecycle.
+          for forbidden in (
+              "RuntimeProcessLauncher", "startProfile(", "stopProfile(",
+              "restartProfile(", "stopAll(", "restartAll("
+          ):
+              assert forbidden not in monitor, f"MonitorService must not own process lifecycle: {forbidden}"
+          for required in (
+              "startForeground(", "ACTION_STOP", "ACTION_POLL_NOW",
+              "POLL_INTERVAL_MS = 60_000L", "WAKE_LOCK_TIMEOUT_MS",
+              "releaseWakeLock()", "stopForeground(STOP_FOREGROUND_REMOVE)",
+              "controller.monitorNow("
+          ):
+              assert required in monitor, f"monitor lifecycle contract missing: {required}"
+          assert "RuntimeProcessLauncher.startConfigured(app)" in controller
+          assert "RuntimeProcessLauncher.startBridgeConfigured(app)" in controller
+          assert "RuntimeProcessLauncher.startDroidMcpConfigured(app)" in controller
+          print("JITI_UI_AND_SINGLE_PROCESS_OWNER_CONTRACT=PASS")
+          PY
           echo "JITI_EMBEDDED_SOURCE_AUDIT=PASS"
 
   tunnel-client-runtime:
