@@ -650,7 +650,8 @@ public final class JitiControlCenterActivity extends Screen {
 
     private String snapshotStatus(RuntimeSnapshot snapshot) {
         if (snapshot == null) return "UNKNOWN";
-        if (System.currentTimeMillis() - snapshot.checkedAtEpochMillis > 120_000L) return "STALE";
+        long staleAfter = "tunnel-client".equals(snapshot.componentId) ? 24L * 60L * 60L * 1000L : 120_000L;
+        if (System.currentTimeMillis() - snapshot.checkedAtEpochMillis > staleAfter) return "STALE";
         return snapshot.status.name();
     }
 
@@ -683,7 +684,8 @@ public final class JitiControlCenterActivity extends Screen {
 
     private String liveStatusLabel(RuntimeSnapshot snapshot) {
         long age = Math.max(0, System.currentTimeMillis() - snapshot.checkedAtEpochMillis);
-        long staleAfter = isRuntimeProfile(snapshot.componentId) || "buddy-mcp".equals(snapshot.componentId)
+        long staleAfter = "tunnel-client".equals(snapshot.componentId) ? 24L * 60L * 60L * 1000L
+                : isRuntimeProfile(snapshot.componentId) || "buddy-mcp".equals(snapshot.componentId)
                 || "jiti-monitor-service".equals(snapshot.componentId) ? 120_000L : 600_000L;
         boolean stale = age > staleAfter;
         String detail = snapshot.detail == null ? "" : snapshot.detail;
