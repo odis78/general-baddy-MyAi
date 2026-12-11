@@ -27,6 +27,7 @@ public final class EmbeddedBuddyRegistry {
             }
 
             String title = source.title;
+            String category = source.category;
             String detail = source.detail;
             EvidenceStatus evidence = source.evidence;
             if (isLegacyTermux(source.id)) {
@@ -43,9 +44,11 @@ public final class EmbeddedBuddyRegistry {
                 detail = "Single lifecycle owner inside Buddy; fixed operation IDs, no generic shell or Termux RUN_COMMAND.";
             } else if ("rea-android".equals(source.id)) {
                 title = "REA MCP channel inside Buddy main tunnel";
+                category = "MCP channel";
                 detail = "REA 6.5.0 is a stdio channel named rea, not a separate fourth Tunnel Client profile; live target 207 tools / 6 prompts.";
             } else if ("remote-tunnel-rea".equals(source.id)) {
                 title = "Legacy REA-Termux-Android identity";
+                category = "Legacy conflict identity";
                 detail = "Conflict/reference identity only. Never started by the embedded Buddy runtime.";
                 evidence = EvidenceStatus.UNVERIFIED;
             } else if ("buddy-app".equals(source.id)) {
@@ -129,7 +132,7 @@ public final class EmbeddedBuddyRegistry {
             }
             boolean controllable = source.controllable || "buddy-tunnel".equals(source.id)
                     || "rea-bridge".equals(source.id) || "droidmcp".equals(source.id);
-            adapted.add(new ComponentSpec(source.id, title, source.category, detail, evidence,
+            adapted.add(new ComponentSpec(source.id, title, category, detail, evidence,
                     dependencies, controllable, source.endpoint));
         }
         return new ComponentRegistry(adapted);
