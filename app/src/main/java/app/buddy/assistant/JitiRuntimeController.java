@@ -218,7 +218,9 @@ final class JitiRuntimeController {
                 stopProfile(id, listener, userConfirmed);
             }
         }
-        checkAllInternal();
+        // Keep the stop outcomes written by stopProfile. A fresh health probe here
+        // could overwrite STOP_FAILED/ BLOCKED with RUNNING or READY while the
+        // process is deliberately being retained for safety.
     }
 
     private boolean startProfile(String id, Listener listener) {
