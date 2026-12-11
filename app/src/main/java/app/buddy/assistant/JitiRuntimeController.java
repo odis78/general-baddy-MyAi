@@ -48,6 +48,7 @@ public final class JitiRuntimeController {
     private static final String PREFS = "jiti_control_center";
     private static final String AUTO_RECOVERY = "auto_recovery";
     private static final String DESIRED_RUNNING = "desired_running";
+    private static final String DESIRED_PROFILE_PREFIX = "desired_profile.";
     private static final long PROFILE_WAIT_MS = 120_000L;
 
     private final Context app;
@@ -89,6 +90,7 @@ public final class JitiRuntimeController {
         cancelRequested = false;
         desiredRunning = true;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
+        clearProfileDesiredOverrides();
         submit(listener, () -> startAllSequence(listener));
     }
 
@@ -109,6 +111,7 @@ public final class JitiRuntimeController {
         cancelRequested = true;
         desiredRunning = false;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, false).apply();
+        clearProfileDesiredOverrides();
         submit(listener, () -> {
             stopAllInternal(listener, userConfirmed);
             return allProfilesStopped();
@@ -116,15 +119,12 @@ public final class JitiRuntimeController {
     }
 
     public void startBuddyTunnel(Listener listener) {
+        setProfileDesired("buddy-tunnel", true);
         submit(listener, () -> startProfile("buddy-tunnel", listener));
     }
 
     public void stopBuddyTunnel(Listener listener, boolean userConfirmed) {
-        if (userConfirmed) {
-            desiredRunning = false;
-            app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, false).apply();
-            event("system", "DESIRED_RUNNING", "Full-stack auto-recovery disabled because the user explicitly stopped the Buddy main tunnel");
-        }
+        if (userConfirmed) setProfileDesired("buddy-tunnel", false);
         submit(listener, () -> {
             if (!userConfirmed) {
                 record("buddy-tunnel", ComponentStatus.BLOCKED, readPid(
@@ -145,6 +145,7 @@ public final class JitiRuntimeController {
                         "Restart requires explicit confirmation and one of the three fixed embedded profiles");
                 return false;
             }
+            setProfileDesired(id, true);
             stopProfile(id, listener, true);
             RuntimeSnapshot stopped = store.snapshot(id);
             if (stopped == null || stopped.status != ComponentStatus.STOPPED) {
@@ -175,6 +176,7 @@ public final class JitiRuntimeController {
         cancelRequested = false;
         desiredRunning = true;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
+        clearProfileDesiredOverrides();
         return startAllSequence(listener);
     }
 
@@ -689,14 +691,15 @@ public final class JitiRuntimeController {
         // verified runtime state changed. The launcher stops only the exact owned PID.
         File buddyRuntimeDir = new File(app.getFilesDir(), "runtime/tunnel-client");
         File buddyConfig = new File(buddyRuntimeDir, "buddy-myai.yaml");
-        if (buddyConfig.isFile() && profileHasReaChannel(buddyConfig) != reaChannelShouldBeAttached()
+        if (isProfileDesired("buddy-tunnel") && buddyConfig.isFile() && profileHasReaChannel(buddyConfig) != reaChannelShouldBeAttached()
                 && Secrets.has(app, "tunnel_control_plane_api_key")) {
             startProfile("buddy-tunnel", null);
         }
 
         // REA is an optional channel, not a fourth profile. Recover it independently,
         // then let startProfile perform a verified in-place identity-preserving restart.
-        if (app.getSharedPreferences("runtime", Context.MODE_PRIVATE).getBoolean("rea_enabled", true)
+        if (isProfileDesired("buddy-tunnel")
+                && app.getSharedPreferences("runtime", Context.MODE_PRIVATE).getBoolean("rea_enabled", true)
                 && !LegacyRuntimeConflictDetector.hasLegacyReaConflict()
                 && !ReaRuntimeInstaller.isReady(app)
                 && Secrets.has(app, "tunnel_control_plane_api_key")) {
@@ -738,6 +741,27 @@ public final class JitiRuntimeController {
     private void requireControlPlaneKey() {
         String key = Secrets.get(app, "tunnel_control_plane_api_key");
         if (key == null || key.trim().isEmpty()) throw new IllegalStateException("Control Plane API Key is missing");
+    }
+
+    private boolean isProfileDesired(String id) {
+        SharedPreferences preferences = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String key = DESIRED_PROFILE_PREFIX + id;
+        return preferences.contains(key) ? preferences.getBoolean(key, false) : desiredRunning;
+    }
+
+    private void setProfileDesired(String id, boolean desired) {
+        if (!("buddy-tunnel".equals(id) || "rea-bridge".equals(id) || "droidmcp".equals(id))) return;
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(DESIRED_PROFILE_PREFIX + id, desired).apply();
+        event(id, "DESIRED_PROFILE", desired ? "Profile selected for automatic recovery" : "Profile excluded from automatic recovery");
+    }
+
+    private void clearProfileDesiredOverrides() {
+        SharedPreferences.Editor editor = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
+        editor.remove(DESIRED_PROFILE_PREFIX + "buddy-tunnel");
+        editor.remove(DESIRED_PROFILE_PREFIX + "rea-bridge");
+        editor.remove(DESIRED_PROFILE_PREFIX + "droidmcp");
+        editor.apply();
     }
 
     private Set<String> selectedProfiles() {

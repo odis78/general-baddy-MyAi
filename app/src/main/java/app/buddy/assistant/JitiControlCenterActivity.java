@@ -289,7 +289,7 @@ public final class JitiControlCenterActivity extends Screen {
     private void confirmStopBuddyTunnel() {
         new AlertDialog.Builder(this)
                 .setTitle("Остановить Buddy Tunnel Client?")
-                .setMessage("Будет отправлен SIGTERM только процессу с повторно подтверждёнными PID, executable и конфигурацией Buddy. Автовосстановление полного набора профилей отключится, чтобы монитор не запустил Buddy снова. При неуспешной проверке сигнал не отправляется. SIGKILL запрещён.")
+                .setMessage("Будет отправлен SIGTERM только процессу с повторно подтверждёнными PID, executable и конфигурацией Buddy. Buddy Tunnel будет исключён из автовосстановления, остальные профили сохранят свои настройки. При неуспешной проверке сигнал не отправляется. SIGKILL запрещён.")
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Остановить", (dialog, which) ->
                         runControllerAction("Buddy Tunnel stop", (controller, listener) -> controller.stopBuddyTunnel(listener, true)))
