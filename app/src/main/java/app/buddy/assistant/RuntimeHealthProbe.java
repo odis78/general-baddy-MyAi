@@ -15,6 +15,10 @@ import java.net.Socket;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+import app.jiti.controlcenter.core.ToolCatalogAudit;
 import java.time.Instant;
 
 /** Local-only Tunnel Client probes. Process, MCP discovery and remote delivery are separate signals. */
@@ -26,11 +30,52 @@ final class RuntimeHealthProbe {
 
     private RuntimeHealthProbe() { }
 
+    static final class BuddyMcpProbeResult {
+        final boolean identityVerified;
+        final boolean pingVerified;
+        final ToolCatalogAudit catalog;
+        final String failure;
+
+        BuddyMcpProbeResult(boolean identityVerified, boolean pingVerified,
+                            ToolCatalogAudit catalog, String failure) {
+            this.identityVerified = identityVerified;
+            this.pingVerified = pingVerified;
+            this.catalog = catalog;
+            this.failure = failure == null ? "" : failure;
+        }
+
+        boolean isReady() {
+            return identityVerified && pingVerified && catalog != null && catalog.baseCatalogReady();
+        }
+
+        String summary() {
+            String audit = catalog == null
+                    ? "Authenticated tools/list: unavailable"
+                    : catalog.summary("Buddy MCP bearer token (value redacted)");
+            return "identity=" + (identityVerified ? "verified" : "failed")
+                    + ", ping=" + (pingVerified ? "passed" : "failed")
+                    + ", base_catalog=" + (catalog != null && catalog.baseCatalogReady() ? "complete" : "incomplete")
+                    + ", " + audit
+                    + (failure.isEmpty() ? "" : ", probe_error=" + failure);
+        }
+    }
+
     /** Port-open alone is not identity: another installed Buddy test build can own the same port. */
     static boolean isBuddyMcpAvailable(android.content.Context context) {
-        if (context == null) return false;
+        return probeBuddyMcp(context).isReady();
+    }
+
+    static String buddyMcpAuditSummary(android.content.Context context) {
+        return probeBuddyMcp(context).summary();
+    }
+
+    /** Authenticated MCP discovery with bounded pagination and a full comparison to the JITI catalog. */
+    static BuddyMcpProbeResult probeBuddyMcp(android.content.Context context) {
+        if (context == null) return new BuddyMcpProbeResult(false, false, null, "context unavailable");
         String token = Prefs.token(context.getApplicationContext());
-        if (token == null || token.trim().isEmpty()) return false;
+        if (token == null || token.trim().isEmpty()) {
+            return new BuddyMcpProbeResult(false, false, null, "Buddy MCP bearer token unavailable");
+        }
         try {
             URL url = new URL("http://127.0.0.1:" + McpServer.PORT + "/mcp");
             JSONObject initialize = postMcpRpc(url, token, new JSONObject()
@@ -39,20 +84,74 @@ final class RuntimeHealthProbe {
                             .put("protocolVersion", "2025-06-18")
                             .put("capabilities", new JSONObject())
                             .put("clientInfo", new JSONObject().put("name", "buddy-runtime-probe").put("version", "1"))));
-            if (initialize.optInt("id", -1) != 1 || !isBuddyMcpIdentity(initialize)) return false;
+            boolean identity = initialize.optInt("id", -1) == 1 && isBuddyMcpIdentity(initialize);
+            if (!identity) return new BuddyMcpProbeResult(false, false, null, "Buddy MCP server identity did not match this app build");
 
-            JSONObject tools = postMcpRpc(url, token, new JSONObject()
-                    .put("jsonrpc", "2.0").put("id", 2).put("method", "tools/list")
-                    .put("params", new JSONObject()));
-            if (!hasBuddyControlTools(tools)) return false;
+            List<String> names = new ArrayList<>();
+            int reportedCount = 0;
+            int pageCount = 0;
+            String cursor = null;
+            boolean complete = false;
+            for (int page = 0; page < 32; page++) {
+                JSONObject params = new JSONObject();
+                if (cursor != null) params.put("cursor", cursor);
+                int requestId = 2 + page;
+                JSONObject response = postMcpRpc(url, token, new JSONObject()
+                        .put("jsonrpc", "2.0").put("id", requestId)
+                        .put("method", "tools/list").put("params", params));
+                if (!isMcpRpcSuccess(response, requestId)) {
+                    ToolCatalogAudit partial = ToolCatalogAudit.analyze(names, reportedCount, pageCount);
+                    return new BuddyMcpProbeResult(true, false, partial, "tools/list page " + (page + 1) + " failed");
+                }
+                JSONObject result = response.optJSONObject("result");
+                JSONArray tools = result == null ? null : result.optJSONArray("tools");
+                if (tools == null) {
+                    ToolCatalogAudit partial = ToolCatalogAudit.analyze(names, reportedCount, pageCount);
+                    return new BuddyMcpProbeResult(true, false, partial, "tools/list response did not contain a tools array");
+                }
+                pageCount++;
+                reportedCount += tools.length();
+                for (int i = 0; i < tools.length(); i++) {
+                    JSONObject tool = tools.optJSONObject(i);
+                    if (tool == null) continue;
+                    String name = tool.optString("name", "").trim();
+                    if (!name.isEmpty()) names.add(name);
+                }
+                cursor = result.isNull("nextCursor") ? null : result.optString("nextCursor", null);
+                if (cursor == null || cursor.trim().isEmpty()) {
+                    complete = true;
+                    break;
+                }
+            }
+            ToolCatalogAudit audit = ToolCatalogAudit.analyze(names, reportedCount, pageCount);
+            if (!complete) return new BuddyMcpProbeResult(true, false, audit,
+                    "tools/list pagination exceeded the 32-page safety limit");
 
             JSONObject ping = postMcpRpc(url, token, new JSONObject()
-                    .put("jsonrpc", "2.0").put("id", 3).put("method", "ping")
+                    .put("jsonrpc", "2.0").put("id", 40).put("method", "ping")
                     .put("params", new JSONObject()));
-            return isMcpRpcSuccess(ping, 3);
-        } catch (Exception ignored) {
-            return false;
+            boolean pingOk = isMcpRpcSuccess(ping, 40);
+            return new BuddyMcpProbeResult(true, pingOk, audit,
+                    pingOk ? "" : "authenticated MCP ping failed");
+        } catch (Exception error) {
+            String detail = error.getClass().getSimpleName()
+                    + (error.getMessage() == null ? "" : ": " + error.getMessage());
+            return new BuddyMcpProbeResult(false, false, null, detail);
         }
+    }
+
+    static ToolCatalogAudit auditBuddyToolCatalog(JSONArray tools) {
+        List<String> names = new ArrayList<>();
+        if (tools != null) {
+            for (int i = 0; i < tools.length(); i++) {
+                JSONObject tool = tools.optJSONObject(i);
+                if (tool == null) continue;
+                String name = tool.optString("name", "").trim();
+                if (!name.isEmpty()) names.add(name);
+            }
+        }
+        return ToolCatalogAudit.analyze(names, tools == null ? 0 : tools.length(),
+                tools == null ? 0 : 1);
     }
 
     private static JSONObject postMcpRpc(URL url, String token, JSONObject request) throws Exception {

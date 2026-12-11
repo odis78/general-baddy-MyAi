@@ -83,6 +83,27 @@ public class RuntimeHealthProbeTest {
         assertTrue(RuntimeHealthProbe.hasBuddyControlTools(response));
     }
 
+    @Test public void authenticatedBuddyAuditRequiresEveryBaseCatalogTool() throws Exception {
+        JSONArray tools = new JSONArray();
+        for (app.jiti.controlcenter.core.ToolSpec spec : app.jiti.controlcenter.core.ToolCatalog.all()) {
+            if (!spec.optionalFeature) tools.put(new JSONObject().put("name", spec.name));
+        }
+        app.jiti.controlcenter.core.ToolCatalogAudit complete =
+                RuntimeHealthProbe.auditBuddyToolCatalog(tools);
+        assertTrue(complete.baseCatalogReady());
+        assertTrue(complete.missingBase.isEmpty());
+        assertEquals(app.jiti.controlcenter.core.ToolCatalog.optionalCount(),
+                complete.missingOptional.size());
+
+        tools.remove(0);
+        tools.put(new JSONObject().put("name", "unexpected_live_tool"));
+        app.jiti.controlcenter.core.ToolCatalogAudit incomplete =
+                RuntimeHealthProbe.auditBuddyToolCatalog(tools);
+        assertFalse(incomplete.baseCatalogReady());
+        assertEquals(1, incomplete.missingBase.size());
+        assertTrue(incomplete.extra.contains("unexpected_live_tool"));
+    }
+
     @Test public void rejectsBuddyCatalogMissingPhoneControlTools() throws Exception {
         JSONObject response = new JSONObject().put("jsonrpc", "2.0").put("id", 2)
                 .put("result", new JSONObject().put("tools", new JSONArray()

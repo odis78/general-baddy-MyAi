@@ -193,11 +193,8 @@ final class BuddyRuntimeAdapter {
                         + "\nsecret_value=REDACTED", "", readable ? 0 : 1);
             }
             case BUDDY_MCP_AUTH_PROBE: {
-                boolean ready = RuntimeHealthProbe.isBuddyMcpAvailable(context);
-                String detail = ready
-                        ? "authenticated initialize/tools/list/ping passed on 127.0.0.1:8766"
-                        : "authenticated Buddy MCP probe did not pass";
-                return new Outcome(detail, "", ready ? 0 : 1);
+                RuntimeHealthProbe.BuddyMcpProbeResult probe = RuntimeHealthProbe.probeBuddyMcp(context);
+                return new Outcome(probe.summary(), "", probe.isReady() ? 0 : 1);
             }
             case BUDDY_MCP_LISTENER_CHALLENGE:
                 return new Outcome("SKIPPED: legacy unauthenticated 401 challenge is not treated as a health check; use the authenticated BUDDY_MCP_AUTH_PROBE result above",

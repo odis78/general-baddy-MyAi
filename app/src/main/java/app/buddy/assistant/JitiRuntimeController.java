@@ -578,10 +578,10 @@ public final class JitiRuntimeController {
     }
 
     private void checkAllInternal() {
-        boolean mcp = RuntimeHealthProbe.isBuddyMcpAvailable(app);
+        RuntimeHealthProbe.BuddyMcpProbeResult mcpProbe = RuntimeHealthProbe.probeBuddyMcp(app);
+        boolean mcp = mcpProbe.isReady();
         record("buddy-mcp", mcp ? ComponentStatus.READY : ComponentStatus.NOT_READY, 0,
-                mcp ? "Authenticated Buddy MCP initialize/tools/list/ping passed on port 8766"
-                        : "Authenticated Buddy MCP probe did not pass");
+                "Authenticated Buddy MCP probe: " + mcpProbe.summary());
         record("buddy-linux", Linux.installed(app) ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
                 0, Linux.installed(app) ? "Buddy Alpine/PRoot installed" : "Buddy Alpine/PRoot not installed");
         File buddyConfig = new File(app.getFilesDir(), "runtime/tunnel-client/buddy-myai.yaml");
@@ -796,9 +796,21 @@ public final class JitiRuntimeController {
 
     private void record(String id, ComponentStatus status, int pid, String detail) {
         long now = System.currentTimeMillis();
-        store.saveSnapshot(new RuntimeSnapshot(id, status, now, pid, retryCounts.containsKey(id) ? retryCounts.get(id) : 0,
-                0, detail));
-        event(id, status.name(), detail);
+        String safeDetail = SecretRedactor.redact(detail);
+        RuntimeSnapshot previous = store.snapshot(id);
+        int errors = previous == null ? 0 : previous.errorCount;
+        boolean failed = status == ComponentStatus.ERROR || status == ComponentStatus.NOT_READY
+                || status == ComponentStatus.BLOCKED || status == ComponentStatus.UNAVAILABLE;
+        boolean detailChanged = previous == null
+                || !(previous.detail == null ? "" : previous.detail).equals(safeDetail == null ? "" : safeDetail);
+        if (failed && (previous == null || previous.status != status || detailChanged)) errors++;
+        int retries = retryCounts.containsKey(id) ? retryCounts.get(id) : 0;
+        store.saveSnapshot(new RuntimeSnapshot(id, status, now, pid, errors, retries, safeDetail));
+
+        // Monitoring refreshes checkedAt every cycle, but the event log records state transitions,
+        // not an identical heartbeat every 60 seconds. Changed failure evidence is still retained.
+        boolean stateChanged = previous == null || previous.status != status || previous.pid != pid;
+        if (stateChanged || (failed && detailChanged)) event(id, status.name(), safeDetail);
     }
 
     private void event(String id, String type, String message) {
