@@ -80,7 +80,6 @@ public final class JitiControlCenterActivity extends Screen {
         @Override public void run() {
             if (isFinishing() || isDestroyed()) return;
             refreshEventLog();
-            refreshLiveStatuses();
             refreshRuntimeControls();
             refreshRegistry();
             uiHandler.postDelayed(this, UI_REFRESH_MS);
@@ -653,17 +652,18 @@ public final class JitiControlCenterActivity extends Screen {
     private void refreshAll() {
         refreshRuntimeControls();
         refreshRegistry();
-        refreshLiveStatuses();
         refreshEventLog();
         if (autoRecoverySwitch != null) autoRecoverySwitch.setChecked(currentController().isAutoRecoveryEnabled());
     }
 
     private void refreshRegistry() {
-        if (page == null) return;
+        if (page == null || eventStore == null) return;
+        Map<String, RuntimeSnapshot> snapshots = new HashMap<>();
+        for (RuntimeSnapshot snapshot : eventStore.snapshots()) snapshots.put(snapshot.componentId, snapshot);
         for (ComponentSpec item : registry.all()) {
             TextView view = liveStatusViews.get(item.id);
             if (view == null) continue;
-            RuntimeSnapshot snapshot = eventStore.snapshot(item.id);
+            RuntimeSnapshot snapshot = snapshots.get(item.id);
             if (snapshot == null) {
                 view.setText("LIVE: НЕ ПРОВЕРЕНО • Историческое свидетельство: " + evidenceLabel(item.evidence));
                 view.setTextColor(MUTED);
@@ -675,8 +675,6 @@ public final class JitiControlCenterActivity extends Screen {
             }
         }
     }
-
-    private void refreshLiveStatuses() { refreshRegistry(); }
 
     private String liveStatusLabel(RuntimeSnapshot snapshot) {
         long age = Math.max(0, System.currentTimeMillis() - snapshot.checkedAtEpochMillis);
