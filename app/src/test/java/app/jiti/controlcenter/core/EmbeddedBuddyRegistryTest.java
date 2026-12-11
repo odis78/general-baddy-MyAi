@@ -54,9 +54,13 @@ public final class EmbeddedBuddyRegistryTest {
         assertFalse(plan.startOrder.contains("buddy-tunnel"));
     }
 
-    @Test public void monitorAndProcessControllerBelongToBuddy() {
+    @Test public void monitorRemainsSeparateAndUnverifiedUntilForegroundServiceIsRestored() {
         ComponentRegistry registry = EmbeddedBuddyRegistry.create();
-        assertTrue(registry.get("jiti-monitor-service").title.contains("inside BuddyService"));
+        ComponentSpec monitor = registry.get("jiti-monitor-service");
+        assertTrue(monitor.title.contains("separate service required"));
+        assertTrue(monitor.detail.contains("not yet restored or declared"));
+        assertEquals(EvidenceStatus.UNVERIFIED, monitor.evidence);
+        assertFalse(monitor.title.contains("inside BuddyService"));
         assertTrue(registry.get("tunnels-manager").title.contains("embedded process controller"));
     }
 }
