@@ -643,8 +643,11 @@ public final class JitiRuntimeController {
     private void monitorCycle() {
         if (closed) return;
         checkAllInternal();
-        if (cancelRequested || !desiredRunning || !autoRecovery) return;
+        if (cancelRequested || !autoRecovery) return;
+        boolean anyDesired = isProfileDesired("buddy-tunnel") || isProfileDesired("rea-bridge") || isProfileDesired("droidmcp");
+        if (!anyDesired) return;
         for (String id : Arrays.asList("buddy-tunnel", "rea-bridge", "droidmcp")) {
+            if (!isProfileDesired(id)) continue;
             RuntimeSnapshot snapshot = store.snapshot(id);
             if (snapshot == null || snapshot.status == ComponentStatus.READY
                     || snapshot.status == ComponentStatus.BLOCKED) continue;
