@@ -39,6 +39,13 @@ jobs:
           ! grep -E '^import .*TermuxCommand|TermuxOperation' app/src/main/java/app/buddy/assistant/JitiControlCenterActivity.java
           ! grep -F 'ScheduledExecutorService' app/src/main/java/app/buddy/assistant/JitiRuntimeController.java
           grep -F 'if (!isProfileDesired(id)) continue;' app/src/main/java/app/buddy/assistant/JitiRuntimeController.java
+          grep -F 'final class BuddyRuntimeAdapter' app/src/main/java/app/buddy/assistant/BuddyRuntimeAdapter.java
+          grep -F 'MAX_OUTPUT_CHARS = 16_384' app/src/main/java/app/buddy/assistant/BuddyRuntimeAdapter.java
+          grep -F 'exitCode == 0 && internalError == -1' app/src/main/java/app/buddy/assistant/BuddyRuntimeAdapter.java
+          ! grep -E 'ProcessBuilder|Runtime\.exec' app/src/main/java/app/buddy/assistant/BuddyRuntimeAdapter.java
+          grep -F 'BuddyRuntimeAdapter.runEnvironmentAudit(this)' app/src/main/java/app/buddy/assistant/JitiControlCenterActivity.java
+          test -f app/src/test/java/app/buddy/assistant/BuddyRuntimeAdapterTest.java
+          grep -F 'boundsDiagnosticOutputAndMarksTruncation' app/src/test/java/app/buddy/assistant/BuddyRuntimeAdapterTest.java
           ! grep -F 'com.termux.permission.RUN_COMMAND' app/src/main/AndroidManifest.xml
           ! grep -F 'TermuxResultService' app/src/main/AndroidManifest.xml
           grep -F 'EmbeddedBuddyRegistry.create()' app/src/main/java/app/buddy/assistant/JitiRuntimeController.java
