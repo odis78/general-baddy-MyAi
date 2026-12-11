@@ -67,5 +67,9 @@ public final class EmbeddedBuddyRegistryTest {
         assertTrue(registry.get("rea-bridge").controllable);
         assertTrue(registry.get("droidmcp").controllable);
         assertFalse(registry.get("rea-android").controllable);
+        assertTrue(registry.get("jiti-monitor-service").dependencies.contains("jiti-event-store"));
+        assertFalse(registry.get("jiti-monitor-service").dependencies.contains("buddy-linux"));
+        assertTrue(registry.get("buddy-tunnel").dependencies.contains("buddy-mcp"));
+        assertFalse(registry.get("buddy-mcp-auth").dependencies.contains("buddy-linux"));
     }
 }

@@ -59,10 +59,72 @@ public final class EmbeddedBuddyRegistry {
             } else if ("buddy-mcp-auth".equals(source.id)) {
                 detail = "Fixed authenticated initialize/tools/list/ping probe; no Termux or shell adapter; secret values never returned.";
             }
-            if ("rea-android".equals(source.id)) {
-                dependencies.clear();
-                dependencies.add("buddy-linux");
-                dependencies.add("rea-mcp");
+            switch (source.id) {
+                case "termux":
+                case "termux-run-command":
+                case "termux-curl":
+                case "termux-python":
+                case "termux-api":
+                case "termux-boot":
+                    // Historical inventory only; no active component depends on Termux.
+                    dependencies.clear();
+                    break;
+                case "jiti-monitor-service":
+                    dependencies.clear();
+                    dependencies.add("jiti-control-center");
+                    dependencies.add("jiti-event-store");
+                    break;
+                case "tunnel-client":
+                    dependencies.clear();
+                    dependencies.add("buddy-app");
+                    break;
+                case "tunnels-manager":
+                    dependencies.clear();
+                    dependencies.add("buddy-app");
+                    dependencies.add("tunnel-client");
+                    break;
+                case "mcp-endpoint-audit":
+                    dependencies.clear();
+                    dependencies.add("jiti-control-center");
+                    break;
+                case "buddy-mcp-auth":
+                    dependencies.clear();
+                    dependencies.add("buddy-mcp");
+                    break;
+                case "buddy-tunnel":
+                    dependencies.clear();
+                    dependencies.add("tunnel-client");
+                    dependencies.add("buddy-mcp");
+                    dependencies.add("remote-tunnel-buddy");
+                    break;
+                case "rea-bridge":
+                    dependencies.clear();
+                    dependencies.add("buddy-linux");
+                    dependencies.add("tunnel-client");
+                    dependencies.add("remote-tunnel-bridge");
+                    title = "REA Bridge 0.1.3";
+                    detail = "Embedded stdio MCP profile under Buddy Alpine/PRoot; fixed internal config, PID identity and dynamic health evidence.";
+                    break;
+                case "droidmcp":
+                    dependencies.clear();
+                    dependencies.add("buddy-linux");
+                    dependencies.add("tunnel-client");
+                    dependencies.add("remote-tunnel-droidmcp");
+                    detail = "Embedded read-only DroidMCP stdio profile; fixed internal config, PID identity and dynamic health evidence; Android all-files permission required.";
+                    break;
+                case "rea-android":
+                    dependencies.clear();
+                    dependencies.add("buddy-linux");
+                    dependencies.add("rea-mcp");
+                    break;
+                case "rea-mcp":
+                case "bridge-mcp":
+                case "droidmcp-server":
+                    dependencies.clear();
+                    dependencies.add("buddy-linux");
+                    break;
+                default:
+                    break;
             }
             boolean controllable = source.controllable || "buddy-tunnel".equals(source.id)
                     || "rea-bridge".equals(source.id) || "droidmcp".equals(source.id);
