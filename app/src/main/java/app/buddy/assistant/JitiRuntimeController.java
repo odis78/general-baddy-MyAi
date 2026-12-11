@@ -99,20 +99,25 @@ final class JitiRuntimeController {
         submit(listener, () -> startAllSequence(listener));
     }
 
-    void restartAll(Listener listener) {
+    void restartAll(Listener listener, boolean userConfirmed) {
         cancelRequested = true;
         submit(listener, () -> {
-            stopAllInternal(listener);
+            stopAllInternal(listener, userConfirmed);
+            if (!allProfilesStopped()) {
+                event("system", "RESTART_BLOCKED", "Restart aborted because one or more owned profiles did not stop cleanly");
+                progress(listener, "Перезапуск отменён: не все процессы подтвердили безопасную остановку.");
+                return false;
+            }
             return startAllInline(listener);
         });
     }
 
-    void stopAll(Listener listener) {
+    void stopAll(Listener listener, boolean userConfirmed) {
         cancelRequested = true;
         desiredRunning = false;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, false).apply();
         submit(listener, () -> {
-            stopAllInternal(listener);
+            stopAllInternal(listener, userConfirmed);
             return allProfilesStopped();
         });
     }
@@ -206,11 +211,11 @@ final class JitiRuntimeController {
         return allReady;
     }
 
-    private void stopAllInternal(Listener listener) {
+    private void stopAllInternal(Listener listener, boolean userConfirmed) {
         List<String> order = DependencyPlanner.shutdownOrder(registry, selectedProfiles());
         for (String id : order) {
             if ("buddy-tunnel".equals(id) || "droidmcp".equals(id) || "rea-bridge".equals(id)) {
-                stopProfile(id, listener);
+                stopProfile(id, listener, userConfirmed);
             }
         }
         checkAllInternal();
@@ -257,7 +262,7 @@ final class JitiRuntimeController {
             boolean configuredRea = profileHasReaChannel(config);
             boolean desiredRea = reaChannelShouldBeAttached();
             if (configuredRea != desiredRea && readOwnedIdentity(runtimeDir, config) != null) {
-                stopProfile(id, listener);
+                stopProfile(id, listener, false);
                 if (readPid(runtimeDir) > 0 || readOwnedIdentity(runtimeDir, config) != null) {
                     record(id, ComponentStatus.BLOCKED, readPid(runtimeDir),
                             "Existing Buddy tunnel could not be safely stopped for optional REA channel reconciliation");
@@ -347,7 +352,7 @@ final class JitiRuntimeController {
         return false;
     }
 
-    private void stopProfile(String id, Listener listener) {
+    private void stopProfile(String id, Listener listener, boolean userConfirmed) {
         String directory;
         String configName;
         String operation;
@@ -381,7 +386,7 @@ final class JitiRuntimeController {
             record(id, ComponentStatus.BLOCKED, pid, "Process identity mismatch; refusing to signal or delete PID marker");
             return;
         }
-        if (!commandGate.mayExecute(operation, true, true, true)) {
+        if (!commandGate.mayExecute(operation, true, userConfirmed, true)) {
             record(id, ComponentStatus.BLOCKED, pid, "JITI CommandGate denied the fixed stop operation");
             return;
         }
@@ -395,11 +400,9 @@ final class JitiRuntimeController {
                     record(id, ComponentStatus.BLOCKED, pid, "PID identity changed or became unverifiable during stop; no further signal sent");
                     return;
                 }
-                Os.kill(identity.pid, OsConstants.SIGKILL);
-                if (!waitForExit(runtimeDir, config, identity, 2000)) {
-                    record(id, ComponentStatus.ERROR, pid, "Owned process did not exit after SIGKILL; identity markers retained");
-                    return;
-                }
+                record(id, ComponentStatus.ERROR, pid,
+                        "Owned process did not exit after SIGTERM; SIGKILL is prohibited and identity markers are retained");
+                return;
             }
             ownedProcesses.remove(id);
             new File(runtimeDir, "buddy-supervisor.pid").delete();
