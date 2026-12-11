@@ -37,7 +37,7 @@ public final class MonitorService extends Service {
     private static final long POLL_INTERVAL_MS = 60_000L;
     private static final long WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L;
 
-    static volatile boolean running;
+    public static volatile boolean running;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private EventStore eventStore;

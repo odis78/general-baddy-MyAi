@@ -165,7 +165,7 @@ public final class JitiControlCenterActivity extends Screen {
         monitorStartButton = button("Запустить мониторинг");
         monitorStartButton.setOnClickListener(v -> requestNotificationAndStart());
         monitorStopButton = button("Остановить мониторинг");
-        monitorStopButton.setOnClickListener(v -> app.jiti.controlcenter.service.MonitorService.stop(this));
+        monitorStopButton.setOnClickListener(v -> MonitorService.stop(this));
         monitorRow.addView(monitorStartButton, new LinearLayout.LayoutParams(0, dp(48), 1f));
         monitorRow.addView(monitorStopButton, new LinearLayout.LayoutParams(0, dp(48), 1f));
         addCard(page, monitorRow, 6);
