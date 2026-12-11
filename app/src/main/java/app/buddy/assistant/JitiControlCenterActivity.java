@@ -695,6 +695,20 @@ public final class JitiControlCenterActivity extends Screen {
         if (eventLogView != null) eventLogView.setText(buildEventLog());
     }
 
+    private void saveProbeSnapshot(String id, ComponentStatus status, String detail) {
+        try {
+            long now = System.currentTimeMillis();
+            RuntimeSnapshot previous = eventStore.snapshot(id);
+            int errors = status == ComponentStatus.ERROR || status == ComponentStatus.BLOCKED
+                    || status == ComponentStatus.UNAVAILABLE
+                    ? (previous == null ? 1 : previous.errorCount + 1) : 0;
+            eventStore.saveSnapshot(new RuntimeSnapshot(id, status, now, 0, errors, 0, detail));
+            log(id, status.name(), detail);
+        } catch (Exception ignored) {
+            // The Activity may be closing while the background diagnostic worker finishes.
+        }
+    }
+
     private void log(String component, String type, String message) {
         if (eventStore == null) return;
         try { eventStore.append(new DiagnosticEvent(System.currentTimeMillis(), component, type, message)); }
