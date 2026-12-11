@@ -261,9 +261,8 @@ final class BuddyRuntimeAdapter {
             String output = snapshot == null ? "UNKNOWN: no live snapshot"
                     : "status=" + snapshot.status + "\npid=" + snapshot.pid
                             + "\ndetail=" + SecretRedactor.redact(snapshot.detail);
-            boolean successful = snapshot != null && (snapshot.status == ComponentStatus.READY
-                    || snapshot.status == ComponentStatus.RUNNING || snapshot.status == ComponentStatus.STOPPED
-                    || snapshot.status == ComponentStatus.AVAILABLE);
+            // exitCode reports whether the read-only query completed; component readiness is in stdout.
+            boolean successful = snapshot != null;
             return new Result(IDS.getAndIncrement(), operation, output, "", successful ? 0 : 1,
                     -1, "", false, System.currentTimeMillis() - started);
         } catch (Exception error) {

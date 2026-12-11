@@ -23,6 +23,7 @@ import android.widget.Switch;
 import java.text.SimpleDateFormat;
 import java.io.BufferedReader;
 import java.io.FileReader;
+import java.util.List;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Locale;
@@ -347,62 +348,29 @@ public final class JitiControlCenterActivity extends Screen {
         if (diagnosticsInFlight) return;
         diagnosticsInFlight = true;
         runtimeCheckButton.setEnabled(false);
-        diagnostics.setText("Проверяются Buddy Linux, pinned Tunnel Client, Buddy MCP, внутренние профили и локальная готовность REA. Работа выполняется в фоне; секреты не выводятся.");
+        diagnostics.setText("Выполняются фиксированные read-only операции Buddy Runtime. Для каждой сохраняются exitCode, stdout, stderr, internalError, длительность и признак усечения. Командная строка и произвольный shell недоступны.");
         new Thread(() -> {
-            StringBuilder report = new StringBuilder();
-            report.append("Android package: ").append(getPackageName()).append('\n');
-            report.append("Android UID: ").append(android.os.Process.myUid()).append('\n');
-            report.append("Buddy app version: ").append(BuildInfo.VERSION).append(" (").append(BuildInfo.VERSION_CODE).append(")").append('\n');
-            boolean linux = Linux.installed(this);
-            saveProbeSnapshot("buddy-linux", linux ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
-                    linux ? "Buddy Alpine/PRoot installed" : "Buddy Alpine/PRoot not installed");
-            report.append("Buddy Linux / Alpine: ").append(linux ? "INSTALLED" : "UNAVAILABLE").append('\n');
-
-            boolean binary = false;
-            try {
-                java.io.File file = RuntimeBinaryLocator.locate(this);
-                binary = true;
-                report.append("Tunnel Client: v0.0.19 PINNED • ").append(file.getName()).append('\n');
-                report.append("Tunnel Client SHA-256: ").append(RuntimeBinaryLocator.EXPECTED_SHA256).append('\n');
-            } catch (Exception error) {
-                report.append("Tunnel Client: UNAVAILABLE • ").append(error.getClass().getSimpleName()).append('\n');
+            StringBuilder report = new StringBuilder("Buddy Runtime diagnostic session\n");
+            List<BuddyRuntimeAdapter.Result> environment = BuddyRuntimeAdapter.runEnvironmentAudit(this);
+            for (BuddyRuntimeAdapter.Result result : environment) {
+                appendAdapterResult(report, result);
+                switch (result.operation) {
+                    case TUNNEL_CLIENT_VERSION:
+                        saveProbeSnapshot("tunnel-client", result.succeeded() ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
+                                result.succeeded() ? "Pinned Tunnel Client 0.0.19 SHA-256 verified" : result.stderr);
+                        break;
+                    case BUDDY_ENV_SOURCE_AUDIT:
+                        saveProbeSnapshot("control-plane-key", result.succeeded() ? ComponentStatus.AVAILABLE : ComponentStatus.BLOCKED,
+                                result.succeeded() ? "Encrypted Control Plane credential is readable from Android Keystore" : "Control Plane key missing or unreadable");
+                        break;
+                    case REA_CHANNEL_LOCAL:
+                        saveProbeSnapshot("rea-mcp", result.succeeded() ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
+                                result.succeeded() ? "REA local 207-tool/6-prompt probe passed; remote delivery remains separate" : "REA local runtime is not ready");
+                        break;
+                    default:
+                        break;
+                }
             }
-            saveProbeSnapshot("tunnel-client", binary ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
-                    binary ? "Pinned Android ARM64 CGO binary SHA-256 verified" : "Pinned Tunnel Client binary unavailable or hash mismatch");
-
-            try {
-                java.io.File proot = RuntimeBinaryLocator.locateProot(this);
-                report.append("Bundled PRoot: AVAILABLE • ").append(proot.getName()).append('\n');
-            } catch (Exception error) {
-                report.append("Bundled PRoot: UNAVAILABLE • ").append(error.getClass().getSimpleName()).append('\n');
-            }
-            java.io.File alpineRelease = new java.io.File(Linux.root(this), "etc/alpine-release");
-            String alpineVersion = readBoundedText(alpineRelease, 128);
-            report.append("Alpine release: ").append(alpineVersion.isEmpty() ? "UNKNOWN" : alpineVersion).append('\n');
-            report.append("Legacy ~/bin/tunnels / Termux RUN_COMMAND: NOT USED • fixed internal Java lifecycle API\n");
-            boolean mcp = RuntimeHealthProbe.isBuddyMcpAvailable(this);
-            saveProbeSnapshot("buddy-mcp", mcp ? ComponentStatus.READY : ComponentStatus.NOT_READY,
-                    mcp ? "Authenticated Buddy MCP initialize/tools/list/ping passed on 127.0.0.1:8766"
-                            : "Authenticated Buddy MCP probe did not pass");
-            report.append("Buddy MCP 8766 authenticated initialize/tools/list/ping: ").append(mcp ? "READY" : "NOT READY").append('\n');
-            report.append("Compatibility listener 8765: ").append(RuntimeHealthProbe.isLoopbackPortOpen(8765) ? "OPEN" : "CLOSED").append('\n');
-
-            boolean key = Secrets.has(this, "tunnel_control_plane_api_key")
-                    && Secrets.get(this, "tunnel_control_plane_api_key") != null;
-            saveProbeSnapshot("control-plane-key", key ? ComponentStatus.AVAILABLE : ComponentStatus.BLOCKED,
-                    key ? "Encrypted credential is readable from Android Keystore" : "Control Plane key is not available");
-            report.append("Control Plane API Key: ").append(key ? "ENCRYPTED IN ANDROID KEYSTORE" : "MISSING").append('\n');
-
-            boolean rea = ReaRuntimeInstaller.isReady(this);
-            saveProbeSnapshot("rea-mcp", rea ? ComponentStatus.AVAILABLE : ComponentStatus.UNAVAILABLE,
-                    rea ? "Pinned REA local runtime probe passed; remote delivery is checked separately" : "REA local runtime is not ready");
-            report.append("REA channel local 207-tool/6-prompt probe: ").append(rea ? "PASSED" : "NOT READY").append('\n');
-            boolean legacyRea = LegacyRuntimeConflictDetector.hasLegacyReaConflict();
-            report.append("Legacy REA tunnel conflict: ").append(legacyRea ? "DETECTED, channel withheld" : "NOT DETECTED").append('\n');
-
-            appendProfileFileState(report, "Buddy main", "runtime/tunnel-client/buddy-myai.yaml");
-            appendProfileFileState(report, "Bridge", "runtime/bridge-tunnel/stdio-mcp.yaml");
-            appendProfileFileState(report, "DroidMCP", "runtime/droidmcp-tunnel/stdio-mcp.yaml");
 
             JitiRuntimeController controller = currentController();
             if (controller == null) {
@@ -420,20 +388,14 @@ public final class JitiControlCenterActivity extends Screen {
                     runOnUiThread(() -> { if (isFinishing() || isDestroyed()) return; summary.setText(SecretRedactor.redact(message)); });
                 }
                 @Override public void onFinished(boolean allReady) {
+                    List<BuddyRuntimeAdapter.Result> live = BuddyRuntimeAdapter.runLiveInventory(eventStore);
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
-                        report.append("Live profile/process inventory:\\n");
-                        appendProfileSnapshot(report, "buddy-linux");
-                        appendProfileSnapshot(report, "tunnel-client");
-                        appendProfileSnapshot(report, "control-plane-key");
-                        appendProfileSnapshot(report, "rea-mcp");
-                        appendProfileSnapshot(report, "buddy-tunnel");
-                        appendProfileSnapshot(report, "rea-bridge");
-                        appendProfileSnapshot(report, "droidmcp");
-                        appendProfileSnapshot(report, "rea-android");
-                        appendProfileSnapshot(report, "buddy-mcp");
-                        diagnostics.setText(report.append("Profile health/MCP/remote-delivery check: ")
-                                .append(allReady ? "ALL READY" : "PARTIAL / NOT READY").toString());
+                        report.append("\nLive controller inventory\n");
+                        for (BuddyRuntimeAdapter.Result result : live) appendAdapterResult(report, result);
+                        report.append("\nProfile health/MCP/remote-delivery aggregate: ")
+                                .append(allReady ? "ALL READY" : "PARTIAL / NOT READY");
+                        diagnostics.setText(report.toString());
                         diagnosticsInFlight = false;
                         runtimeCheckButton.setEnabled(true);
                         refreshAll();
@@ -443,67 +405,19 @@ public final class JitiControlCenterActivity extends Screen {
         }, "jiti-runtime-diagnostics").start();
     }
 
-    private void appendProfileFileState(StringBuilder report, String label, String relativePath) {
-        java.io.File file = new java.io.File(getFilesDir(), relativePath);
-        report.append(label).append(" profile: ").append(file.isFile() ? "CONFIG PRESENT" : "CONFIG MISSING")
-                .append(" • ").append(relativePath).append('\n');
-        if (!file.isFile() || file.length() > 262_144L) return;
-        java.util.Set<String> safeKeys = new java.util.HashSet<>(java.util.Arrays.asList(
-                "server_url", "server-url", "url", "endpoint", "listen", "port", "transport", "channel", "protocol"));
-        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
-            String line;
-            int emitted = 0;
-            while ((line = reader.readLine()) != null && emitted < 24) {
-                int colon = line.indexOf(':');
-                if (colon <= 0) continue;
-                String key = line.substring(0, colon).trim().replace("\\\"", "").replace("'", "");
-                String lower = key.toLowerCase(Locale.ROOT);
-                if (!safeKeys.contains(lower) || lower.matches(".*(token|auth|secret|password|key).*")) continue;
-                String value = line.substring(colon + 1).trim();
-                if (value.isEmpty()) continue;
-                report.append("  ").append(key).append(": ")
-                        .append(SecretRedactor.redact(value)).append('\n');
-                emitted++;
-            }
-        } catch (Exception ignored) {
-            report.append("  endpoint audit: UNREADABLE\n");
+    private void appendAdapterResult(StringBuilder report, BuddyRuntimeAdapter.Result result) {
+        if (report.length() >= 64_000) return;
+        report.append("\n#").append(result.executionId).append(" ").append(result.operation)
+                .append(" exitCode=").append(result.exitCode)
+                .append(" internalError=").append(result.internalError)
+                .append(" durationMs=").append(result.durationMillis)
+                .append(" truncated=").append(result.truncated).append('\n');
+        if (!result.stdout.isEmpty()) report.append("stdout:\n").append(result.stdout).append('\n');
+        if (!result.stderr.isEmpty()) report.append("stderr:\n").append(result.stderr).append('\n');
+        if (!result.internalErrorMessage.isEmpty()) {
+            report.append("internalErrorMessage: ").append(result.internalErrorMessage).append('\n');
         }
-    }
-
-    private String readBoundedText(java.io.File file, int maxBytes) {
-        if (file == null || !file.isFile() || file.length() > maxBytes) return "";
-        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
-            String line = reader.readLine();
-            return line == null ? "" : SecretRedactor.redact(line.trim());
-        } catch (Exception ignored) {
-            return "";
-        }
-    }
-
-    private void appendProfileSnapshot(StringBuilder report, String id) {
-        RuntimeSnapshot snapshot = eventStore.snapshot(id);
-        if (snapshot == null) {
-            report.append(id).append(": UNKNOWN • no live snapshot\n");
-            return;
-        }
-        report.append(id).append(": ").append(snapshot.status)
-                .append(" • pid=").append(snapshot.pid)
-                .append(" • ").append(SecretRedactor.redact(snapshot.detail)).append('\n');
-    }
-
-    private void saveProbeSnapshot(String id, ComponentStatus status, String detail) {
-        if (eventStore == null) return;
-        try {
-            RuntimeSnapshot previous = eventStore.snapshot(id);
-            int errors = previous == null ? 0 : previous.errorCount;
-            boolean failure = status == ComponentStatus.ERROR || status == ComponentStatus.NOT_READY
-                    || status == ComponentStatus.BLOCKED || status == ComponentStatus.UNAVAILABLE;
-            if (failure && (previous == null || previous.status != status || !detail.equals(previous.detail))) errors++;
-            eventStore.saveSnapshot(new RuntimeSnapshot(id, status, System.currentTimeMillis(), 0,
-                    errors, previous == null ? 0 : previous.retryCount, detail));
-            eventStore.append(new DiagnosticEvent(System.currentTimeMillis(), id,
-                    failure ? "PROBE_FAILED" : "PROBE_OK", detail));
-        } catch (Exception ignored) { }
+        if (report.length() > 64_000) report.append("\n[DIAGNOSTIC REPORT TRUNCATED]");
     }
 
     private void requestNotificationAndStart() {
