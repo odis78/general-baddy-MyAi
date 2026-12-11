@@ -327,8 +327,8 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" >/dev/null
           set -o pipefail
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" native/build.sh
-      - name: Run unit tests and build APK
-        run: ./gradlew --no-daemon testGithubDebugUnitTest assembleGithubDebug
+      - name: Run unit tests and assemble APK plus Android instrumentation tests
+        run: ./gradlew --no-daemon testGithubDebugUnitTest assembleGithubDebug assembleGithubDebugAndroidTest
       - name: Verify APK identity, signature and embedded runtime
         run: |
           set -euo pipefail
@@ -351,9 +351,84 @@ jobs:
           if unzip -Z1 "$APK" | grep -Eq 'lib/arm64-v8a/libcloudflared\.so'; then exit 1; fi
           mkdir -p dist
           cp "$APK" dist/buddy-control-center.apk
+          TEST_APK="$(find app/build/outputs/apk/androidTest/github/debug -type f -name '*-androidTest.apk' -print -quit)"
+          test -n "$TEST_APK" && test -s "$TEST_APK"
+          cp "$TEST_APK" dist/buddy-control-center-androidTest.apk
           sha256sum dist/buddy-control-center.apk | tee dist/apk-sha256.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: buddy-control-center-apk
-          path: dist/buddy-control-center.apk
+          path: |
+            dist/buddy-control-center.apk
+            dist/buddy-control-center-androidTest.apk
           if-no-files-found: error
+
+  android-emulator-regression:
+    name: Android ARM64 emulator UI and credential regression
+    needs: [android-apk]
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: buddy-control-center-apk
+          path: dist
+      - name: Verify Apple Silicon Android emulator environment
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "arm64"
+          test -s dist/buddy-control-center.apk
+          test -s dist/buddy-control-center-androidTest.apk
+          echo "ARM64 runner: $(uname -m)"
+          echo "Android SDK: $ANDROID_HOME"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version
+      - name: Install Android 15 ARM64 emulator image
+        run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platform-tools" "emulator" "system-images;android-35;google_apis;arm64-v8a"
+      - name: Create and boot ARM64 Android emulator
+        run: |
+          set -euo pipefail
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            --force --name buddy-ci-arm64 --package "system-images;android-35;google_apis;arm64-v8a" \
+            --device pixel_6
+          "$ANDROID_HOME/emulator/emulator" -avd buddy-ci-arm64 -no-window -no-audio \
+            -no-boot-anim -no-snapshot -gpu swiftshader_indirect > dist/emulator.log 2>&1 &
+          echo $! > dist/emulator.pid
+          "$ANDROID_HOME/platform-tools/adb" wait-for-device
+          for attempt in $(seq 1 120); do
+            BOOTED=$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            if [ "$BOOTED" = "1" ]; then break; fi
+            sleep 5
+          done
+          test "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          "$ANDROID_HOME/platform-tools/adb" shell settings put global window_animation_scale 0
+          "$ANDROID_HOME/platform-tools/adb" shell settings put global transition_animation_scale 0
+          "$ANDROID_HOME/platform-tools/adb" shell settings put global animator_duration_scale 0
+      - name: Install Buddy and run Android instrumentation tests
+        run: |
+          set -euo pipefail
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" install -r dist/buddy-control-center.apk
+          "$ADB" install -r dist/buddy-control-center-androidTest.apk
+          "$ADB" shell am instrument -w -r \
+            app.buddy.assistant.internal.test/androidx.test.runner.AndroidJUnitRunner \
+            | tee dist/instrumentation-results.txt
+          grep -E 'OK \([0-9]+ tests?\)' dist/instrumentation-results.txt
+          ! grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' dist/instrumentation-results.txt
+      - name: Capture emulator diagnostics
+        if: always()
+        run: |
+          "$ANDROID_HOME/platform-tools/adb" logcat -d > dist/emulator-logcat.txt 2>&1 || true
+          if [ -f dist/emulator.pid ]; then kill "$(cat dist/emulator.pid)" 2>/dev/null || true; fi
+      - uses: actions/upload-artifact@cf430e030dd5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: buddy-android-emulator-diagnostics
+          path: |
+            dist/emulator.log
+            dist/emulator-logcat.txt
+            dist/instrumentation-results.txt
+          if-no-files-found: ignore
