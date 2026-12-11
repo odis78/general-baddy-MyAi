@@ -736,47 +736,27 @@ final class Background {
             BuddyService svc = BuddyService.get();
             boolean walked = false;
             List<Integer> ports = null;
-            // The phone says Wireless debugging is off. Where Buddy may switch it on itself, it does so first; where
-            // it may not and the user tapped Start now, it goes straight to Settings, where the switch and its port
-            // are. Before, it scanned for open ports first, found other apps' ones and spent a minute or more trying
-            // those with adb before it looked in Settings (and with the right to switch, never switched)
             if (!wirelessDebuggingOn(c)) {
                 if (wirelessDebugging(c, true)) {
                     sleep(1500);
                 } else if (asked && svc != null) {
                     walked = true;
                     walk(svc, false);
-                    List<Integer> on = portsOnceOn(c);
-                    if (!on.isEmpty()) ports = on;
                 }
             }
-            if (ports == null) {
-                ports = adbPorts(c);
-                if (ports.isEmpty() && wirelessDebugging(c, true)) {
-                    for (int i = 0; i < 12 && ports.isEmpty(); i++) {
-                        sleep(700);
-                        ports = adbPorts(c);
-                    }
-                }
-                if (ports.isEmpty() && asked && svc != null && !walked) {
-                    walked = true;
-                    walk(svc, false);
-                    ports = portsOnceOn(c);
-                }
-            }
-            // (on, with no port found by the scan: adb's own discovery in launch may still find it)
-            if (ports.isEmpty() && !wirelessDebuggingOn(c)) {
+            if (!wirelessDebuggingOn(c)) {
                 return "Wireless debugging is off, and background mode needs it once after a restart of the phone: the "
                         + "user opens Buddy → Settings → Background mode and taps Start now (Wi-Fi must be connected)";
             }
+            // Let ADB's mDNS discovery in launch() find the exact TLS port before doing a local port scan.
+            if (ports == null) ports = Collections.emptyList();
             String out = "";
+            boolean scannedPorts = false;
             for (int round = 0; ; round++) {
-                // once more with a fresh adb server (a stale one can fail), unless Settings can still be asked: then
-                // that comes next, with the right port, sooner than the same ports again
+                // Try the exact mDNS-announced port first. Only fall back to probing local ports if discovery failed.
                 int tries = round == 0 && !walked && asked && svc != null ? 1 : 2;
                 for (int attempt = 0; attempt < tries; attempt++) {
                     out = launch(c, ports);
-                    // (the helper takes a moment to answer once adb has started it; without a connection nothing was)
                     for (int i = 0; i < (out.contains("PORT=") ? 20 : 2); i++) {
                         if (alive(c)) {
                             stay(c);
@@ -784,19 +764,24 @@ final class Background {
                         }
                         sleep(300);
                     }
-                    if (out.contains("PORT=")) break; // adb worked: the helper itself didn't start
+                    if (out.contains("PORT=")) break;
                 }
-                // Nothing behind the open ports was Wireless debugging (other apps listen in that range too), and
-                // nothing turned Buddy's key away: Wireless debugging may simply be off, as after a restart of the
-                // phone. Buddy then looks in Settings, as it does when no port is open at all. It didn't before: with
-                // a stray port open, Start now only ever said that adb couldn't connect, at length
-                if (round > 0 || walked || !asked || svc == null || out.contains("PORT=") || out.contains("unauthorized")
+                if (out.contains("PORT=")) break;
+                if (ports.isEmpty() && !scannedPorts && wirelessDebuggingOn(c)) {
+                    scannedPorts = true;
+                    List<Integer> found = adbPorts(c);
+                    if (!found.isEmpty()) {
+                        ports = found;
+                        continue;
+                    }
+                }
+                if (round > 0 || walked || !asked || svc == null || out.contains("unauthorized")
                         || out.contains("failed to authenticate") || refusedKey(out)) break;
                 walked = true;
                 walk(svc, false);
-                List<Integer> on = portsOnceOn(c);
-                if (on.isEmpty()) break;
-                ports = on;
+                if (!wirelessDebuggingOn(c)) break;
+                // Settings may have just enabled Wireless debugging; give its mDNS announcement another chance.
+                ports = Collections.emptyList();
             }
             if (out.contains("PORT=")) return "its helper didn't start" + said(out);
             String tried = tried(out);
@@ -931,7 +916,7 @@ final class Background {
 
     /** Buddy started after an update: an earlier version's helper hands over to this one's, by itself. */
     static void afterUpdate(final Context c) {
-        if (!setUp(c)) return;
+        if (setupInProgress() || !setUp(c)) return;
         new Thread(() -> {
             synchronized (starting) {
                 if (!alive(c)) handOver(c);
@@ -1029,11 +1014,20 @@ final class Background {
             });
         }
         ex.shutdown();
+        boolean completed = false;
         try {
-            ex.awaitTermination(30, TimeUnit.SECONDS);
-        } catch (InterruptedException ignored) {
+            completed = ex.awaitTermination(8, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            ex.shutdownNow();
+            Thread.currentThread().interrupt();
         }
-        List<Integer> out = new ArrayList<>(open);
+        // A timed-out scan must not leave thousands of queued probes running beside later setup attempts.
+        if (!completed) ex.shutdownNow();
+        List<Integer> out;
+        synchronized (open) {
+            out = new ArrayList<>(open);
+        }
+        Collections.sort(out);
         int last = Prefs.backgroundAdbPort(c);
         if (out.remove((Integer) last)) out.add(0, last); // the one that worked last time first
         return out;
@@ -1185,7 +1179,7 @@ final class Background {
      * user instead), or the pairing is gone. Nothing is said to the user; the Background mode screen shows why.
      */
     static void afterRestart(final BuddyService svc) {
-        if (BuddyService.get() != svc || !Prefs.backgroundRestart(svc) || !setUp(svc) || restarting) return;
+        if (setupInProgress() || BuddyService.get() != svc || !Prefs.backgroundRestart(svc) || !setUp(svc) || restarting) return;
         final int boot = boot(svc);
         if (boot < 0) return;
         if (Prefs.backgroundRestartBoot(svc) != boot) Prefs.setBackgroundRestartTries(svc, boot, 0);
@@ -1344,6 +1338,13 @@ final class Background {
         return step;
     }
 
+    /** Prevent automatic helper recovery from racing the user's ADB pairing flow. */
+    static boolean setupInProgress() {
+        Step current = step;
+        return current == Step.INSTALLING || current == Step.WAITING || current == Step.PAIRING
+                || current == Step.STARTING;
+    }
+
     static String detail() {
         return detail;
     }
@@ -1468,11 +1469,14 @@ final class Background {
                     return;
                 }
                 // (on the phone's own address, then its Wi-Fi one, as for connecting: issue #79)
-                String paired = Linux.exec(svc, ADB + "adb start-server >/dev/null 2>&1; ok=''; for p in" + tryPorts + "; do "
+                String paired;
+                synchronized (starting) {
+                    paired = Linux.exec(svc, ADB + "adb start-server >/dev/null 2>&1; ok=''; for p in" + tryPorts + "; do "
                         + "for h in " + hosts() + "; do "
                         + "r=$(timeout 15 adb pair $h:$p " + found[0] + " 2>&1 | tail -2); echo \"$h:$p: $r\"; "
                         + "case \"$r\" in *'Successfully paired'*) ok=1; break;; esac; done; [ -n \"$ok\" ] && break; done; "
                         + "adb kill-server >/dev/null 2>&1", 150);
+                }
                 if (!paired.contains("Successfully paired")) {
                     fail(paired.trim(), true);
                     return;
