@@ -244,10 +244,11 @@ public final class JitiControlCenterActivity extends Screen {
         diagnostics.setText("Выполняются read-only проверки всех внутренних компонентов…");
         controller.checkAll(new JitiRuntimeController.Listener() {
             @Override public void onProgress(String message) {
-                runOnUiThread(() -> diagnostics.setText(message));
+                runOnUiThread(() -> { if (isFinishing() || isDestroyed()) return; diagnostics.setText(message); });
             }
             @Override public void onFinished(boolean allReady) {
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     diagnostics.setText(allReady ? "Все настроенные профили прошли полную проверку." :
                             "Проверка завершена. Смотри live-состояния и журнал событий.");
                     setMainButtons(true);
@@ -326,10 +327,11 @@ public final class JitiControlCenterActivity extends Screen {
         diagnostics.setText("Выполняется: " + action);
         operation.run(controller, new JitiRuntimeController.Listener() {
             @Override public void onProgress(String message) {
-                runOnUiThread(() -> diagnostics.setText(SecretRedactor.redact(message)));
+                runOnUiThread(() -> { if (isFinishing() || isDestroyed()) return; diagnostics.setText(SecretRedactor.redact(message)); });
             }
             @Override public void onFinished(boolean success) {
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     diagnostics.setText(action + (success ? ": операция подтверждена." :
                             ": операция завершена не полностью. Проверь live-состояния и журнал."));
                     buddyOperationInFlight = false;
@@ -405,6 +407,7 @@ public final class JitiControlCenterActivity extends Screen {
             JitiRuntimeController controller = currentController();
             if (controller == null) {
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     diagnostics.setText(report.append("JITI controller: UNAVAILABLE").toString());
                     diagnosticsInFlight = false;
                     runtimeCheckButton.setEnabled(true);
@@ -414,10 +417,11 @@ public final class JitiControlCenterActivity extends Screen {
             }
             controller.checkAll(new JitiRuntimeController.Listener() {
                 @Override public void onProgress(String message) {
-                    runOnUiThread(() -> summary.setText(SecretRedactor.redact(message)));
+                    runOnUiThread(() -> { if (isFinishing() || isDestroyed()) return; summary.setText(SecretRedactor.redact(message)); });
                 }
                 @Override public void onFinished(boolean allReady) {
                     runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
                         report.append("Live profile/process inventory:\\n");
                         appendProfileSnapshot(report, "buddy-linux");
                         appendProfileSnapshot(report, "tunnel-client");
@@ -558,6 +562,7 @@ public final class JitiControlCenterActivity extends Screen {
             }
             @Override public void onFinished(boolean allReady) {
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     diagnostics.setText("Live-проверка завершена: " + componentId);
                     refreshAll();
                 });
