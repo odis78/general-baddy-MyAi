@@ -234,26 +234,17 @@ final class BuddyRuntimeAdapter {
         long started = System.currentTimeMillis();
         try {
             String id = componentId(operation);
-            if (operation == Operation.PROCESS_LIST) {
+            if (operation == Operation.PROCESS_LIST || operation == Operation.PROCESS_EXECUTABLE
+                    || operation == Operation.PROCESS_CMDLINE) {
                 StringBuilder output = new StringBuilder();
                 for (String component : Arrays.asList("buddy-tunnel", "rea-bridge", "droidmcp")) {
                     RuntimeSnapshot snapshot = store == null ? null : store.snapshot(component);
-                    appendSnapshot(output, component, snapshot);
+                    appendSnapshot(output, component, snapshot, operation);
                 }
-                return new Result(IDS.getAndIncrement(), operation, output.toString(), "", 0, -1, "",
-                        false, System.currentTimeMillis() - started);
+                return new Result(IDS.getAndIncrement(), operation, output.toString(), "",
+                        store == null ? 1 : 0, -1, "", false, System.currentTimeMillis() - started);
             }
             RuntimeSnapshot snapshot = store == null ? null : store.snapshot(id);
-            if (operation == Operation.PROCESS_EXECUTABLE || operation == Operation.PROCESS_CMDLINE) {
-                boolean verified = identityVerified(snapshot);
-                String evidence = operation == Operation.PROCESS_EXECUTABLE
-                        ? "executable_identity=" + (verified ? "VERIFIED" : "NOT VERIFIED")
-                                + "\nexpected_executable=the pinned Tunnel Client ARM64 binary"
-                        : "argv_identity=" + (verified ? "VERIFIED" : "NOT VERIFIED")
-                                + "\nexpected_argv=run --config <fixed profile path>\nactual argv is withheld";
-                return new Result(IDS.getAndIncrement(), operation, evidence, "", verified ? 0 : 1,
-                        -1, "", false, System.currentTimeMillis() - started);
-            }
             String output = snapshot == null ? "UNKNOWN: no live snapshot"
                     : "status=" + snapshot.status + "\npid=" + snapshot.pid
                             + "\ndetail=" + SecretRedactor.redact(snapshot.detail == null ? "" : snapshot.detail);
@@ -290,15 +281,23 @@ final class BuddyRuntimeAdapter {
                 || snapshot.status == ComponentStatus.NOT_READY);
     }
 
-    private static void appendSnapshot(StringBuilder output, String component, RuntimeSnapshot snapshot) {
+    private static void appendSnapshot(StringBuilder output, String component, RuntimeSnapshot snapshot,
+                                       Operation operation) {
         if (output.length() > 0) output.append('\n');
         output.append(component).append(": ");
         if (snapshot == null) {
             output.append("UNKNOWN");
             return;
         }
+        boolean verified = identityVerified(snapshot);
         output.append(snapshot.status).append(" pid=").append(snapshot.pid)
-                .append(" detail=").append(SecretRedactor.redact(snapshot.detail == null ? "" : snapshot.detail));
+                .append(" identity=").append(verified ? "VERIFIED" : "NOT VERIFIED");
+        if (operation == Operation.PROCESS_EXECUTABLE) {
+            output.append(" executable=").append(verified ? "pinned Tunnel Client ARM64 binary" : "unverified");
+        } else if (operation == Operation.PROCESS_CMDLINE) {
+            output.append(" argv=").append(verified ? "fixed run --config profile contract verified; actual values withheld" : "unverified");
+        }
+        output.append(" detail=").append(SecretRedactor.redact(snapshot.detail == null ? "" : snapshot.detail));
     }
 
     private static Outcome profileConfigAudit(Context context) throws Exception {
