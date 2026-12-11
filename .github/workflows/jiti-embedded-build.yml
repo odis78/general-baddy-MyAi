@@ -91,6 +91,8 @@ jobs:
           activity = Path("app/src/main/java/app/buddy/assistant/JitiControlCenterActivity.java").read_text()
           monitor = Path("app/src/main/java/app/jiti/controlcenter/service/MonitorService.java").read_text()
           controller = Path("app/src/main/java/app/buddy/assistant/JitiRuntimeController.java").read_text()
+          denied_start = monitor.split('if (!notificationsAllowed()) {', 1)[1].split('}', 1)[0]
+          assert "stopMonitoring(false);" in denied_start, "revoked notification permission must release WakeLock, clear running state and cancel pending polls"
           # Preserve the original JITI screen's major functional sections and controls.
           for label in (
               "Управление системой", "Настройки JITI", "Запустить мониторинг",

@@ -72,11 +72,12 @@ public final class MonitorService extends Service {
             return START_STICKY;
         }
         if (!notificationsAllowed()) {
+            // A repeated start can arrive after notification permission was revoked.
+            // Tear down an already-running monitor completely before reporting BLOCKED.
+            stopMonitoring(false);
             log("system", "BLOCKED", "POST_NOTIFICATIONS permission or notifications are disabled");
             saveSnapshot("jiti-monitor-service", ComponentStatus.BLOCKED,
                     "Notification permission is required for foreground monitoring", 0);
-            stopForeground(STOP_FOREGROUND_REMOVE);
-            stopSelf(startId);
             return START_NOT_STICKY;
         }
         if (!monitoring) {
