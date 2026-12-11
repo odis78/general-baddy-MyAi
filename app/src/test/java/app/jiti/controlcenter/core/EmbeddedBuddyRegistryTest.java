@@ -54,13 +54,18 @@ public final class EmbeddedBuddyRegistryTest {
         assertFalse(plan.startOrder.contains("buddy-tunnel"));
     }
 
-    @Test public void monitorRemainsSeparateAndUnverifiedUntilForegroundServiceIsRestored() {
+    @Test public void monitorIsSeparateForegroundServiceAndRuntimeProfilesAreControllable() {
         ComponentRegistry registry = EmbeddedBuddyRegistry.create();
         ComponentSpec monitor = registry.get("jiti-monitor-service");
-        assertTrue(monitor.title.contains("separate service required"));
-        assertTrue(monitor.detail.contains("not yet restored or declared"));
+        assertEquals("JITI foreground monitor", monitor.title);
+        assertTrue(monitor.detail.contains("specialUse foreground service"));
+        assertTrue(monitor.detail.contains("never runtime process launch/stop"));
         assertEquals(EvidenceStatus.UNVERIFIED, monitor.evidence);
         assertFalse(monitor.title.contains("inside BuddyService"));
         assertTrue(registry.get("tunnels-manager").title.contains("embedded process controller"));
+        assertTrue(registry.get("buddy-tunnel").controllable);
+        assertTrue(registry.get("rea-bridge").controllable);
+        assertTrue(registry.get("droidmcp").controllable);
+        assertFalse(registry.get("rea-android").controllable);
     }
 }

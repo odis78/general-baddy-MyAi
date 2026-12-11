@@ -35,7 +35,7 @@ public final class EmbeddedBuddyRegistry {
                 evidence = EvidenceStatus.UNVERIFIED;
             }
             if ("jiti-monitor-service".equals(source.id)) {
-                title = "JITI foreground monitor (separate service required)";
+                title = "JITI foreground monitor";
                 detail = "Separate user-started specialUse foreground service; owns 60-second monitoring, notification and bounded WakeLock, never runtime process launch/stop.";
                 evidence = EvidenceStatus.UNVERIFIED;
             } else if ("tunnels-manager".equals(source.id)) {

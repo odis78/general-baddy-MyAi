@@ -547,23 +547,24 @@ public final class JitiControlCenterActivity extends Screen {
         if (runtimeCheckButton != null) runtimeCheckButton.setEnabled(!diagnosticsInFlight);
         if (monitorStartButton != null) monitorStartButton.setEnabled(!monitor);
         if (monitorStopButton != null) monitorStopButton.setEnabled(monitor);
-        boolean controlsReady = linux && binary && mcp && monitor && !buddyOperationInFlight;
-        if (buddyStartButton != null) buddyStartButton.setEnabled(controlsReady);
+        boolean controlsReady = linux && binary && monitor && !buddyOperationInFlight;
+        boolean canStart = controlsReady && mcp && key;
+        if (buddyStartButton != null) buddyStartButton.setEnabled(canStart);
         if (buddyStopButton != null) buddyStopButton.setEnabled(controlsReady);
-        if (buddyRestartButton != null) buddyRestartButton.setEnabled(controlsReady);
+        if (buddyRestartButton != null) buddyRestartButton.setEnabled(canStart);
         if (buddyControlStatusView != null) {
             String state = buddyOperationInFlight ? "Операция Buddy уже выполняется."
                     : !linux ? "Buddy Linux не подтверждён последней проверкой."
                     : !binary ? "Pinned Tunnel Client runtime не подтверждён последней SHA-256 проверкой."
-                    : !mcp ? "Buddy MCP не прошёл последнюю authenticated initialize/tools/list/ping проверку."
                     : !monitor ? "Сначала запусти фоновый мониторинг."
+                    : !mcp || !key ? "Запуск и перезапуск требуют готового Buddy MCP и сохранённого Control Plane API Key. Безопасная остановка остаётся доступной."
                     : "Управление Buddy Tunnel Client доступно. Каждая команда проверяет фиксированный профиль и process identity.";
             buddyControlStatusView.setText(state);
             buddyControlStatusView.setTextColor(controlsReady ? GREEN : AMBER);
         }
         if (storageAccessButton != null) storageAccessButton.setVisibility(
                 Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager() ? View.GONE : View.VISIBLE);
-        if (autoRecoverySwitch != null) autoRecoverySwitch.setEnabled(currentController() != null);
+        if (autoRecoverySwitch != null) autoRecoverySwitch.setEnabled(monitor && currentController() != null);
     }
 
     private boolean freshAnd(RuntimeSnapshot snapshot, ComponentStatus expected) {
