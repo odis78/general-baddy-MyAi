@@ -52,6 +52,7 @@ public final class JitiControlCenterActivity extends Screen {
 
     private final ComponentRegistry registry = app.jiti.controlcenter.core.EmbeddedBuddyRegistry.create();
     private final Map<String, TextView> liveStatusViews = new HashMap<>();
+    private final Map<String, Button> profileRestartButtons = new HashMap<>();
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private EventStore eventStore;
     private LinearLayout page;
@@ -258,7 +259,13 @@ public final class JitiControlCenterActivity extends Screen {
     }
 
     private void startAll() {
-        runControllerAction("start", (controller, listener) -> controller.startAll(listener));
+        new AlertDialog.Builder(this)
+                .setTitle("Запустить инфраструктуру Buddy?")
+                .setMessage("Будут подготовлены Buddy Linux/PRoot и внутренние MCP-компоненты, затем запущены только три фиксированных Tunnel Client профиля: Buddy main, REA Bridge и DroidMCP. REA 6.5.0 подключается как канал rea внутри Buddy main, не как четвёртый туннель. Перед запуском проверяются Buddy MCP и Control Plane API Key.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Запустить", (dialog, which) ->
+                        runControllerAction("start", (controller, listener) -> controller.startAll(listener)))
+                .show();
     }
 
     private void confirmRestartAll() {
@@ -282,7 +289,13 @@ public final class JitiControlCenterActivity extends Screen {
     }
 
     private void startBuddyTunnel() {
-        runControllerAction("Buddy Tunnel start", (controller, listener) -> controller.startBuddyTunnel(listener));
+        new AlertDialog.Builder(this)
+                .setTitle("Запустить Buddy Tunnel Client?")
+                .setMessage("Будет запущен только основной Buddy Tunnel Client. Перед запуском повторно проверяются Buddy Linux/PRoot, pinned binary, authenticated Buddy MCP, Control Plane API Key и идентичность существующего процесса. REA остаётся каналом внутри Buddy main.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Запустить", (dialog, which) ->
+                        runControllerAction("Buddy Tunnel start", (controller, listener) -> controller.startBuddyTunnel(listener)))
+                .show();
     }
 
     private void confirmStopBuddyTunnel() {
@@ -538,6 +551,10 @@ public final class JitiControlCenterActivity extends Screen {
         if (buddyStartButton != null) buddyStartButton.setEnabled(canStart);
         if (buddyStopButton != null) buddyStopButton.setEnabled(controlsReady);
         if (buddyRestartButton != null) buddyRestartButton.setEnabled(canStart);
+        if (startButton != null) startButton.setEnabled(canStart);
+        if (restartButton != null) restartButton.setEnabled(canStart);
+        if (stopButton != null) stopButton.setEnabled(controlsReady);
+        for (Button profileRestart : profileRestartButtons.values()) profileRestart.setEnabled(canStart);
         if (buddyControlStatusView != null) {
             String state = buddyOperationInFlight ? "Операция Buddy уже выполняется."
                     : !binary ? "Pinned Tunnel Client runtime не подтверждён последней SHA-256 проверкой."
@@ -661,6 +678,7 @@ public final class JitiControlCenterActivity extends Screen {
         inspect.setOnClickListener(v -> checkComponent(item.id));
         Button restart = button("Перезапустить");
         restart.setEnabled(isRuntimeProfile(item.id));
+        if (isRuntimeProfile(item.id)) profileRestartButtons.put(item.id, restart);
         restart.setOnClickListener(v -> confirmRestartComponent(item));
         actions.addView(inspect, new LinearLayout.LayoutParams(0, dp(40), 1f));
         actions.addView(restart, new LinearLayout.LayoutParams(0, dp(40), 1f));

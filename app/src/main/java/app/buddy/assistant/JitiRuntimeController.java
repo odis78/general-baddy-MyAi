@@ -100,6 +100,14 @@ public final class JitiRuntimeController {
     public void restartAll(Listener listener, boolean userConfirmed) {
         cancelRequested = true;
         submit(listener, () -> {
+            try {
+                requireBuddyMcp();
+                requireControlPlaneKey();
+                RuntimeBinaryLocator.locate(app);
+            } catch (Exception prerequisiteFailure) {
+                cancelRequested = false;
+                throw prerequisiteFailure;
+            }
             stopAllInternal(listener, userConfirmed);
             if (!allProfilesStopped()) {
                 event("system", "RESTART_BLOCKED", "Restart aborted because one or more owned profiles did not stop cleanly");
@@ -124,6 +132,10 @@ public final class JitiRuntimeController {
     public void startBuddyTunnel(Listener listener) {
         cancelRequested = false;
         submit(listener, () -> {
+            requireBuddyMcp();
+            requireControlPlaneKey();
+            if (!Linux.installed(app)) throw new IllegalStateException("Buddy Linux/PRoot is not installed");
+            RuntimeBinaryLocator.locate(app);
             setProfileDesired("buddy-tunnel", true);
             return startProfile("buddy-tunnel", listener);
         });
@@ -151,6 +163,10 @@ public final class JitiRuntimeController {
                         "Restart requires explicit confirmation and one of the three fixed embedded profiles");
                 return false;
             }
+            requireBuddyMcp();
+            requireControlPlaneKey();
+            if (!Linux.installed(app)) throw new IllegalStateException("Buddy Linux/PRoot is not installed");
+            RuntimeBinaryLocator.locate(app);
             cancelRequested = false;
             setProfileDesired(id, true);
             stopProfile(id, listener, true);

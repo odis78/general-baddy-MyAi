@@ -38,7 +38,7 @@ final class BuddyRuntimeAdapter {
         BUDDY_MCP_AUTH_PROBE,
         BUDDY_LAUNCH_STATUS,
         TUNNELS_SCRIPT_AUDIT,
-        TUNNELS_SCRIPT_SHA256,
+        TUNNEL_CLIENT_SHA256,
         MCP_ENDPOINT_AUDIT,
         BUDDY_TUNNEL_HEALTH,
         BRIDGE_TUNNEL_HEALTH,
@@ -117,7 +117,7 @@ final class BuddyRuntimeAdapter {
                 Operation.ALPINE_RELEASE,
                 Operation.BUDDY_ENV_SOURCE_AUDIT,
                 Operation.TUNNELS_SCRIPT_AUDIT,
-                Operation.TUNNELS_SCRIPT_SHA256,
+                Operation.TUNNEL_CLIENT_SHA256,
                 Operation.MCP_ENDPOINT_AUDIT,
                 Operation.BUDDY_MCP_AUTH_PROBE,
                 Operation.BUDDY_MCP_LISTENER_CHALLENGE,
@@ -204,7 +204,7 @@ final class BuddyRuntimeAdapter {
                         "", 2);
             case TUNNELS_SCRIPT_AUDIT:
                 return ok("external ~/bin/tunnels script is not used\nfixed internal operation allowlist is owned by JitiRuntimeController\nno generic shell or Termux RUN_COMMAND");
-            case TUNNELS_SCRIPT_SHA256:
+            case TUNNEL_CLIENT_SHA256:
                 return ok("external manager script: NOT USED\npinned Tunnel Client 0.0.19 SHA-256=" + RuntimeBinaryLocator.EXPECTED_SHA256);
             case MCP_ENDPOINT_AUDIT:
                 return profileConfigAudit(context);
