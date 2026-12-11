@@ -31,6 +31,16 @@ jobs:
           grep -F 'PORT = 8766' app/src/main/java/app/buddy/assistant/McpServer.java
           grep -F 'COMPAT_PORT = 8765' app/src/main/java/app/buddy/assistant/McpServer.java
           grep -F 'new JitiRuntimeController(this)' app/src/main/java/app/buddy/assistant/BuddyApp.java
+          grep -F 'android:name="app.jiti.controlcenter.service.MonitorService"' app/src/main/AndroidManifest.xml
+          grep -F 'android:foregroundServiceType="specialUse"' app/src/main/AndroidManifest.xml
+          grep -F 'public final class MonitorService extends Service' app/src/main/java/app/jiti/controlcenter/service/MonitorService.java
+          grep -F 'monitorNow(new JitiRuntimeController.Listener()' app/src/main/java/app/jiti/controlcenter/service/MonitorService.java
+          ! grep -E 'TermuxCommandClient|TermuxOperation|RUN_COMMAND' app/src/main/java/app/jiti/controlcenter/service/MonitorService.java
+          ! grep -E '^import .*TermuxCommand|TermuxOperation' app/src/main/java/app/buddy/assistant/JitiControlCenterActivity.java
+          ! grep -F 'ScheduledExecutorService' app/src/main/java/app/buddy/assistant/JitiRuntimeController.java
+          grep -F 'if (!isProfileDesired(id)) continue;' app/src/main/java/app/buddy/assistant/JitiRuntimeController.java
+          ! grep -F 'com.termux.permission.RUN_COMMAND' app/src/main/AndroidManifest.xml
+          ! grep -F 'TermuxResultService' app/src/main/AndroidManifest.xml
           grep -F 'EmbeddedBuddyRegistry.create()' app/src/main/java/app/buddy/assistant/JitiRuntimeController.java
           grep -F 'ReaRuntimeInstaller.ensureSourceCheckout(app)' app/src/main/java/app/buddy/assistant/RuntimeProcessLauncher.java
           grep -F 'writeStdioProfile(config, tunnelId, runtimeDir, command)' app/src/main/java/app/buddy/assistant/RuntimeProcessLauncher.java
