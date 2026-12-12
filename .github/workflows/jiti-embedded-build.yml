@@ -27,6 +27,7 @@ jobs:
           python3 -m py_compile scripts/patch_tunnel_client_runtime.py
           node --check scripts/mcp_stdio_smoke.mjs
           node --check scripts/verify_rea_mcp_doctor.mjs
+          npm --prefix mcp-bridge test
           bash -n native/build.sh
           grep -F 'PORT = 8766' app/src/main/java/app/buddy/assistant/McpServer.java
           grep -F 'COMPAT_PORT = 8765' app/src/main/java/app/buddy/assistant/McpServer.java
@@ -163,7 +164,7 @@ jobs:
           readelf -h dist/tunnel-client-runtime | grep -E 'Class:.*ELF64|Machine:.*AArch64'
           ! readelf -l dist/tunnel-client-runtime | grep -q INTERP
           echo 'f7c651958ffebf6e495d72f1406ee7603b6ebab3b77c211f9071e4b54904fb0e  dist/tunnel-client-runtime' | sha256sum --check
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: tunnel-client-0.0.19-arm64
           path: dist/tunnel-client-runtime
@@ -220,7 +221,7 @@ jobs:
           cp dist/tunnel-client-android-arm64 dist/tunnel-client-runtime
           chmod 755 dist/tunnel-client-runtime
           echo 'ANDROID_CGO_RUNTIME=ELF_AND_SHA256_VERIFIED'
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: tunnel-client-0.0.19-android-arm64
           path: dist/tunnel-client-runtime
@@ -283,7 +284,7 @@ jobs:
             cp "$PACKED_REA" /work/dist/rea-agents-6.5.0.tgz
           '
           echo '531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699  dist/rea-agents-6.5.0.tgz' | sha256sum --check
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: rea-agents-6.5.0-alpine-arm64
           path: dist/*
@@ -355,7 +356,7 @@ jobs:
           test -n "$TEST_APK" && test -s "$TEST_APK"
           cp "$TEST_APK" dist/buddy-control-center-androidTest.apk
           sha256sum dist/buddy-control-center.apk | tee dist/apk-sha256.txt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: buddy-control-center-apk
           path: |

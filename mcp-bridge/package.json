@@ -9,6 +9,7 @@
   },
   "files": [
     "bridge.mjs",
+    "sse-response.mjs",
     "tools.json"
   ],
   "engines": {
@@ -30,5 +31,8 @@
     "claude-code",
     "codex",
     "buddy"
-  ]
+  ],
+  "scripts": {
+    "test": "node --test sse-response.test.mjs"
+  }
 }
