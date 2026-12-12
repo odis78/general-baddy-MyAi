@@ -424,7 +424,7 @@ jobs:
         run: |
           "$ANDROID_HOME/platform-tools/adb" logcat -d > dist/emulator-logcat.txt 2>&1 || true
           if [ -f dist/emulator.pid ]; then kill "$(cat dist/emulator.pid)" 2>/dev/null || true; fi
-      - uses: actions/upload-artifact@cf430e030dd5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: buddy-android-emulator-diagnostics
