@@ -83,7 +83,7 @@ final class BuddyDiagnosticAnalyzer {
                             add(findings, "CONFIRMED | REA installer shell failed on an unset backup variable",
                                     "Impact: staged REA installation/rollback may have stopped before commit. Evidence: "
                                     + compact(evidence) + " Repair location: ReaRuntimeInstaller generated POSIX shell and its EXIT cleanup trap.");
-                        } else if (lower.contains("failure marker") || lower.contains("installer log")) {
+                        } else if (lower.contains("artifact:") || lower.contains("installer log")) {
                             add(findings, "CONFIRMED | Persistent REA installer failure artifacts were found; the underlying cause needs the recorded output",
                                     "Impact: a previous install/repair attempt did not complete cleanly. Evidence: "
                                     + compact(evidence) + " Repair location: the exact installer stage named in the artifact; preserve rollback directories.");
