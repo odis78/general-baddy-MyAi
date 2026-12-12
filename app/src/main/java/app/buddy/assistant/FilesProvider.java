@@ -17,18 +17,18 @@ import java.io.FileNotFoundException;
  * from the Files screen goes out as content://…/f/&lt;id&gt;/&lt;name&gt;, read in place whatever its size.
  */
 public class FilesProvider extends ContentProvider {
-    static final String AUTHORITY = "app.buddy.assistant.files";
+    static String authority() { return BuddyApp.context().getPackageName() + ".files"; }
 
     static Uri captureUri() {
-        return Uri.parse("content://" + AUTHORITY + "/capture");
+        return Uri.parse("content://" + authority() + "/capture");
     }
 
     static Uri attachmentUri(String id) {
-        return Uri.parse("content://" + AUTHORITY + "/a/" + id);
+        return Uri.parse("content://" + authority() + "/a/" + id);
     }
 
     static Uri apkUri() {
-        return Uri.parse("content://" + AUTHORITY + "/apk/app.apk");
+        return Uri.parse("content://" + authority() + "/apk/app.apk");
     }
 
     /** An app built in Buddy's Linux, copied here for Android's installer (install_apk). */
@@ -46,7 +46,7 @@ public class FilesProvider extends ContentProvider {
     }
 
     static Uri shareUri(String name) {
-        return Uri.parse("content://" + AUTHORITY + "/share/" + Uri.encode(name));
+        return Uri.parse("content://" + authority() + "/share/" + Uri.encode(name));
     }
 
     /** A file of Buddy's Linux handed out from the Files screen, with the chat whose folders it may be in (or null). */
@@ -84,7 +84,7 @@ public class FilesProvider extends ContentProvider {
         for (byte b : r) id.append(String.format("%02x", b));
         served.put(id.toString(), new Served(f, chat));
         // (the name is for the other app's eyes: Buddy goes by the id alone)
-        return Uri.parse("content://" + AUTHORITY + "/f/" + id + "/" + Uri.encode(f.getName()));
+        return Uri.parse("content://" + authority() + "/f/" + id + "/" + Uri.encode(f.getName()));
     }
 
     private static boolean linux(Uri uri) {

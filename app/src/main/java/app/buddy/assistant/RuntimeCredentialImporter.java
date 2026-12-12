@@ -1,0 +1,77 @@
+package app.buddy.assistant;
+
+import android.content.Context;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+
+/** Imports a one-time private migration file into Android Keystore without displaying its contents. */
+final class RuntimeCredentialImporter {
+    enum Result { IMPORTED, NOT_FOUND, INVALID, FAILED }
+
+    private RuntimeCredentialImporter() {}
+
+    static Result importPending(Context context) {
+        File file = new File(context.getFilesDir(), "runtime-import/control-plane-key");
+        if (!file.isFile()) return Result.NOT_FOUND;
+
+        byte[] bytes = null;
+        String key = null;
+        try {
+            long initialLength = file.length();
+            if (initialLength < 20 || initialLength > 8192) {
+                file.delete();
+                return Result.INVALID;
+            }
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream((int) file.length());
+            try (FileInputStream in = new FileInputStream(file)) {
+                byte[] chunk = new byte[1024];
+                int count;
+                while ((count = in.read(chunk)) != -1) {
+                    if (buffer.size() + count > 8192) return Result.INVALID;
+                    buffer.write(chunk, 0, count);
+                }
+            }
+            bytes = buffer.toByteArray();
+            key = new String(bytes, StandardCharsets.UTF_8).trim();
+            Arrays.fill(bytes, (byte) 0);
+            bytes = null;
+            if (key.isEmpty()) {
+                file.delete();
+                return Result.NOT_FOUND;
+            }
+
+            final String prefix = "CONTROL_PLANE_API_KEY=";
+            if (key.startsWith(prefix)) key = key.substring(prefix.length()).trim();
+            if (key.length() < 20 || key.length() > 8192) return Result.INVALID;
+            for (int i = 0; i < key.length(); i++) {
+                if (Character.isWhitespace(key.charAt(i)) || Character.isISOControl(key.charAt(i))) {
+                    return Result.INVALID;
+                }
+            }
+
+            Secrets.put(context, RuntimeProcessLauncher.API_KEY_SECRET, key);
+            key = null;
+
+            long length = file.length();
+            try (FileOutputStream out = new FileOutputStream(file, false)) {
+                byte[] zeros = new byte[(int) Math.min(Math.max(length, 1), 8192)];
+                out.write(zeros);
+                out.flush();
+                out.getFD().sync();
+                Arrays.fill(zeros, (byte) 0);
+            }
+            if (!file.delete() && file.exists()) return Result.FAILED;
+            return Result.IMPORTED;
+        } catch (Exception ignored) {
+            return Result.FAILED;
+        } finally {
+            if (bytes != null) Arrays.fill(bytes, (byte) 0);
+            key = null;
+        }
+    }
+}

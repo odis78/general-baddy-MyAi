@@ -84,6 +84,9 @@ public class McpServersActivity extends Screen {
             });
             body.addView(out, tall(8));
         }
+        Button runtime = button(this, getString(R.string.runtime_settings_title), false);
+        runtime.setOnClickListener(v -> startActivity(new android.content.Intent(this, RuntimeSettingsActivity.class)));
+        body.addView(runtime, tall(14));
         body.addView(text(this, getString(R.string.mcp_note), 12, MUTED), gap(18));
     }
 

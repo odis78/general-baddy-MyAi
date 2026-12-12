@@ -1,0 +1,18 @@
+config_version: 1
+control_plane:
+  base_url: "https://api.openai.com"
+  tunnel_id: "tunnel_6ae28b8f01788191b42901f090964502"
+  api_key: "file:/tmp/buddy-helper/control-plane-api-key"
+health:
+  listen_addr: "127.0.0.1:0"
+  url_file: "/tmp/buddy-helper/health.url"
+process:
+  pid_file: "/tmp/buddy-helper/tunnel-client.pid"
+log:
+  level: info
+  format: json
+  file: "/tmp/buddy-helper/tunnel-client.log"
+mcp:
+  commands:
+    - channel: main
+      command: "/tmp/libproot.so --kill-on-exit --link2symlink -0 -r /tmp/alpine -b /dev -b /proc -b /sys -b /system -b /apex -b /vendor -b /product -b /system_ext -w /root/rea-source /usr/bin/env -i HOME=/root LANG=C.UTF-8 TERM=xterm-256color COLORTERM=truecolor PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin BUDDY_BRIDGE_REA_ROOT=/root/rea-source BUDDY_ANDROID_PACKAGE=app.buddy.assistant.internal /usr/bin/node /root/bridge/server/index.mjs"

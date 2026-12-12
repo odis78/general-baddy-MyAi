@@ -16,8 +16,10 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 
@@ -48,7 +50,18 @@ final class Linux {
     static synchronized void install(Context c) throws IOException {
         if (installed(c)) return;
         File root = root(c);
-        deleteTree(root);
+        // Never erase an existing non-empty Alpine root merely because its release marker is missing.
+        // It may contain a recoverable Buddy runtime, rollback snapshots, or user data.
+        if (root.exists()) {
+            File[] existing = root.listFiles();
+            if (existing == null) {
+                throw new IOException("Existing Alpine root is unreadable; preserving it instead of reinstalling");
+            }
+            if (existing.length > 0) {
+                throw new IOException("Existing Alpine root has data but etc/alpine-release is missing; "
+                        + "preserving it for diagnosis instead of deleting the runtime");
+            }
+        }
         root.mkdirs();
         File tgz = new File(c.getCacheDir(), "alpine.tar.gz");
         download(Mirrors.alpine(c) + ALPINE_PATH, tgz);
@@ -74,6 +87,15 @@ final class Linux {
 
     /** The proot command line for running {@code cmd} inside Alpine. */
     static List<String> command(Context c, String... cmd) {
+        return commandAt(c, "/root", Collections.emptyMap(), cmd);
+    }
+
+    /** Builds the same isolated PRoot command with an explicit guest working directory and environment. */
+    static List<String> commandAt(Context c, String workingDirectory, Map<String, String> extraEnvironment,
+                                  String... cmd) {
+        if (workingDirectory == null || !workingDirectory.startsWith("/")) {
+            throw new IllegalArgumentException("Absolute Alpine working directory is required");
+        }
         String lib = c.getApplicationInfo().nativeLibraryDir;
         List<String> a = new ArrayList<>(Arrays.asList(lib + "/libproot.so",
                 "--kill-on-exit", "--link2symlink", "-0",
@@ -82,14 +104,52 @@ final class Linux {
                 // one sound card, "Buddy microphone" (Android hides its own): programs then try to record, and
                 // recording goes through Buddy's stand-in arecord/rec (MicServer)
                 "-b", root(c).getAbsolutePath() + "/etc/buddy/asound-cards:/proc/asound/cards",
-                "-w", "/root"));
+                "-w", workingDirectory));
         // the phone's own fonts, for every script and emoji: the background browser shows pages in any language
         // without a big font download (Alpine's Chromium only brings a Latin one)
         if (new File("/system/fonts").isDirectory()) a.addAll(Arrays.asList("-b", "/system/fonts:/usr/share/fonts/android"));
         a.addAll(Arrays.asList("/usr/bin/env", "-i", "HOME=/root", "LANG=C.UTF-8", "TERM=xterm-256color", "COLORTERM=truecolor",
                 "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"));
+        if (extraEnvironment != null) {
+            for (Map.Entry<String, String> entry : extraEnvironment.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    a.add(entry.getKey() + "=" + entry.getValue());
+                }
+            }
+        }
         a.addAll(Arrays.asList(cmd));
         return a;
+    }
+
+    /** Same isolated command with the Android system partition exposed for the fixed am launch bridge. */
+    static List<String> commandAtWithSystem(Context c, String workingDirectory,
+                                            Map<String, String> extraEnvironment, String... cmd) {
+        List<String> args = commandAt(c, workingDirectory, extraEnvironment, cmd);
+        int workingDirectoryFlag = args.indexOf("-w");
+        if (workingDirectoryFlag < 0) throw new IllegalStateException("PRoot working directory flag is missing");
+        String[] androidSystemBinds = {"/system", "/apex", "/vendor", "/product", "/system_ext"};
+        for (String bind : androidSystemBinds) {
+            if (new File(bind).isDirectory()) {
+                args.add(workingDirectoryFlag, bind);
+                args.add(workingDirectoryFlag, "-b");
+                workingDirectoryFlag += 2;
+            }
+        }
+        return args;
+    }
+
+    /** Exposes shared storage to the read-only DroidMCP process. */
+    static List<String> commandAtWithStorage(Context c, String workingDirectory,
+                                             Map<String, String> extraEnvironment, String... cmd) {
+        List<String> args = commandAt(c, workingDirectory, extraEnvironment, cmd);
+        int workingDirectoryFlag = args.indexOf("-w");
+        if (workingDirectoryFlag < 0) throw new IllegalStateException("PRoot working directory flag is missing");
+        File storage = new File("/storage/emulated/0");
+        if (storage.isDirectory()) {
+            args.add(workingDirectoryFlag, storage.getAbsolutePath() + ":" + storage.getAbsolutePath());
+            args.add(workingDirectoryFlag, "-b");
+        }
+        return args;
     }
 
     static ProcessBuilder builder(Context c, String... cmd) {
