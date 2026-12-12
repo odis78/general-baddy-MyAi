@@ -19,7 +19,10 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Switch;
+import android.widget.Toast;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.List;
 import java.util.Date;
@@ -62,6 +65,7 @@ public final class JitiControlCenterActivity extends Screen {
     private TextView diagnostics;
     private TextView eventLogView;
     private Button runtimeCheckButton;
+    private Button exportReportButton;
     private Button monitorStartButton;
     private Button monitorStopButton;
     private Button buddyStartButton;
@@ -226,6 +230,9 @@ public final class JitiControlCenterActivity extends Screen {
         addSection(page, "Диагностика");
         diagnostics = text("Проверка ещё не запускалась.", 12, MUTED, false);
         addCard(page, diagnostics, 8);
+        exportReportButton = button("Экспортировать полный диагностический отчёт");
+        exportReportButton.setOnClickListener(v -> exportDiagnosticReport());
+        addCard(page, exportReportButton, 8);
 
         addSection(page, "Журнал событий");
         eventLogView = text(buildEventLog(), 11, MUTED, false);
@@ -355,6 +362,83 @@ public final class JitiControlCenterActivity extends Screen {
         });
     }
 
+
+    private void exportDiagnosticReport() {
+        if (exportReportButton == null || !exportReportButton.isEnabled()) return;
+        final String latestDiagnostics = diagnostics == null ? "UNKNOWN" : diagnostics.getText().toString();
+        final String latestRuntime = runtimeStatusView == null ? "UNKNOWN" : runtimeStatusView.getText().toString();
+        final String latestSummary = summary == null ? "UNKNOWN" : summary.getText().toString();
+        exportReportButton.setEnabled(false);
+        new Thread(() -> {
+            EventStore reportStore = new EventStore(getApplicationContext());
+            String fileName = "JITI-diagnostic-" +
+                    new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date()) + ".txt";
+            String resultMessage;
+            boolean saved = false;
+            try {
+                Date generatedAt = new Date();
+                SimpleDateFormat timestamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.ROOT);
+                StringBuilder report = new StringBuilder(16_384);
+                report.append("JITI CONTROL CENTER DIAGNOSTIC REPORT\n")
+                        .append("Generated: ").append(timestamp.format(generatedAt)).append('\n')
+                        .append("Application: ").append(getPackageName()).append('\n')
+                        .append("Version: ").append(BuildInfo.VERSION).append(" (versionCode ")
+                        .append(BuildInfo.VERSION_CODE).append(")\n")
+                        .append("Android API: ").append(Build.VERSION.SDK_INT).append('\n')
+                        .append("Collection: read-only export; no process start/stop/restart or settings changes.\n")
+                        .append("PID values are included only when present in a saved snapshot; 0 means not reported.\n")
+                        .append("Socket/port inventory is not inferred when the platform did not expose it.\n")
+                        .append("Control Plane key material is never exported.\n\n")
+                        .append("LATEST CONTROL CENTER VIEW\n")
+                        .append("Runtime status:\n").append(SecretRedactor.redact(latestRuntime)).append("\n")
+                        .append("Summary:\n").append(SecretRedactor.redact(latestSummary)).append("\n")
+                        .append("Latest diagnostics:\n").append(SecretRedactor.redact(latestDiagnostics)).append("\n\n")
+                        .append("SAVED COMPONENT SNAPSHOTS\n");
+                List<RuntimeSnapshot> snapshots = reportStore.snapshots();
+                report.append("Snapshot count: ").append(snapshots.size()).append("\n");
+                for (RuntimeSnapshot snapshot : snapshots) {
+                    report.append("\n[").append(snapshot.componentId).append("] ")
+                            .append(snapshot.status.name())
+                            .append(" checkedAt=").append(snapshot.checkedAtEpochMillis > 0
+                                    ? timestamp.format(new Date(snapshot.checkedAtEpochMillis)) : "UNKNOWN")
+                            .append(" pid=").append(snapshot.pid > 0 ? String.valueOf(snapshot.pid) : "NOT_REPORTED")
+                            .append(" errors=").append(snapshot.errorCount)
+                            .append(" retries=").append(snapshot.retryCount)
+                            .append("\ndetail: ").append(SecretRedactor.redact(snapshot.detail)).append('\n');
+                }
+                report.append("\nRECENT EVENT JOURNAL\n")
+                        .append("Exported recent events: up to 200; persistent journal is bounded to 2000.\n");
+                List<DiagnosticEvent> events = reportStore.recent(200);
+                report.append("Events included: ").append(events.size()).append("\n");
+                for (DiagnosticEvent event : events) {
+                    report.append(timestamp.format(new Date(event.timestampEpochMillis))).append("  ")
+                            .append(SecretRedactor.redact(event.componentId)).append(" / ")
+                            .append(SecretRedactor.redact(event.eventType)).append("  ")
+                            .append(SecretRedactor.redact(event.message)).append('\n');
+                }
+                byte[] bytes = SecretRedactor.redact(report.toString()).getBytes(StandardCharsets.UTF_8);
+                Uri savedUri = PhoneTools.toDownloads(getApplicationContext(),
+                        new ByteArrayInputStream(bytes), fileName, null);
+                if (savedUri == null) throw new IllegalStateException("Downloads provider returned no file");
+                saved = true;
+                resultMessage = "Отчёт сохранён: Download/Buddy/" + fileName;
+            } catch (Exception ignored) {
+                resultMessage = "Не удалось сохранить отчёт. Исходные данные и настройки не изменены.";
+            } finally {
+                reportStore.close();
+            }
+            final boolean completed = saved;
+            final String message = resultMessage;
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    exportReportButton.setEnabled(true);
+                    Toast.makeText(JitiControlCenterActivity.this, message,
+                            completed ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT).show();
+                }
+            });
+        }, "jiti-diagnostic-export").start();
+    }
+
     private void runRuntimeDiagnostics() {
         if (diagnosticsInFlight) return;
         diagnosticsInFlight = true;
@@ -388,7 +472,7 @@ public final class JitiControlCenterActivity extends Screen {
             if (controller == null) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    diagnostics.setText(report.append("JITI controller: UNAVAILABLE").toString());
+                    diagnostics.setText(SecretRedactor.redact(report.append("JITI controller: UNAVAILABLE").toString()));
                     diagnosticsInFlight = false;
                     runtimeCheckButton.setEnabled(true);
                     refreshAll();
@@ -409,7 +493,7 @@ public final class JitiControlCenterActivity extends Screen {
                         for (BuddyRuntimeAdapter.Result result : live) appendAdapterResult(report, result);
                         report.append("\nProfile health/MCP/remote-delivery aggregate: ")
                                 .append(allReady ? "ALL READY" : "PARTIAL / NOT READY");
-                        diagnostics.setText(report.toString());
+                        diagnostics.setText(SecretRedactor.redact(report.toString()));
                         diagnosticsInFlight = false;
                         runtimeCheckButton.setEnabled(true);
                         refreshAll();
@@ -426,10 +510,10 @@ public final class JitiControlCenterActivity extends Screen {
                 .append(" internalError=").append(result.internalError)
                 .append(" durationMs=").append(result.durationMillis)
                 .append(" truncated=").append(result.truncated).append('\n');
-        if (!result.stdout.isEmpty()) report.append("stdout:\n").append(result.stdout).append('\n');
-        if (!result.stderr.isEmpty()) report.append("stderr:\n").append(result.stderr).append('\n');
+        if (!result.stdout.isEmpty()) report.append("stdout:\n").append(SecretRedactor.redact(result.stdout)).append('\n');
+        if (!result.stderr.isEmpty()) report.append("stderr:\n").append(SecretRedactor.redact(result.stderr)).append('\n');
         if (!result.internalErrorMessage.isEmpty()) {
-            report.append("internalErrorMessage: ").append(result.internalErrorMessage).append('\n');
+            report.append("internalErrorMessage: ").append(SecretRedactor.redact(result.internalErrorMessage)).append('\n');
         }
         if (report.length() > 64_000) report.append("\n[DIAGNOSTIC REPORT TRUNCATED]");
     }

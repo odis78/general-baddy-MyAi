@@ -29,5 +29,12 @@ public class SecretRedactorTest {
         String value = SecretRedactor.redact("Authorization: Basic dXNlcjpwYXNz");
         assertFalse(value.contains("dXNlcjpwYXNz"));
     }
+    @Test public void redactsMultilineDiagnosticOutput() {
+        String value = SecretRedactor.redact("stdout:\n{\"api_key\":\"out-secret\"}\nstderr:\nAuthorization: Bearer err-secret\n--control-plane-api-key cli-secret");
+        assertFalse(value.contains("out-secret"));
+        assertFalse(value.contains("err-secret"));
+        assertFalse(value.contains("cli-secret"));
+        assertTrue(value.contains("[REDACTED]"));
+    }
     @Test public void nullIsSafe() { assertEquals("", SecretRedactor.redact(null)); }
 }
