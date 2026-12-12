@@ -211,7 +211,7 @@ final class BuddyRuntimeAdapter {
                         ? "REA 6.5.0 local probe passed: 207 tools / 6 prompts\nremote rea child delivery remains a separate signal"
                         : "REA 6.5.0 local runtime is not ready", "", ready ? 0 : 1);
             }
-            case LEGACY_CONFLICT_AUDIT: {
+            case REA_INSTALLER_ARTIFACT_AUDIT:\n                return installerArtifactAudit(context);\n            case LEGACY_CONFLICT_AUDIT: {
                 boolean rea = LegacyRuntimeConflictDetector.hasLegacyReaConflict();
                 boolean bridge = LegacyRuntimeConflictDetector.hasLegacyBridgeConflict();
                 boolean droid = LegacyRuntimeConflictDetector.hasLegacyDroidMcpConflict();
@@ -328,6 +328,55 @@ final class BuddyRuntimeAdapter {
                 emitted++;
             }
         }
+    }
+
+    private static Outcome installerArtifactAudit(Context context) {
+        StringBuilder output = new StringBuilder();
+        File root = Linux.root(context);
+        File home = new File(root, "root");
+        File tmp = new File(root, "tmp");
+        int found = 0;
+        found += appendArtifactFiles(output, home, ".buddy-runtime-stage-failure.");
+        found += appendArtifactFiles(output, home, ".buddy-rea-skill-stage-failure.");
+        found += appendArtifactFiles(output, home, ".buddy-rea-source-stage-failure.");
+        found += appendArtifactFiles(output, tmp, "buddy-rea-npm.log");
+        found += appendArtifactFiles(output, tmp, "buddy-apk-update.log");
+        found += appendArtifactFiles(output, tmp, "buddy-apk-install.log");
+        if (found == 0) output.append("No persisted REA install failure artifacts were found.");
+        return new Outcome(SecretRedactor.redact(output.toString()), "", 0);
+    }
+
+    private static int appendArtifactFiles(StringBuilder output, File directory, String nameOrPrefix) {
+        if (directory == null || !directory.isDirectory()) return 0;
+        File[] files;
+        if (nameOrPrefix.endsWith(".")) {
+            files = directory.listFiles((dir, name) -> name.startsWith(nameOrPrefix));
+        } else {
+            File exact = new File(directory, nameOrPrefix);
+            files = exact.isFile() ? new File[]{exact} : new File[0];
+        }
+        if (files == null) return 0;
+        int count = 0;
+        for (File file : files) {
+            if (count >= 8 || !file.isFile() || java.nio.file.Files.isSymbolicLink(file.toPath())
+                    || file.length() > 262_144L) continue;
+            output.append("\\nArtifact: ").append(file.getName()).append("\\n");
+            try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+                String line;
+                int lines = 0;
+                while ((line = reader.readLine()) != null && lines++ < 80) {
+                    output.append(SecretRedactor.redact(line)).append('\\n');
+                    if (output.length() > 12_000) {
+                        output.append("[artifact output truncated]\\n");
+                        return count + 1;
+                    }
+                }
+            } catch (Exception error) {
+                output.append("Could not read artifact: ").append(error.getClass().getSimpleName()).append('\\n');
+            }
+            count++;
+        }
+        return count;
     }
 
     private static String readFirstLine(File file, int maxChars) {
