@@ -213,7 +213,9 @@ final class BuddyRuntimeAdapter {
                         ? "REA 6.5.0 local probe passed: 207 tools / 6 prompts\nremote rea child delivery remains a separate signal"
                         : "REA 6.5.0 local runtime is not ready", "", ready ? 0 : 1);
             }
-            case REA_INSTALLER_ARTIFACT_AUDIT:\n                return installerArtifactAudit(context);\n            case LEGACY_CONFLICT_AUDIT: {
+            case REA_INSTALLER_ARTIFACT_AUDIT:
+                return installerArtifactAudit(context);
+            case LEGACY_CONFLICT_AUDIT: {
                 boolean rea = LegacyRuntimeConflictDetector.hasLegacyReaConflict();
                 boolean bridge = LegacyRuntimeConflictDetector.hasLegacyBridgeConflict();
                 boolean droid = LegacyRuntimeConflictDetector.hasLegacyDroidMcpConflict();
@@ -362,19 +364,19 @@ final class BuddyRuntimeAdapter {
         for (File file : files) {
             if (count >= 8 || !file.isFile() || java.nio.file.Files.isSymbolicLink(file.toPath())
                     || file.length() > 262_144L) continue;
-            output.append("\\nArtifact: ").append(file.getName()).append("\\n");
+            output.append("\nArtifact: ").append(file.getName()).append("\n");
             try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
                 String line;
                 int lines = 0;
                 while ((line = reader.readLine()) != null && lines++ < 80) {
-                    output.append(SecretRedactor.redact(line)).append('\\n');
+                    output.append(SecretRedactor.redact(line)).append('\n');
                     if (output.length() > 12_000) {
-                        output.append("[artifact output truncated]\\n");
+                        output.append("[artifact output truncated]\n");
                         return count + 1;
                     }
                 }
             } catch (Exception error) {
-                output.append("Could not read artifact: ").append(error.getClass().getSimpleName()).append('\\n');
+                output.append("Could not read artifact: ").append(error.getClass().getSimpleName()).append('\n');
             }
             count++;
         }
