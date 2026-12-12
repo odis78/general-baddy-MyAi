@@ -242,27 +242,9 @@ public final class JitiControlCenterActivity extends Screen {
     }
 
     private void checkAll() {
-        JitiRuntimeController controller = currentController();
-        if (controller == null) {
-            diagnostics.setText("Внутренний контроллер JITI недоступен.");
-            return;
-        }
-        setMainButtons(false);
-        diagnostics.setText("Выполняются read-only проверки всех внутренних компонентов…");
-        controller.checkAll(new JitiRuntimeController.Listener() {
-            @Override public void onProgress(String message) {
-                runOnUiThread(() -> { if (isFinishing() || isDestroyed()) return; diagnostics.setText(message); });
-            }
-            @Override public void onFinished(boolean allReady) {
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    diagnostics.setText(allReady ? "Все настроенные профили прошли полную проверку." :
-                            "Проверка завершена. Смотри live-состояния и журнал событий.");
-                    setMainButtons(true);
-                    refreshAll();
-                });
-            }
-        });
+        // The primary "check everything" action always runs the complete read-only audit,
+        // not only the narrower profile state refresh.
+        runRuntimeDiagnostics();
     }
 
     private void startAll() {
@@ -489,6 +471,7 @@ public final class JitiControlCenterActivity extends Screen {
                     diagnosticStore.close();
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
+                        report.append(BuddyDiagnosticAnalyzer.analyze(environment, live));
                         report.append("\nLive controller inventory\n");
                         for (BuddyRuntimeAdapter.Result result : live) appendAdapterResult(report, result);
                         report.append("\nProfile health/MCP/remote-delivery aggregate: ")
