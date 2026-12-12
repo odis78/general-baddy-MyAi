@@ -26,17 +26,15 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // Release signing comes from environment variables (set as GitHub Actions secrets).
-    // Without them, assembleRelease produces an unsigned APK.
+    // The GitHub distribution must always use the project's permanent signing identity.
+    // CI supplies the keystore only through GitHub Actions secrets; never commit it.
     val keystorePath = System.getenv("BUDDY_KEYSTORE")
     signingConfigs {
-        if (keystorePath != null) {
-            create("release") {
-                storeFile = file(keystorePath)
-                storePassword = System.getenv("BUDDY_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("BUDDY_KEY_ALIAS") ?: "buddy"
-                keyPassword = System.getenv("BUDDY_KEY_PASSWORD") ?: System.getenv("BUDDY_KEYSTORE_PASSWORD")
-            }
+        create("release") {
+            storeFile = file(requireNotNull(keystorePath) { "BUDDY_KEYSTORE is required for signed GitHub releases" })
+            storePassword = requireNotNull(System.getenv("BUDDY_KEYSTORE_PASSWORD")) { "BUDDY_KEYSTORE_PASSWORD is required" }
+            keyAlias = requireNotNull(System.getenv("BUDDY_KEY_ALIAS")) { "BUDDY_KEY_ALIAS is required" }
+            keyPassword = requireNotNull(System.getenv("BUDDY_KEY_PASSWORD")) { "BUDDY_KEY_PASSWORD is required" }
         }
     }
 
@@ -63,7 +61,7 @@ android {
         release {
             isMinifyEnabled = false
             vcsInfo.include = false
-            if (keystorePath != null) signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 

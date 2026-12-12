@@ -328,16 +328,44 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" >/dev/null
           set -o pipefail
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" native/build.sh
-      - name: Run unit tests and assemble APK plus Android instrumentation tests
-        run: ./gradlew --no-daemon testGithubDebugUnitTest assembleGithubDebug assembleGithubDebugAndroidTest
-      - name: Verify APK identity, signature and embedded runtime
+      - name: Prepare permanent release signing key
+        env:
+          BUDDY_KEYSTORE_BASE64: ${{ secrets.BUDDY_KEYSTORE_BASE64 }}
+          BUDDY_KEYSTORE_PASSWORD: ${{ secrets.BUDDY_KEYSTORE_PASSWORD }}
+          BUDDY_KEY_ALIAS: ${{ secrets.BUDDY_KEY_ALIAS }}
+          BUDDY_KEY_PASSWORD: ${{ secrets.BUDDY_KEY_PASSWORD }}
+          BUDDY_SIGNING_CERT_SHA256: ${{ secrets.BUDDY_SIGNING_CERT_SHA256 }}
         run: |
           set -euo pipefail
-          APK="$(find app/build/outputs/apk/github/debug -type f -name '*.apk' -print -quit)"
+          for name in BUDDY_KEYSTORE_BASE64 BUDDY_KEYSTORE_PASSWORD BUDDY_KEY_ALIAS BUDDY_KEY_PASSWORD BUDDY_SIGNING_CERT_SHA256; do
+            test -n "${!name}" || { echo "::error::Required signing secret $name is missing"; exit 1; }
+          done
+          printf '%s' "$BUDDY_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/buddy-release.jks"
+          chmod 600 "$RUNNER_TEMP/buddy-release.jks"
+          test -s "$RUNNER_TEMP/buddy-release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/buddy-release.jks" -storepass "$BUDDY_KEYSTORE_PASSWORD" -alias "$BUDDY_KEY_ALIAS" >/dev/null
+      - name: Run unit tests and assemble signed release APK plus debug instrumentation APKs
+        env:
+          BUDDY_KEYSTORE: ${{ runner.temp }}/buddy-release.jks
+          BUDDY_KEYSTORE_PASSWORD: ${{ secrets.BUDDY_KEYSTORE_PASSWORD }}
+          BUDDY_KEY_ALIAS: ${{ secrets.BUDDY_KEY_ALIAS }}
+          BUDDY_KEY_PASSWORD: ${{ secrets.BUDDY_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon testGithubDebugUnitTest assembleGithubRelease assembleGithubDebug assembleGithubDebugAndroidTest
+      - name: Verify permanent release signature, APK identity and embedded runtime
+        env:
+          BUDDY_SIGNING_CERT_SHA256: ${{ secrets.BUDDY_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/github/release -type f -name '*.apk' -print -quit)"
+          DEBUG_APK="$(find app/build/outputs/apk/github/debug -type f -name '*.apk' -print -quit)"
           test -n "$APK" && test -s "$APK"
+          test -n "$DEBUG_APK" && test -s "$DEBUG_APK"
           TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           "$TOOLS/aapt" dump badging "$APK" | grep -F "package: name='app.buddy.assistant.internal'"
           "$TOOLS/apksigner" verify --verbose "$APK"
+          ACTUAL_CERT="$("$TOOLS/apksigner" verify --print-certs "$APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print tolower($2); exit}' | tr -d ':[:space:]')"
+          EXPECTED_CERT="$(printf '%s' "$BUDDY_SIGNING_CERT_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
+          test -n "$ACTUAL_CERT" && test "$ACTUAL_CERT" = "$EXPECTED_CERT" || { echo "::error::APK signing certificate does not match the pinned project certificate"; exit 1; }
           unzip -Z1 "$APK" | grep -Fx 'lib/arm64-v8a/libtunnel-client.so'
           unzip -Z1 "$APK" | grep -Fx 'assets/runtime/rea-agents-6.5.0.tgz'
           unzip -p "$APK" lib/arm64-v8a/libtunnel-client.so > dist/apk-tunnel-client
@@ -352,6 +380,7 @@ jobs:
           if unzip -Z1 "$APK" | grep -Eq 'lib/arm64-v8a/libcloudflared\.so'; then exit 1; fi
           mkdir -p dist
           cp "$APK" dist/buddy-control-center.apk
+          cp "$DEBUG_APK" dist/buddy-control-center-debug.apk
           TEST_APK="$(find app/build/outputs/apk/androidTest/github/debug -type f -name '*-androidTest.apk' -print -quit)"
           test -n "$TEST_APK" && test -s "$TEST_APK"
           cp "$TEST_APK" dist/buddy-control-center-androidTest.apk
@@ -361,6 +390,7 @@ jobs:
           name: buddy-control-center-apk
           path: |
             dist/buddy-control-center.apk
+            dist/buddy-control-center-debug.apk
             dist/buddy-control-center-androidTest.apk
           if-no-files-found: error
 
