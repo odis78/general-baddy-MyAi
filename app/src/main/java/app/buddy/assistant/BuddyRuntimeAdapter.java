@@ -49,7 +49,8 @@ final class BuddyRuntimeAdapter {
         PROCESS_EXECUTABLE,
         PROCESS_CMDLINE,
         REA_CHANNEL_LOCAL,
-        LEGACY_CONFLICT_AUDIT
+        LEGACY_CONFLICT_AUDIT,
+        REA_INSTALLER_ARTIFACT_AUDIT
     }
 
     static final class Result {
@@ -122,7 +123,8 @@ final class BuddyRuntimeAdapter {
                 Operation.BUDDY_MCP_AUTH_PROBE,
                 Operation.BUDDY_MCP_LISTENER_CHALLENGE,
                 Operation.REA_CHANNEL_LOCAL,
-                Operation.LEGACY_CONFLICT_AUDIT
+                Operation.LEGACY_CONFLICT_AUDIT,
+                Operation.REA_INSTALLER_ARTIFACT_AUDIT
         };
         List<Result> results = new ArrayList<>();
         for (Operation operation : operations) results.add(run(context, operation));
