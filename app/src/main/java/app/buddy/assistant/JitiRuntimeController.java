@@ -374,7 +374,7 @@ public final class JitiRuntimeController {
             return ready;
         }
         int stalePid = readPid(runtimeDir);
-        if (stalePid > 0 && new File("/proc/" + stalePid).isDirectory()) {
+        if (stalePid > 0 && RuntimeProcessLauncher.processDirectoryExists(new File("/proc"), stalePid)) {
             record(id, ComponentStatus.BLOCKED, stalePid,
                     "PID exists but exact process identity could not be verified; refusing to signal or duplicate-start it");
             return false;
@@ -684,7 +684,7 @@ public final class JitiRuntimeController {
             record(id, ComponentStatus.STOPPED, 0, "No PID marker or matching orphaned process");
             return;
         }
-        if (!new File("/proc/" + pid).isDirectory()) {
+        if (!RuntimeProcessLauncher.processDirectoryExists(new File("/proc"), pid)) {
             record(id, ComponentStatus.STOPPED, 0,
                     "Recorded supervisor process has exited; automatic recovery may safely reconcile its stale marker");
             return;
