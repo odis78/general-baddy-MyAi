@@ -341,8 +341,10 @@ public final class JitiControlCenterActivity extends Screen {
                     buddyOperationInFlight = false;
                     setMainButtons(true);
                     refreshAll();
-                    if ("start".equals(action) && !MonitorService.running) {
-                        // Start the observer only after the user has explicitly started the runtime.
+                    if (("start".equals(action) || "Buddy Tunnel start".equals(action))
+                            && !MonitorService.running) {
+                        // Start the observer after an explicit profile start so an enabled
+                        // automatic-recovery policy is actually serviced in the foreground.
                         // Android notification permission is requested by the foreground Activity.
                         requestNotificationAndStart();
                     } else {
