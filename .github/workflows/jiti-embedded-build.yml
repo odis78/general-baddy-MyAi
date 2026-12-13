@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/buddy-control-center-2.7.2
+      - feature/jiti-tunnel-stability-20261213
   workflow_dispatch:
 
 permissions:
