@@ -424,6 +424,11 @@ final class RuntimeProcessLauncher {
         return identity;
     }
 
+    /** True only when the supplied PID currently has a /proc directory. */
+    static boolean processDirectoryExists(File procRoot, int pid) {
+        return procRoot != null && pid > 0 && new File(procRoot, Integer.toString(pid)).isDirectory();
+    }
+
     static long readSupervisorPid(File runtimeDir) {
         if (runtimeDir == null) return -1;
         File pidFile = new File(runtimeDir, "buddy-supervisor.pid");
