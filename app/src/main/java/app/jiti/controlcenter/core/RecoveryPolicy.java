@@ -28,7 +28,9 @@ public final class RecoveryPolicy {
         if (attemptsAlreadyMade < 0) throw new IllegalArgumentException("attempts must be >= 0");
         if (error == ErrorClass.AUTHENTICATION || error == ErrorClass.CONFIGURATION || error == ErrorClass.PERMISSION)
             return new Decision(false, true, 0);
-        if (attemptsAlreadyMade >= maxAttempts)
+        // maxAttempts == 0 means retry transient failures indefinitely. The caller
+        // must pair this with a CircuitBreaker and capped backoff to avoid tight loops.
+        if (maxAttempts > 0 && attemptsAlreadyMade >= maxAttempts)
             return new Decision(false, true, 0);
         if (error == ErrorClass.UNKNOWN)
             return new Decision(false, true, 0);
