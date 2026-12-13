@@ -441,7 +441,6 @@ jobs:
           import subprocess, sys
           from pathlib import Path
 
-          sdkmanager = Path.home()  # Keep Python script independent of shell quoting.
           import os
           sdkmanager = os.path.join(os.environ["ANDROID_HOME"], "cmdline-tools/latest/bin/sdkmanager")
           log = Path("dist/sdkmanager-install.log")
@@ -452,21 +451,21 @@ jobs:
           ]
           with log.open("w", encoding="utf-8") as output:
               for command in commands:
-                  output.write("$ " + " ".join(command) + "\\n")
+                  output.write("$ " + " ".join(command) + "\n")
                   output.flush()
                   for attempt in range(1, 4):
                       try:
-                          result = subprocess.run(command, input=("y\\n" * 2000),
+                          result = subprocess.run(command, input=("y\n" * 2000),
                               text=True, stdout=output, stderr=subprocess.STDOUT,
                               timeout=420, check=False)
-                          output.write(f"\\nEXIT_CODE={result.returncode} ATTEMPT={attempt}\\n")
+                          output.write(f"\nEXIT_CODE={result.returncode} ATTEMPT={attempt}\\n")
                           output.flush()
                           if result.returncode == 0:
                               break
                           if attempt == 3:
                               sys.exit(result.returncode or 1)
                       except subprocess.TimeoutExpired:
-                          output.write(f"\\nTIMEOUT after 420s ATTEMPT={attempt}\\n")
+                          output.write(f"\nTIMEOUT after 420s ATTEMPT={attempt}\\n")
                           output.flush()
                           if attempt == 3:
                               sys.exit(124)
