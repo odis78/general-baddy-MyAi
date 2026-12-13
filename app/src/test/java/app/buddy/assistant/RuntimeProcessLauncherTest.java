@@ -60,6 +60,24 @@ public class RuntimeProcessLauncherTest {
         }
     }
 
+    @Test public void processDirectoryCheckDistinguishesExitedAndLivePids() throws Exception {
+        File dir = Files.createTempDirectory("buddy-proc-presence").toFile();
+        File proc = new File(dir, "proc");
+        File live = new File(proc, "12345");
+        try {
+            assertFalse(RuntimeProcessLauncher.processDirectoryExists(proc, 12345));
+            assertFalse(RuntimeProcessLauncher.processDirectoryExists(proc, 0));
+            assertTrue(live.mkdirs());
+            assertTrue(RuntimeProcessLauncher.processDirectoryExists(proc, 12345));
+            assertTrue(live.delete());
+            assertFalse(RuntimeProcessLauncher.processDirectoryExists(proc, 12345));
+        } finally {
+            live.delete();
+            proc.delete();
+            dir.delete();
+        }
+    }
+
     @Test public void readsOnlyAValidOwnedSupervisorPid() throws Exception {
         File dir = Files.createTempDirectory("buddy-pid-test").toFile();
         File pid = new File(dir, "buddy-supervisor.pid");
