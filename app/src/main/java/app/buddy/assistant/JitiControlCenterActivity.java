@@ -149,7 +149,10 @@ public final class JitiControlCenterActivity extends Screen {
         autoRecoverySwitch.setChecked(initialController != null && initialController.isAutoRecoveryEnabled());
         autoRecoverySwitch.setOnCheckedChangeListener((view, checked) -> {
             JitiRuntimeController controller = currentController();
-            if (controller != null) controller.setAutoRecovery(checked);
+            if (controller != null) {
+                controller.setAutoRecovery(checked);
+                if (checked && !MonitorService.running) requestNotificationAndStart();
+            }
         });
         addTop(controls, autoRecoverySwitch, 10);
         addCard(page, controls, 8);
@@ -338,7 +341,13 @@ public final class JitiControlCenterActivity extends Screen {
                     buddyOperationInFlight = false;
                     setMainButtons(true);
                     refreshAll();
-                    MonitorService.pollNow(JitiControlCenterActivity.this);
+                    if ("start".equals(action) && !MonitorService.running) {
+                        // Start the observer only after the user has explicitly started the runtime.
+                        // Android notification permission is requested by the foreground Activity.
+                        requestNotificationAndStart();
+                    } else {
+                        MonitorService.pollNow(JitiControlCenterActivity.this);
+                    }
                 });
             }
         });
@@ -613,8 +622,11 @@ public final class JitiControlCenterActivity extends Screen {
         if (runtimeCheckButton != null) runtimeCheckButton.setEnabled(!diagnosticsInFlight);
         if (monitorStartButton != null) monitorStartButton.setEnabled(!monitor);
         if (monitorStopButton != null) monitorStopButton.setEnabled(monitor);
+        // Monitoring observes/recoveries an already-selected runtime; it must not be a
+        // prerequisite for the first explicit start (otherwise Start All is unreachable
+        // until a separate service has been started manually).
         boolean canStop = binary && !buddyOperationInFlight;
-        boolean controlsReady = canStop && monitor;
+        boolean controlsReady = canStop;
         boolean canStart = controlsReady && linux && mcp && key;
         if (buddyStartButton != null) buddyStartButton.setEnabled(canStart);
         if (buddyStopButton != null) buddyStopButton.setEnabled(canStop);
@@ -626,15 +638,15 @@ public final class JitiControlCenterActivity extends Screen {
         if (buddyControlStatusView != null) {
             String state = buddyOperationInFlight ? "Операция Buddy уже выполняется."
                     : !binary ? "Pinned Tunnel Client runtime не подтверждён последней SHA-256 проверкой."
-                    : !monitor ? "Сначала запусти фоновый мониторинг."
                     : !linux || !mcp || !key ? "Запуск и перезапуск требуют Buddy Linux, authenticated Buddy MCP и сохранённого Control Plane API Key. Безопасная остановка остаётся доступной."
+                    : !monitor ? "Запуск профилей доступен. Мониторинг сейчас остановлен; включи его отдельно для периодических проверок и автовосстановления."
                     : "Управление Buddy Tunnel Client доступно. Каждая команда проверяет фиксированный профиль и process identity.";
             buddyControlStatusView.setText(state);
             buddyControlStatusView.setTextColor(controlsReady ? GREEN : AMBER);
         }
         if (storageAccessButton != null) storageAccessButton.setVisibility(
                 Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager() ? View.GONE : View.VISIBLE);
-        if (autoRecoverySwitch != null) autoRecoverySwitch.setEnabled(monitor && currentController() != null);
+        if (autoRecoverySwitch != null) autoRecoverySwitch.setEnabled(currentController() != null);
     }
 
     private boolean freshAnd(RuntimeSnapshot snapshot, ComponentStatus expected) {

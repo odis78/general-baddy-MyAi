@@ -22,6 +22,28 @@ public class ReaRuntimeInstallerShellSyntaxTest {
         assertTrue(command.contains("REA_PROBE_READY=1"));
     }
 
+    @Test public void generatedBundledSkillInstallerPassesPosixShellSyntaxCheck() throws Exception {
+        String command = ReaRuntimeInstaller.buildBundledSkillInstallCommand();
+        Process process = new ProcessBuilder("sh", "-n").start();
+        try (OutputStream stdin = process.getOutputStream()) {
+            stdin.write(command.getBytes(StandardCharsets.UTF_8));
+        }
+        int exitCode = process.waitFor();
+        assertEquals("Generated REA skill installer must be valid POSIX shell", 0, exitCode);
+        assertTrue(command.contains("backup=${backup:-}"));
+    }
+
+    @Test public void generatedReaInstallCommandPassesPosixShellSyntaxCheck() throws Exception {
+        String command = ReaRuntimeInstaller.buildInstallCommand();
+        Process process = new ProcessBuilder("sh", "-n").start();
+        try (OutputStream stdin = process.getOutputStream()) {
+            stdin.write(command.getBytes(StandardCharsets.UTF_8));
+        }
+        int exitCode = process.waitFor();
+        assertEquals("Generated REA installer must be valid POSIX shell", 0, exitCode);
+        assertTrue(command.contains("REA_RUNTIME_INSTALL_COMMITTED=1"));
+    }
+
     @Test public void probeInstallerRejectsMalformedExpectedDigest() {
         try {
             ReaRuntimeInstaller.buildProbeInstallCommand("not-a-sha256");

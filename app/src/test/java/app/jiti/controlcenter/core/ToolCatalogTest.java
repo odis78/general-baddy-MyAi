@@ -6,8 +6,8 @@ import static org.junit.Assert.*;
 
 public class ToolCatalogTest {
     @Test public void matchesAuditedBuddyCatalogShape() {
-        assertEquals(52, ToolCatalog.all().size());
-        assertEquals(44, ToolCatalog.baseCount());
+        assertEquals(55, ToolCatalog.all().size());
+        assertEquals(47, ToolCatalog.baseCount());
         assertEquals(8, ToolCatalog.optionalCount());
         HashSet<String> names = new HashSet<>();
         for (ToolSpec tool : ToolCatalog.all()) assertTrue("duplicate tool " + tool.name, names.add(tool.name));

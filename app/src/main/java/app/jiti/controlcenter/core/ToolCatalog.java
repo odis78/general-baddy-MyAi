@@ -24,13 +24,16 @@ public final class ToolCatalog {
         add(t, "do_steps", "Автоматизация", false, ToolSpec.Risk.WRITE_OR_EXTERNAL);
         add(t, "collect", "Автоматизация", false, ToolSpec.Risk.READ_ONLY);
         add(t, "find", "Автоматизация", false, ToolSpec.Risk.READ_ONLY);
+        add(t, "routine", "Автоматизация", false, ToolSpec.Risk.WRITE_OR_EXTERNAL);
+        add(t, "run_on_computer", "Компьютеры", false, ToolSpec.Risk.WRITE_OR_EXTERNAL);
+        add(t, "team", "Агенты", false, ToolSpec.Risk.WRITE_OR_EXTERNAL);
+        add(t, "team_start", "Агенты", false, ToolSpec.Risk.WRITE_OR_EXTERNAL);
+        add(t, "team_change", "Агенты", false, ToolSpec.Risk.WRITE_OR_EXTERNAL);
         add(t, "confirm", "Защита", false, ToolSpec.Risk.WRITE_OR_EXTERNAL);
         add(t, "ask", "Защита", false, ToolSpec.Risk.INTERACTIVE);
         add(t, "point_out", "Защита", false, ToolSpec.Risk.INTERACTIVE);
         add(t, "notify", "Уведомления", false, ToolSpec.Risk.WRITE_OR_EXTERNAL);
         add(t, "reply_notification", "Уведомления", false, ToolSpec.Risk.WRITE_OR_EXTERNAL);
-        add(t, "delegate", "Агенты", false, ToolSpec.Risk.WRITE_OR_EXTERNAL);
-        add(t, "subagents", "Агенты", false, ToolSpec.Risk.WRITE_OR_EXTERNAL);
         add(t, "schedule_message", "Планирование", false, ToolSpec.Risk.WRITE_OR_EXTERNAL);
         add(t, "add_notification_rule", "Планирование", false, ToolSpec.Risk.WRITE_OR_EXTERNAL);
         add(t, "list_scheduled", "Планирование", false, ToolSpec.Risk.READ_ONLY);

@@ -100,7 +100,16 @@ final class ReaRuntimeInstaller {
      * rename so an interrupted copy is never visible as the active skill.
      */
     private static void ensureBundledSkill(Context context) throws Exception {
-        String command = "set -eu; "
+        String output = Linux.exec(context, buildBundledSkillInstallCommand(), 45);
+        if (!output.contains("REA_SKILL_READY=reverse-engineer-anything")
+                || !output.trim().endsWith("[exit 0]")) {
+            throw new IOException("REA bundled workflow installation failed: " + tail(output));
+        }
+    }
+
+    /** Package-private so the generated POSIX cleanup trap is covered by a host-side shell syntax test. */
+    static String buildBundledSkillInstallCommand() {
+        return "set -eu; "
                 + "src=/root/rea/skills/reverse-engineer-anything; "
                 + "dst=/root/.agents/skills/reverse-engineer-anything; "
                 + "test -s \"$src/SKILL.md\"; mkdir -p /root/.agents/skills; "
@@ -114,7 +123,7 @@ final class ReaRuntimeInstaller {
                 + "stage=\"\"; backup=\"\"; preserve_stage=0; "
                 + "cleanup_skill_stage() { rc=$?; trap - EXIT; "
                 + "if [ \"$rc\" -ne 0 ]; then failure=\"$(mktemp /root/.buddy-rea-skill-stage-failure.XXXXXX 2>/dev/null || true)\"; "
-                + "if [ -n \"$failure\" ]; then echo \"exit=$rc stage=$stage backup=$backup\" > \"$failure\" || true; fi; fi; "
+                + "if [ -n \"$failure\" ]; then echo \"exit=$rc stage=${stage:-} backup=${backup:-}\" > \"$failure\" || true; fi; fi; "
                 + ":; "
                 + "if [ -n \"$stage\" ] && [ \"$preserve_stage\" -eq 0 ]; then rm -rf \"$stage\" || true; fi; exit \"$rc\"; }; "
                 + "trap cleanup_skill_stage EXIT; "
@@ -138,11 +147,6 @@ final class ReaRuntimeInstaller {
                 + "dst_hash=\"$(cd \"$dst\" && find . -type f -exec sha256sum {} \\; | sort | sha256sum)\"; "
                 + "test \"$src_hash\" = \"$dst_hash\"; "
                 + "printf '%s\\n' 'REA_SKILL_READY=reverse-engineer-anything'";
-        String output = Linux.exec(context, command, 45);
-        if (!output.contains("REA_SKILL_READY=reverse-engineer-anything")
-                || !output.trim().endsWith("[exit 0]")) {
-            throw new IOException("REA bundled workflow installation failed: " + tail(output));
-        }
     }
 
     static boolean isInstalled(Context context) {
@@ -489,14 +493,14 @@ final class ReaRuntimeInstaller {
                 + "command -v adb >/dev/null; adb version";
     }
 
-    private static String buildInstallCommand() {
+    static String buildInstallCommand() {
         return "set -eu; "
                 + "stage=\"$(mktemp -d /root/.buddy-runtime-stage.XXXXXX)\"; "
                 + "backup=\"\"; "
                 + "preserve_stage=0; "
                 + "cleanup_stage() { rc=$?; trap - EXIT; "
                 + "if [ \"$rc\" -ne 0 ]; then failure=\"$(mktemp /root/.buddy-runtime-stage-failure.XXXXXX 2>/dev/null || true)\"; "
-                + "if [ -n \"$failure\" ]; then echo \"exit=$rc stage=$stage backup=$backup\" > \"$failure\" || true; fi; fi; "
+                + "if [ -n \"$failure\" ]; then echo \"exit=$rc stage=$stage backup=${backup:-}\" > \"$failure\" || true; fi; fi; "
                 + "if [ \"$rc\" -ne 0 ] && [ -n \"$backup\" ] && [ -d \"$backup\" ] && [ -z \"$(ls -A \"$backup\" 2>/dev/null)\" ]; then rmdir \"$backup\" || true; fi; "
                 + "if [ \"$preserve_stage\" -eq 0 ]; then rm -rf \"$stage\" || true; fi; exit \"$rc\"; }; "
                 + "trap cleanup_stage EXIT; "

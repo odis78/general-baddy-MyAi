@@ -27,6 +27,19 @@ public class ToolCatalogAuditTest {
         assertEquals(2, audit.pageCount);
     }
 
+    @Test public void catalogMatchesCurrentBuddyMcpBaseToolNames() {
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (ToolSpec spec : ToolCatalog.all()) if (!spec.optionalFeature) names.add(spec.name);
+        assertEquals(47, names.size());
+        assertTrue(names.contains("routine"));
+        assertTrue(names.contains("run_on_computer"));
+        assertTrue(names.contains("team"));
+        assertTrue(names.contains("team_start"));
+        assertTrue(names.contains("team_change"));
+        assertFalse(names.contains("delegate"));
+        assertFalse(names.contains("subagents"));
+    }
+
     @Test public void duplicateNamesAreCountedOnceInUniqueSet() {
         ToolCatalogAudit audit = ToolCatalogAudit.analyze(
                 java.util.Arrays.asList("read_screen", "read_screen"), 2, 1);
