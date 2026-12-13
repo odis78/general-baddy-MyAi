@@ -51,6 +51,26 @@ public final class JitiRuntimeController {
     private static final String DESIRED_PROFILE_PREFIX = "desired_profile.";
     private static final long PROFILE_WAIT_MS = 120_000L;
 
+    /**
+     * Boot recovery is opt-in and resumes only profiles the user previously selected.
+     * The receiver starts the monitor only; process ownership remains in this controller.
+     */
+    static boolean shouldResumeAfterBoot(Context context) {
+        SharedPreferences preferences = context.getApplicationContext()
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        boolean desiredRunning = preferences.getBoolean(DESIRED_RUNNING, false);
+        boolean buddy = preferences.getBoolean(DESIRED_PROFILE_PREFIX + "buddy-tunnel", desiredRunning);
+        boolean bridge = preferences.getBoolean(DESIRED_PROFILE_PREFIX + "rea-bridge", desiredRunning);
+        boolean droid = preferences.getBoolean(DESIRED_PROFILE_PREFIX + "droidmcp", desiredRunning);
+        return shouldResumeAfterBoot(preferences.getBoolean(AUTO_RECOVERY, false),
+                buddy, bridge, droid);
+    }
+
+    static boolean shouldResumeAfterBoot(boolean autoRecovery, boolean buddy,
+                                         boolean bridge, boolean droid) {
+        return autoRecovery && (buddy || bridge || droid);
+    }
+
     private final Context app;
     private final EventStore store;
     private final ComponentRegistry registry = EmbeddedBuddyRegistry.create();
