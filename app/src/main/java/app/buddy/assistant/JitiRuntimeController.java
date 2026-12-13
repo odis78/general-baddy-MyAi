@@ -62,7 +62,7 @@ public final class JitiRuntimeController {
         boolean buddy = preferences.getBoolean(DESIRED_PROFILE_PREFIX + "buddy-tunnel", desiredRunning);
         boolean bridge = preferences.getBoolean(DESIRED_PROFILE_PREFIX + "rea-bridge", desiredRunning);
         boolean droid = preferences.getBoolean(DESIRED_PROFILE_PREFIX + "droidmcp", desiredRunning);
-        return shouldResumeAfterBoot(preferences.getBoolean(AUTO_RECOVERY, false),
+        return shouldResumeAfterBoot(preferences.getBoolean(AUTO_RECOVERY, true),
                 buddy, bridge, droid);
     }
 
@@ -79,7 +79,10 @@ public final class JitiRuntimeController {
     private final Map<String, Integer> retryCounts = new ConcurrentHashMap<>();
     private final Map<String, Long> retryAfter = new ConcurrentHashMap<>();
     private final Map<String, CircuitBreaker> breakers = new ConcurrentHashMap<>();
-    private final RecoveryPolicy recovery = new RecoveryPolicy(2, 30_000L, 120_000L);
+    // Transient outages remain recoverable for the lifetime of a desired profile.
+    // CircuitBreaker bounds probe frequency; a finite attempt budget would permanently
+    // disable recovery after two failures even when the network later returns.
+    private final RecoveryPolicy recovery = new RecoveryPolicy(0, 30_000L, 300_000L);
     private final CommandGate commandGate;
     private volatile boolean autoRecovery;
     private volatile boolean desiredRunning;
@@ -94,7 +97,7 @@ public final class JitiRuntimeController {
                 "stop.rea-bridge", "stop.droidmcp", "stop.buddy-tunnel"));
         commandGate = new CommandGate(operations);
         SharedPreferences preferences = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        autoRecovery = preferences.getBoolean(AUTO_RECOVERY, false);
+        autoRecovery = preferences.getBoolean(AUTO_RECOVERY, true);
         desiredRunning = preferences.getBoolean(DESIRED_RUNNING, false);
     }
 
@@ -370,9 +373,17 @@ public final class JitiRuntimeController {
             }
             return ready;
         }
-        if (readPid(runtimeDir) > 0) {
-            record(id, ComponentStatus.BLOCKED, readPid(runtimeDir), "PID marker exists but exact process identity could not be verified; refusing duplicate start");
+        int stalePid = readPid(runtimeDir);
+        if (stalePid > 0 && RuntimeProcessLauncher.processDirectoryExists(new File("/proc"), stalePid)) {
+            record(id, ComponentStatus.BLOCKED, stalePid,
+                    "PID exists but exact process identity could not be verified; refusing to signal or duplicate-start it");
             return false;
+        }
+        if (stalePid > 0) {
+            // The recorded PID has exited. RuntimeProcessLauncher preserves both stale
+            // markers, scans /proc for an exact matching orphan, and refuses duplicates.
+            event(id, "STALE_PID_MARKER",
+                    "Recorded process has exited; launcher will preserve markers and verify orphan identity before relaunch");
         }
         boolean contract;
         try {
@@ -673,6 +684,11 @@ public final class JitiRuntimeController {
             record(id, ComponentStatus.STOPPED, 0, "No PID marker or matching orphaned process");
             return;
         }
+        if (!RuntimeProcessLauncher.processDirectoryExists(new File("/proc"), pid)) {
+            record(id, ComponentStatus.STOPPED, 0,
+                    "Recorded supervisor process has exited; automatic recovery may safely reconcile its stale marker");
+            return;
+        }
         if (readOwnedIdentity(runtimeDir, config) == null) {
             record(id, ComponentStatus.BLOCKED, pid, "PID or process identity could not be verified");
             return;
@@ -725,7 +741,7 @@ public final class JitiRuntimeController {
             long next = retryAfter.containsKey(id) ? retryAfter.get(id) : 0L;
             CircuitBreaker breaker = breakers.computeIfAbsent(id, key -> new CircuitBreaker(2, 120_000L));
             if (!decision.retry || now < next || !breaker.mayProbe(now)) continue;
-            retryCounts.put(id, attempts + 1);
+            retryCounts.put(id, Math.min(attempts + 1, 10));
             retryAfter.put(id, now + decision.delayMillis);
             if ("rea-bridge".equals(id) || "droidmcp".equals(id)) {
                 try {
@@ -762,7 +778,7 @@ public final class JitiRuntimeController {
                     key -> new CircuitBreaker(2, 120_000L));
             RecoveryPolicy.Decision decision = recovery.decide(RecoveryPolicy.ErrorClass.TRANSIENT, attempts);
             if (decision.retry && now >= next && breaker.mayProbe(now)) {
-                retryCounts.put("rea-android", attempts + 1);
+                retryCounts.put("rea-android", Math.min(attempts + 1, 10));
                 retryAfter.put("rea-android", now + decision.delayMillis);
                 try {
                     ReaRuntimeInstaller.ensureReady(app, null);
