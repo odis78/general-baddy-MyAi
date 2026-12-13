@@ -57,7 +57,7 @@ import java.util.Map;
  */
 public final class Shell {
     /** Raised when the protocol changes: Buddy restarts a helper that answers another number. */
-    static final int VERSION = 14; // (14: no change of its own; started by the earlier one, issue #79)
+    static final int VERSION = 15; // (15: release the retained ImageReader image before acquiring the latest)
     /** A chat's display goes when nothing was asked of it for this long (Buddy keeps the ones in use alive). */
     private static final long IDLE_MS = 10 * 60_000;
 
@@ -536,14 +536,17 @@ public final class Shell {
             s.reader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() {
                 @Override
                 public void onImageAvailable(ImageReader r) {
-                    try {
-                        Image img = r.acquireLatestImage();
-                        if (img == null) return;
-                        synchronized (s) {
-                            if (s.latest != null) s.latest.close();
-                            s.latest = img;
+                    synchronized (s) {
+                        // acquireLatestImage needs two free slots to discard stale frames. Release the
+                        // previously retained image first; otherwise maxImages=2 can be exhausted.
+                        if (s.latest != null) {
+                            s.latest.close();
+                            s.latest = null;
                         }
-                    } catch (Exception ignored) {
+                        try {
+                            s.latest = r.acquireLatestImage();
+                        } catch (Exception ignored) {
+                        }
                     }
                 }
             }, frames);
