@@ -432,11 +432,46 @@ jobs:
           echo "Android SDK: $ANDROID_HOME"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version
       - name: Install Android 15 ARM64 emulator image
+        timeout-minutes: 25
         run: |
           set -euo pipefail
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "platform-tools" "emulator" "system-images;android-35;google_apis;arm64-v8a"
+          mkdir -p dist
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          python3 - <<'PY'
+          import subprocess, sys
+          from pathlib import Path
+
+          sdkmanager = Path.home()  # Keep Python script independent of shell quoting.
+          import os
+          sdkmanager = os.path.join(os.environ["ANDROID_HOME"], "cmdline-tools/latest/bin/sdkmanager")
+          log = Path("dist/sdkmanager-install.log")
+          commands = [
+              [sdkmanager, "--licenses"],
+              [sdkmanager, "--verbose", "--install", "platform-tools", "emulator",
+               "system-images;android-35;google_apis;arm64-v8a"],
+          ]
+          with log.open("w", encoding="utf-8") as output:
+              for command in commands:
+                  output.write("$ " + " ".join(command) + "\\n")
+                  output.flush()
+                  for attempt in range(1, 4):
+                      try:
+                          result = subprocess.run(command, input=("y\\n" * 2000),
+                              text=True, stdout=output, stderr=subprocess.STDOUT,
+                              timeout=420, check=False)
+                          output.write(f"\\nEXIT_CODE={result.returncode} ATTEMPT={attempt}\\n")
+                          output.flush()
+                          if result.returncode == 0:
+                              break
+                          if attempt == 3:
+                              sys.exit(result.returncode or 1)
+                      except subprocess.TimeoutExpired:
+                          output.write(f"\\nTIMEOUT after 420s ATTEMPT={attempt}\\n")
+                          output.flush()
+                          if attempt == 3:
+                              sys.exit(124)
+          PY
+          test -d "$ANDROID_HOME/system-images/android-35/google_apis/arm64-v8a"
       - name: Create and boot ARM64 Android emulator
         run: |
           set -euo pipefail
@@ -469,8 +504,20 @@ jobs:
           ! grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' dist/instrumentation-results.txt
       - name: Capture emulator diagnostics
         if: always()
+        timeout-minutes: 2
         run: |
-          "$ANDROID_HOME/platform-tools/adb" logcat -d > dist/emulator-logcat.txt 2>&1 || true
+          mkdir -p dist
+          python3 - <<'PY'
+          import os, subprocess
+          from pathlib import Path
+          adb = os.path.join(os.environ["ANDROID_HOME"], "platform-tools/adb")
+          try:
+              with Path("dist/emulator-logcat.txt").open("w") as output:
+                  subprocess.run([adb, "logcat", "-d"], stdout=output,
+                                 stderr=subprocess.STDOUT, timeout=30, check=False)
+          except subprocess.TimeoutExpired:
+              Path("dist/emulator-logcat.txt").write_text("adb logcat timed out after 30 seconds\\n")
+          PY
           if [ -f dist/emulator.pid ]; then kill "$(cat dist/emulator.pid)" 2>/dev/null || true; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
