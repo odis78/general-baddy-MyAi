@@ -2,6 +2,8 @@ package app.buddy.assistant;
 
 import android.Manifest;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -124,6 +126,20 @@ public final class JitiControlCenterActivity extends Screen {
 
         page.addView(text("JITI CONTROL CENTER", 22, FG, true));
         addTop(page, text("Реестр инфраструктуры • встроенная версия Buddy", 13, MUTED, false), 5);
+        Button copyBuildInfoButton = button("Скопировать информацию о сборке");
+        copyBuildInfoButton.setOnClickListener(v -> {
+            String buildInfo = "Buddy Control Center\\n"
+                    + "Version: " + BuildInfo.VERSION + "\\n"
+                    + "VersionCode: " + BuildInfo.VERSION_CODE + "\\n"
+                    + "Package: " + getPackageName() + "\\n"
+                    + "Android API: " + Build.VERSION.SDK_INT;
+            ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(ClipData.newPlainText("Buddy build information", buildInfo));
+                Toast.makeText(this, "Информация о сборке скопирована", Toast.LENGTH_SHORT).show();
+            }
+        });
+        addCard(page, copyBuildInfoButton, 6);
         addCard(page, text("JITI сохранён внутри Buddy. Существующая Buddy AccessibilityService и Buddy MCP остаются единственными Android/MCP-хостами. Управление туннелями выполняется только внутренним фиксированным runtime-контроллером. Termux RUN_COMMAND не используется.", 13, AMBER, true), 12);
 
         addSection(page, "Управление системой");
