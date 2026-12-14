@@ -96,6 +96,7 @@ jobs:
           controller = Path("app/src/main/java/app/buddy/assistant/JitiRuntimeController.java").read_text()
           denied_start = monitor.split('if (!notificationsAllowed()) {', 1)[1].split('}', 1)[0]
           assert "stopMonitoring(false);" in denied_start, "revoked notification permission must release WakeLock, clear running state and cancel pending polls"
+          # Preserve the original JITI screen's major functional sections and controls.
           for label in (
               "Управление системой", "Настройки JITI", "Запустить мониторинг",
               "Остановить мониторинг", "Запустить Buddy", "Остановить Buddy",
@@ -111,6 +112,7 @@ jobs:
               "checkComponent(item.id)", "confirmRestartComponent(item)"
           ):
               assert callback in activity, f"JITI UI action is no longer wired: {callback}"
+          # MonitorService owns only monitoring lifecycle; controller owns process lifecycle.
           for forbidden in (
               "RuntimeProcessLauncher", "startProfile(", "stopProfile(",
               "restartProfile(", "stopAll(", "restartAll("
@@ -226,7 +228,6 @@ jobs:
           name: tunnel-client-0.0.19-android-arm64
           path: dist/tunnel-client-runtime
           if-no-files-found: error
-
   rea-alpine-smoke:
     name: Verify REA 6.5.0, Bridge and DroidMCP on Alpine ARM64
     runs-on: ubuntu-24.04-arm
@@ -289,6 +290,7 @@ jobs:
         with:
           name: rea-agents-6.5.0-alpine-arm64
           path: dist/*
+          if-no-files-found: error
 
   android-apk:
     name: Build and verify embedded Buddy APK
