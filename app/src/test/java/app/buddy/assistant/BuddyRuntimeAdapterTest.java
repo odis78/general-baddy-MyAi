@@ -2,8 +2,13 @@ package app.buddy.assistant;
 
 import org.junit.Test;
 
+import java.io.File;
+import java.io.FileWriter;
+import java.nio.file.Files;
+
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
 
 public final class BuddyRuntimeAdapterTest {
     @Test public void preservesOriginalCommandResultSuccessContract() {
@@ -31,4 +36,27 @@ public final class BuddyRuntimeAdapterTest {
         assertTrue(result.stdout.length() <= BuddyRuntimeAdapter.MAX_OUTPUT_CHARS + 32);
         assertTrue(result.stdout.endsWith("[OUTPUT TRUNCATED]"));
     }
+    @Test public void readsRecoveryEvidenceAndRedactsSecrets() throws Exception {
+        File directory = Files.createTempDirectory("buddy-rea-audit").toFile();
+        File log = new File(directory, "buddy-rea-source-recovery.log");
+        try {
+            try (FileWriter writer = new FileWriter(log)) {
+                writer.write("fatal: bad object HEAD\\n");
+                writer.write("API_KEY=never-export-this-value\\n");
+            }
+
+            StringBuilder output = new StringBuilder();
+            int count = BuddyRuntimeAdapter.appendArtifactFiles(
+                    output, directory, "buddy-rea-source-recovery.log");
+
+            assertEquals(1, count);
+            assertTrue(output.toString().contains("fatal: bad object HEAD"));
+            assertFalse(output.toString().contains("never-export-this-value"));
+            assertTrue(output.toString().contains("[REDACTED]"));
+        } finally {
+            log.delete();
+            directory.delete();
+        }
+    }
+
 }
