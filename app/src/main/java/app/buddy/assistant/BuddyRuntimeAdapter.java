@@ -346,6 +346,11 @@ final class BuddyRuntimeAdapter {
         found += appendArtifactFiles(output, tmp, "buddy-rea-npm.log");
         found += appendArtifactFiles(output, tmp, "buddy-apk-update.log");
         found += appendArtifactFiles(output, tmp, "buddy-apk-install.log");
+        // Include the exact read-only probe/recovery logs that explain why REA and its source checkout failed.
+        found += appendArtifactFiles(output, tmp, "buddy-rea-startup-probe.json");
+        found += appendArtifactFiles(output, tmp, "buddy-rea-source-recovery.log");
+        found += appendArtifactFiles(output, tmp, "buddy-rea-source-recovery-fsck.log");
+        found += appendArtifactFiles(output, tmp, "buddy-rea-source-installed-fsck.log");
         if (found == 0) output.append("No persisted REA install failure artifacts were found.");
         return new Outcome(SecretRedactor.redact(output.toString()), "", 0);
     }
