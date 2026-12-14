@@ -355,7 +355,7 @@ final class BuddyRuntimeAdapter {
         return new Outcome(SecretRedactor.redact(output.toString()), "", 0);
     }
 
-    private static int appendArtifactFiles(StringBuilder output, File directory, String nameOrPrefix) {
+    static int appendArtifactFiles(StringBuilder output, File directory, String nameOrPrefix) {
         if (directory == null || !directory.isDirectory()) return 0;
         File[] files;
         if (nameOrPrefix.endsWith(".")) {
