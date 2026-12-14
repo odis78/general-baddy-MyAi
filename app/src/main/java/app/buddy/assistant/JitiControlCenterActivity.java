@@ -128,10 +128,10 @@ public final class JitiControlCenterActivity extends Screen {
         addTop(page, text("Реестр инфраструктуры • встроенная версия Buddy", 13, MUTED, false), 5);
         Button copyBuildInfoButton = button("Скопировать информацию о сборке");
         copyBuildInfoButton.setOnClickListener(v -> {
-            String buildInfo = "Buddy Control Center\\n"
-                    + "Version: " + BuildInfo.VERSION + "\\n"
-                    + "VersionCode: " + BuildInfo.VERSION_CODE + "\\n"
-                    + "Package: " + getPackageName() + "\\n"
+            String buildInfo = "Buddy Control Center\n"
+                    + "Version: " + BuildInfo.VERSION + "\n"
+                    + "VersionCode: " + BuildInfo.VERSION_CODE + "\n"
+                    + "Package: " + getPackageName() + "\n"
                     + "Android API: " + Build.VERSION.SDK_INT;
             ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
             if (clipboard != null) {
