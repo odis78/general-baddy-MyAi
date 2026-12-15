@@ -512,6 +512,7 @@ jobs:
           test -x "$ANDROID_HOME/emulators/latest/emulator"
           test -d "$ANDROID_HOME/system-images/android-37.0/default/arm64-v8a"
           "$ANDROID_HOME/emulators/latest/emulator" -version | tee dist/emulator-version.txt
+          mkdir -p "$HOME/.android/avd"
           "$ANDROID_HOME/emulators/latest/emulator" -accel-check | tee dist/emulator-accel-check.txt
       - name: Create and boot ARM64 Android API 37 emulator with Apple Hypervisor acceleration
         timeout-minutes: 30
@@ -631,6 +632,7 @@ jobs:
             dist/emulator.log
             dist/emulator-logcat.txt
             dist/emulator-version.txt
+            dist/emulator-accel-check.txt
             dist/sdkmanager-install.log
             dist/control-plane-instrumentation-results.txt
             dist/jiti-instrumentation-results.txt
