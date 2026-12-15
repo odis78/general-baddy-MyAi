@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
@@ -14,6 +16,12 @@ if (mode === "bridge") {
 } else {
   env.DROIDMCP_ROOT = root;
 }
+
+const smokeFixture = fs.mkdtempSync(path.join(root, ".buddy-mcp-smoke-"));
+fs.mkdirSync(path.join(smokeFixture, "secrets"));
+fs.writeFileSync(path.join(smokeFixture, "secrets", "notes.txt"), "secret=must-not-leak\\n");
+fs.symlinkSync("secrets", path.join(smokeFixture, "safe-alias"), "dir");
+const parentSymlinkPath = path.relative(root, path.join(smokeFixture, "safe-alias", "notes.txt"));
 
 const child = spawn(process.execPath, [script], { env, stdio: ["pipe", "pipe", "pipe"] });
 let stderr = "";
@@ -73,7 +81,9 @@ try {
     assert.equal(commandBlocked.blocked, true, "allowlisted command bypassed approval gate");
     const launchBlocked = textJson(await request(5, "tools/call", { name: "launch_android_app", arguments: {} }));
     assert.equal(launchBlocked.blocked, true, "Android launch bypassed approval gate");
-    console.log("Buddy Bridge MCP stdio smoke passed: 6 tools, root available, both action gates enforced.");
+    const parentSymlink = textJson(await request(6, "tools/call", { name: "read_project_file", arguments: { path: parentSymlinkPath } }));
+    assert.equal(parentSymlink.ok, false, "Bridge followed a parent symlink into a sensitive directory");
+    console.log("Buddy Bridge MCP stdio smoke passed: 6 tools, root available, action gates and parent-symlink guard verified.");
   } else {
     for (const name of ["list_directory", "read_file", "search_files", "directory_tree", "get_file_info"]) {
       assert.ok(names.includes(name), `DroidMCP tool missing: ${name}`);
@@ -89,7 +99,9 @@ try {
     assert.equal(secret.ok, false, "DroidMCP exposed a dotenv secret file");
     const symlink = textJson(await request(7, "tools/call", { name: "read_file", arguments: { path: "escape-to-etc" } }));
     assert.equal(symlink.ok, false, "DroidMCP followed a symlink outside its root");
-    console.log("DroidMCP MCP stdio smoke passed: 5 read-only tools, read/list, traversal, secret-file and symlink guards verified.");
+    const parentSymlink = textJson(await request(8, "tools/call", { name: "read_file", arguments: { path: parentSymlinkPath } }));
+    assert.equal(parentSymlink.ok, false, "DroidMCP followed a parent symlink into a sensitive directory");
+    console.log("DroidMCP MCP stdio smoke passed: 5 read-only tools, read/list, traversal, secret-file and parent/final symlink guards verified.");
   }
 } catch (error) {
   child.kill("SIGKILL");
@@ -100,4 +112,5 @@ try {
     const result = await Promise.race([exited, new Promise(resolve => setTimeout(() => resolve(null), 1500))]);
     if (result === null) child.kill("SIGKILL");
   }
+  fs.rmSync(smokeFixture, { recursive: true, force: true });
 }

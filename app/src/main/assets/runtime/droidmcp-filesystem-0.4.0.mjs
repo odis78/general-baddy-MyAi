@@ -11,23 +11,76 @@ const MAX_TREE_ENTRIES = 500;
 const SENSITIVE = /(^|\/)(\.env([^/]*)?|\.npmrc|\.netrc|\.git-credentials|id_rsa|id_ed25519|[^/]+\.(pem|key|p12|pfx)|credentials?([^/]*)?|secrets?([^/]*)?|runtime\.env|[^/]*token[^/]*)(\/|$)/i;
 const SKIP_DIRS = new Set([".git", "node_modules", ".cache", ".npm", ".ssh"]);
 
-function withinRoot(candidate) {
-  const rel = path.relative(ROOT, candidate);
-  return rel === "" || (!rel.startsWith(".." + path.sep) && rel !== ".." && !path.isAbsolute(rel));
+const OPEN_READ_FLAGS = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
+const OPEN_DIRECTORY_FLAGS = OPEN_READ_FLAGS | fs.constants.O_DIRECTORY;
+
+function normalizeRelativePath(relPath, allowRoot = true) {
+  if (typeof relPath !== "string" || path.isAbsolute(relPath) || relPath.includes("\0")) {
+    throw new Error("Use a relative path inside the configured read-only root.");
+  }
+  const rawSegments = relPath.split(path.sep);
+  if (rawSegments.includes("..")) throw new Error("Parent-directory traversal is blocked.");
+  const segments = rawSegments.filter(segment => segment && segment !== ".");
+  if (segments.some(segment => SENSITIVE.test(segment))) {
+    throw new Error("Path is blocked by the read-only safety policy.");
+  }
+  if (!allowRoot && segments.length === 0) throw new Error("A file path is required.");
+  return segments;
 }
-function resolvePath(relPath, allowRoot = true) {
-  if (typeof relPath !== "string" || path.isAbsolute(relPath)) throw new Error("Use a relative path inside the allowed root.");
-  const normalized = path.normalize(relPath || ".");
-  if (normalized.split(path.sep).includes("..") || SENSITIVE.test(normalized)) throw new Error("Path is blocked by the read-only safety policy.");
-  if (!allowRoot && (normalized === "." || normalized === "")) throw new Error("A file path is required.");
-  const full = path.resolve(ROOT, normalized);
-  if (!withinRoot(full)) throw new Error("Path escapes the configured read-only root.");
+
+function openRootDirectory() {
   const rootReal = fs.realpathSync(ROOT);
-  const fullReal = fs.realpathSync(full);
-  if (!withinRoot(fullReal) || !withinRoot(rootReal)) throw new Error("Resolved path escapes the configured read-only root.");
-  const stat = fs.lstatSync(full);
-  if (stat.isSymbolicLink()) throw new Error("Symbolic links are not followed.");
-  return { full: fullReal, stat };
+  return fs.openSync(rootReal, OPEN_DIRECTORY_FLAGS);
+}
+
+function openChild(parentFd, name, directoryOnly = false) {
+  if (typeof name !== "string" || !name || name === "." || name === ".."
+      || name.includes(path.sep) || SENSITIVE.test(name)) {
+    throw new Error("Path component is blocked by the read-only safety policy.");
+  }
+  const flags = directoryOnly ? OPEN_DIRECTORY_FLAGS : OPEN_READ_FLAGS;
+  return fs.openSync(path.join("/proc/self/fd", String(parentFd), name), flags);
+}
+
+function openRelative(relPath, options = {}) {
+  const allowRoot = options.allowRoot !== false;
+  const directoryOnly = options.directoryOnly === true;
+  const segments = normalizeRelativePath(relPath, allowRoot);
+  let currentFd = openRootDirectory();
+  let resultFd = null;
+  try {
+    for (let i = 0; i < segments.length - 1; i++) {
+      const nextFd = openChild(currentFd, segments[i], true);
+      fs.closeSync(currentFd);
+      currentFd = nextFd;
+    }
+    if (segments.length === 0) {
+      resultFd = currentFd;
+      currentFd = null;
+    } else {
+      resultFd = openChild(currentFd, segments[segments.length - 1], directoryOnly);
+      fs.closeSync(currentFd);
+      currentFd = null;
+    }
+    const stat = fs.fstatSync(resultFd);
+    if (directoryOnly && !stat.isDirectory()) throw new Error("Path is not a directory.");
+    const opened = { fd: resultFd, stat, relative: segments.join(path.sep) || "." };
+    resultFd = null;
+    return opened;
+  } catch (error) {
+    if (currentFd !== null) { try { fs.closeSync(currentFd); } catch {} }
+    if (resultFd !== null) { try { fs.closeSync(resultFd); } catch {} }
+    throw error;
+  }
+}
+
+function openEntry(parentFd, name) {
+  try { return openChild(parentFd, name, false); }
+  catch { return null; }
+}
+
+function fdPath(fd) {
+  return path.join("/proc/self/fd", String(fd));
 }
 function textResult(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
@@ -57,91 +110,142 @@ const TOOLS = [
 ];
 
 function listDirectory(args) {
-  const { full, stat } = resolvePath(args.path ?? ".");
-  if (!stat.isDirectory()) throw new Error("Path is not a directory.");
-  const entries = [];
-  for (const entry of fs.readdirSync(full, { withFileTypes: true })) {
-    if (SENSITIVE.test(entry.name) || entry.isSymbolicLink()) continue;
-    const fullEntry = path.join(full, entry.name);
-    const info = fs.lstatSync(fullEntry);
-    entries.push({
-      name: entry.name,
-      type: info.isDirectory() ? "directory" : info.isFile() ? "file" : "other",
-      size: info.isFile() ? info.size : null,
-      modifiedAt: info.mtime.toISOString()
-    });
-  }
-  entries.sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
-  return { root: ROOT, path: path.relative(ROOT, full) || ".", entries };
-}
-function readFile(args) {
-  const { full, stat } = resolvePath(args.path, false);
-  if (!stat.isFile()) throw new Error("Only regular files can be read.");
-  if (stat.size > MAX_READ_BYTES) throw new Error("File exceeds " + MAX_READ_BYTES + " byte read limit.");
-  return { path: path.relative(ROOT, full), bytes: stat.size, content: fs.readFileSync(full, "utf8") };
-}
-function directoryTree(args) {
-  const { full, stat } = resolvePath(args.path ?? ".");
-  if (!stat.isDirectory()) throw new Error("Path is not a directory.");
-  const maxDepth = Math.min(6, Math.max(1, Number.isInteger(args.max_depth) ? args.max_depth : 4));
-  const entries = [];
-  function walk(dir, depth) {
-    if (entries.length >= MAX_TREE_ENTRIES || depth > maxDepth) return;
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entries.length >= MAX_TREE_ENTRIES || SENSITIVE.test(entry.name) || entry.isSymbolicLink()) continue;
-      const fullEntry = path.join(dir, entry.name);
-      const info = fs.lstatSync(fullEntry);
-      const relative = path.relative(ROOT, fullEntry);
-      entries.push({ path: relative, type: info.isDirectory() ? "directory" : info.isFile() ? "file" : "other", size: info.isFile() ? info.size : null });
-      if (info.isDirectory() && !SKIP_DIRS.has(entry.name)) walk(fullEntry, depth + 1);
+  const { fd, relative } = openRelative(args.path ?? ".", { directoryOnly: true });
+  try {
+    const entries = [];
+    for (const entry of fs.readdirSync(fdPath(fd), { withFileTypes: true })) {
+      if (SENSITIVE.test(entry.name)) continue;
+      const childFd = openEntry(fd, entry.name);
+      if (childFd === null) continue;
+      try {
+        const info = fs.fstatSync(childFd);
+        entries.push({
+          name: entry.name,
+          type: info.isDirectory() ? "directory" : info.isFile() ? "file" : "other",
+          size: info.isFile() ? info.size : null,
+          modifiedAt: info.mtime.toISOString()
+        });
+      } finally {
+        fs.closeSync(childFd);
+      }
     }
+    entries.sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
+    return { root: ROOT, path: relative, entries };
+  } finally {
+    fs.closeSync(fd);
   }
-  walk(full, 1);
-  return { root: ROOT, path: path.relative(ROOT, full) || ".", maxDepth, truncated: entries.length >= MAX_TREE_ENTRIES, entries };
 }
+
+function readFile(args) {
+  const { fd, stat, relative } = openRelative(args.path, { allowRoot: false });
+  try {
+    if (!stat.isFile()) throw new Error("Only regular files can be read.");
+    if (stat.size > MAX_READ_BYTES) throw new Error("File exceeds " + MAX_READ_BYTES + " byte read limit.");
+    return { path: relative, bytes: stat.size, content: fs.readFileSync(fd, "utf8") };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function directoryTree(args) {
+  const { fd, relative } = openRelative(args.path ?? ".", { directoryOnly: true });
+  try {
+    const maxDepth = Math.min(6, Math.max(1, Number.isInteger(args.max_depth) ? args.max_depth : 4));
+    const entries = [];
+    const startParts = relative === "." ? [] : relative.split(path.sep);
+    function walk(dirFd, components, depth) {
+      if (entries.length >= MAX_TREE_ENTRIES || depth > maxDepth) return;
+      for (const entry of fs.readdirSync(fdPath(dirFd), { withFileTypes: true })) {
+        if (entries.length >= MAX_TREE_ENTRIES || SENSITIVE.test(entry.name)) continue;
+        const childFd = openEntry(dirFd, entry.name);
+        if (childFd === null) continue;
+        try {
+          const info = fs.fstatSync(childFd);
+          const childParts = components.concat(entry.name);
+          const relativePath = childParts.join(path.sep);
+          const isDirectory = info.isDirectory();
+          entries.push({
+            path: relativePath,
+            type: isDirectory ? "directory" : info.isFile() ? "file" : "other",
+            size: info.isFile() ? info.size : null
+          });
+          if (isDirectory && !SKIP_DIRS.has(entry.name)) walk(childFd, childParts, depth + 1);
+        } finally {
+          fs.closeSync(childFd);
+        }
+      }
+    }
+    walk(fd, startParts, 1);
+    return { root: ROOT, path: relative, maxDepth, truncated: entries.length >= MAX_TREE_ENTRIES, entries };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function searchFiles(args) {
   const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
   if (!query) throw new Error("A non-empty search query is required.");
-  const start = resolvePath(args.path ?? ".");
-  if (!start.stat.isDirectory()) throw new Error("Search path is not a directory.");
-  const limit = Math.min(MAX_RESULTS, Math.max(1, Number.isInteger(args.max_results) ? args.max_results : 50));
-  const matches = [];
-  function walk(dir, depth) {
-    if (matches.length >= limit || depth > 8) return;
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (matches.length >= limit || SENSITIVE.test(entry.name) || entry.isSymbolicLink()) continue;
-      if (entry.isDirectory()) {
-        if (!SKIP_DIRS.has(entry.name)) walk(path.join(dir, entry.name), depth + 1);
-        continue;
+  const { fd, relative } = openRelative(args.path ?? ".", { directoryOnly: true });
+  try {
+    const limit = Math.min(MAX_RESULTS, Math.max(1, Number.isInteger(args.max_results) ? args.max_results : 50));
+    const matches = [];
+    const startParts = relative === "." ? [] : relative.split(path.sep);
+    function walk(dirFd, components, depth) {
+      if (matches.length >= limit || depth > 8) return;
+      for (const entry of fs.readdirSync(fdPath(dirFd), { withFileTypes: true })) {
+        if (matches.length >= limit || SENSITIVE.test(entry.name)) continue;
+        const childFd = openEntry(dirFd, entry.name);
+        if (childFd === null) continue;
+        try {
+          const info = fs.fstatSync(childFd);
+          const childParts = components.concat(entry.name);
+          const relativePath = childParts.join(path.sep);
+          if (info.isDirectory()) {
+            if (!SKIP_DIRS.has(entry.name)) walk(childFd, childParts, depth + 1);
+            continue;
+          }
+          if (!info.isFile()) continue;
+          if (entry.name.toLowerCase().includes(query)) {
+            matches.push({ path: relativePath, match: "file_name" });
+            continue;
+          }
+          if (info.size > MAX_SEARCH_FILE_BYTES) continue;
+          try {
+            const content = fs.readFileSync(childFd, "utf8");
+            const index = content.toLowerCase().indexOf(query);
+            if (index >= 0) {
+              matches.push({
+                path: relativePath,
+                match: "file_content",
+                preview: content.slice(Math.max(0, index - 80), Math.min(content.length, index + query.length + 160))
+              });
+            }
+          } catch { /* Binary or unreadable files are skipped. */ }
+        } finally {
+          fs.closeSync(childFd);
+        }
       }
-      if (!entry.isFile()) continue;
-      const full = path.join(dir, entry.name);
-      const info = fs.lstatSync(full);
-      const relative = path.relative(ROOT, full);
-      if (entry.name.toLowerCase().includes(query)) {
-        matches.push({ path: relative, match: "file_name" });
-        continue;
-      }
-      if (info.size > MAX_SEARCH_FILE_BYTES) continue;
-      try {
-        const content = fs.readFileSync(full, "utf8");
-        const index = content.toLowerCase().indexOf(query);
-        if (index >= 0) matches.push({ path: relative, match: "file_content", preview: content.slice(Math.max(0, index - 80), Math.min(content.length, index + query.length + 160)) });
-      } catch { /* Binary or unreadable files are skipped. */ }
     }
+    walk(fd, startParts, 1);
+    return { root: ROOT, query, matches, truncated: matches.length >= limit };
+  } finally {
+    fs.closeSync(fd);
   }
-  walk(start.full, 1);
-  return { root: ROOT, query, matches, truncated: matches.length >= limit };
 }
+
 function fileInfo(args) {
-  const { full, stat } = resolvePath(args.path, false);
-  return {
-    path: path.relative(ROOT, full),
-    type: stat.isDirectory() ? "directory" : stat.isFile() ? "file" : "other",
-    size: stat.isFile() ? stat.size : null,
-    modifiedAt: stat.mtime.toISOString(),
-    mode: (stat.mode & 0o777).toString(8)
-  };
+  const { fd, stat, relative } = openRelative(args.path, { allowRoot: false });
+  try {
+    return {
+      path: relative,
+      type: stat.isDirectory() ? "directory" : stat.isFile() ? "file" : "other",
+      size: stat.isFile() ? stat.size : null,
+      modifiedAt: stat.mtime.toISOString(),
+      mode: (stat.mode & 0o777).toString(8)
+    };
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 async function callTool(name, args = {}) {
   try {

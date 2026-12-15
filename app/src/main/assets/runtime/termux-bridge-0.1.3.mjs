@@ -20,24 +20,41 @@ const COMMANDS = {
 };
 const SENSITIVE = /(^|\/)(\.env([^/]*)?|id_rsa|id_ed25519|credentials?(\.json)?|secrets?)(\/|$)/i;
 
-function isWithinRoot(candidate) {
-  const rel = path.relative(ROOT, candidate);
-  return rel === '' || (!rel.startsWith(`..${path.sep}`) && rel !== '..' && !path.isAbsolute(rel));
-}
-function resolveProjectFile(relPath) {
-  if (typeof relPath !== 'string' || !relPath.trim() || path.isAbsolute(relPath)) throw new Error('Provide a relative file path inside the project root.');
-  const normalized = path.normalize(relPath);
-  if (normalized.split(path.sep).includes('..') || SENSITIVE.test(normalized)) throw new Error('Path is blocked by the safety policy.');
-  const full = path.resolve(ROOT, normalized);
-  if (!isWithinRoot(full)) throw new Error('Path escapes the configured project root.');
-  const rootReal = fs.realpathSync(ROOT);
-  const fullReal = fs.realpathSync(full);
-  const realRel = path.relative(rootReal, fullReal);
-  if (realRel === '..' || realRel.startsWith(`..${path.sep}`) || path.isAbsolute(realRel)) throw new Error('Resolved path escapes the configured project root.');
-  const stat = fs.lstatSync(full);
-  if (stat.isSymbolicLink() || !stat.isFile()) throw new Error('Only regular, non-symlink files can be read.');
-  if (stat.size > MAX_READ_BYTES) throw new Error(`File exceeds ${MAX_READ_BYTES} byte read limit.`);
-  return fullReal;
+const OPEN_READ_FLAGS = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
+const OPEN_DIRECTORY_FLAGS = OPEN_READ_FLAGS | fs.constants.O_DIRECTORY;
+
+function openProjectFile(relPath) {
+  if (typeof relPath !== "string" || !relPath.trim() || path.isAbsolute(relPath) || relPath.includes("\0")) {
+    throw new Error("Provide a relative file path inside the project root.");
+  }
+  const rawSegments = relPath.split(path.sep);
+  if (rawSegments.includes("..")) throw new Error("Parent-directory traversal is blocked.");
+  const segments = rawSegments.filter(segment => segment && segment !== ".");
+  if (!segments.length) throw new Error("A file path is required.");
+  if (segments.some(segment => SENSITIVE.test(segment))) throw new Error("Path is blocked by the safety policy.");
+
+  let currentFd = fs.openSync(fs.realpathSync(ROOT), OPEN_DIRECTORY_FLAGS);
+  let fileFd = null;
+  try {
+    for (let i = 0; i < segments.length - 1; i++) {
+      const nextFd = fs.openSync(path.join("/proc/self/fd", String(currentFd), segments[i]), OPEN_DIRECTORY_FLAGS);
+      fs.closeSync(currentFd);
+      currentFd = nextFd;
+    }
+    fileFd = fs.openSync(path.join("/proc/self/fd", String(currentFd), segments[segments.length - 1]), OPEN_READ_FLAGS);
+    fs.closeSync(currentFd);
+    currentFd = null;
+    const stat = fs.fstatSync(fileFd);
+    if (!stat.isFile()) throw new Error("Only regular, non-symlink files can be read.");
+    if (stat.size > MAX_READ_BYTES) throw new Error("File exceeds " + MAX_READ_BYTES + " byte read limit.");
+    const opened = { fd: fileFd, relative: segments.join(path.sep) };
+    fileFd = null;
+    return opened;
+  } catch (error) {
+    if (currentFd !== null) { try { fs.closeSync(currentFd); } catch {} }
+    if (fileFd !== null) { try { fs.closeSync(fileFd); } catch {} }
+    throw error;
+  }
 }
 function runCommand(spec) {
   return new Promise((resolve) => {
@@ -136,8 +153,13 @@ async function callTool(name, args = {}) {
       return textResult({ platform: process.platform, arch: process.arch, nodeRuntime: process.version, root: ROOT, rootExists: fs.existsSync(ROOT), checks });
     }
     case 'read_project_file': {
-      try { const full = resolveProjectFile(args.path); return textResult({ path: path.relative(ROOT, full), content: fs.readFileSync(full, 'utf8') }); }
-      catch (e) { return textResult({ ok: false, error: e.message }); }
+      try {
+        const opened = openProjectFile(args.path);
+        try { return textResult({ path: opened.relative, content: fs.readFileSync(opened.fd, 'utf8') }); }
+        finally { fs.closeSync(opened.fd); }
+      } catch (e) {
+        return textResult({ ok: false, error: e.message });
+      }
     }
     case 'run_allowlisted_command': {
       if (args.confirmed !== true) return textResult({ ok: false, blocked: true, error: 'Explicit user confirmation is required. Explain the exact command and ask the user first.' });
