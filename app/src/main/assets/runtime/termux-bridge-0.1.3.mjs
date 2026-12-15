@@ -18,7 +18,7 @@ const COMMANDS = {
   'git-status': { bin: 'git', args: ['status', '--short', '--branch'], cwd: ROOT },
   'git-diff-stat': { bin: 'git', args: ['diff', '--stat'], cwd: ROOT }
 };
-const SENSITIVE = /(^|\/)(\.env([^/]*)?|id_rsa|id_ed25519|credentials?(\.json)?|secrets?)(\/|$)/i;
+const SENSITIVE = /(^|\/)(\.env([^/]*)?|\.npmrc|\.netrc|\.git|\.ssh|\.git-credentials|id_rsa|id_ed25519|[^/]+\.(pem|key|p12|pfx)|credentials?([^/]*)?|secrets?([^/]*)?|runtime\.env|[^/]*token[^/]*)(\/|$)/i;
 
 const OPEN_READ_FLAGS = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
 const OPEN_DIRECTORY_FLAGS = OPEN_READ_FLAGS | fs.constants.O_DIRECTORY;
