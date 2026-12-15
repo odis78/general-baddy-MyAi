@@ -388,7 +388,7 @@ jobs:
           "$TOOLS/apksigner" verify --verbose "$APK"
           APKSIGNER_CERT_OUTPUT="$("$TOOLS/apksigner" verify --print-certs "$APK")"
           printf '%s\n' "$APKSIGNER_CERT_OUTPUT"
-          ACTUAL_CERT="$(printf '%s\n' "$APKSIGNER_CERT_OUTPUT" | sed -nE 's/^(Signer #1|V[0-9]+ Signer): certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\2/p' | head -n 1 | tr -d ':')"
+          ACTUAL_CERT="$(printf '%s\n' "$APKSIGNER_CERT_OUTPUT" | sed -nE 's/^.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\1/p' | head -n 1 | tr -d ':')"
           EXPECTED_CERT="$(printf '%s' "$BUDDY_SIGNING_CERT_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
           echo "APK certificate SHA-256: $ACTUAL_CERT"
           echo "Expected certificate SHA-256: $EXPECTED_CERT"
@@ -417,7 +417,8 @@ jobs:
             --out dist/buddy-control-center-release-androidTest.apk "$TEST_APK"
           "$TOOLS/apksigner" verify --verbose dist/buddy-control-center-release-androidTest.apk
           RELEASE_TEST_CERT_OUTPUT="$("$TOOLS/apksigner" verify --print-certs dist/buddy-control-center-release-androidTest.apk)"
-          RELEASE_TEST_CERT="$(printf '%s\n' "$RELEASE_TEST_CERT_OUTPUT" | sed -nE 's/^(Signer #1|V[0-9]+ Signer): certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\2/p' | head -n 1 | tr -d ':')"
+          printf '%s\n' "$RELEASE_TEST_CERT_OUTPUT"
+          RELEASE_TEST_CERT="$(printf '%s\n' "$RELEASE_TEST_CERT_OUTPUT" | sed -nE 's/^.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\1/p' | head -n 1 | tr -d ':')"
           echo "Release instrumentation certificate SHA-256: $RELEASE_TEST_CERT"
           test -n "$RELEASE_TEST_CERT" && test "$(printf '%s' "$RELEASE_TEST_CERT" | tr '[:upper:]' '[:lower:]')" = "$EXPECTED_CERT" || {
             echo "::error::Release instrumentation APK does not use the permanent release certificate"
