@@ -441,8 +441,8 @@ jobs:
   android-emulator-regression:
     name: Android ARM64 UI and signed upgrade regression
     needs: [android-apk]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    runs-on: macos-15
+    timeout-minutes: 60
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
@@ -455,10 +455,10 @@ jobs:
           repository: ${{ github.repository }}
           run-id: 49250506274
           github-token: ${{ github.token }}
-      - name: Verify Linux runner and signed APK artifacts
+      - name: Verify Apple Silicon runner and signed APK artifacts
         run: |
           set -euo pipefail
-          case "$(uname -m)" in x86_64|aarch64) ;; *) echo "Unsupported host architecture: $(uname -m)"; exit 1 ;; esac
+          test "$(uname -m)" = "arm64"
           test -s dist/buddy-control-center.apk
           test -s dist/buddy-control-center-androidTest.apk
           test -s dist/buddy-control-center-release-androidTest.apk
@@ -466,14 +466,6 @@ jobs:
           echo "ARM64 runner: $(uname -m)"
           echo "Android SDK: $ANDROID_HOME"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version
-      - name: Install Linux graphics and emulator runtime dependencies
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y libvulkan1 mesa-vulkan-drivers libx11-6 libx11-xcb1 \
-            libxcb1 libxcb-xinerama0 libxkbcommon0 libxkbcommon-x11-0 libnss3 libpulse0 \
-            libglu1-mesa libasound2t64 libxcomposite1 libxcursor1 libxdamage1 libxfixes3 \
-            libxrandr2 libxtst6 libxi6 libxrender1 libxext6 libxss1
       - name: Install Android Emulator Next Generation preview
         timeout-minutes: 25
         run: |
@@ -515,7 +507,7 @@ jobs:
           test -d "$ANDROID_HOME/system-images/android-37.0/default/arm64-v8a"
           "$ANDROID_HOME/emulators/latest/emulator" -version | tee dist/emulator-version.txt
       - name: Create and boot ARM64 Android API 37 emulator with QEMU TCG
-        timeout-minutes: 30
+        timeout-minutes: 20
         run: |
           set -euo pipefail
           AVD_HOME="$RUNNER_TEMP/buddy-avd"
