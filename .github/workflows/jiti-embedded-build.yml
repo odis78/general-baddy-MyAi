@@ -9,6 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -362,18 +363,30 @@ jobs:
           BUDDY_KEYSTORE_PASSWORD: ${{ secrets.BUDDY_KEYSTORE_PASSWORD }}
           BUDDY_KEY_ALIAS: ${{ secrets.BUDDY_KEY_ALIAS }}
           BUDDY_KEY_PASSWORD: ${{ secrets.BUDDY_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon testGithubDebugUnitTest assembleGithubRelease assembleGithubDebug assembleGithubDebugAndroidTest
+        run: ./gradlew --no-daemon testGithubDebugUnitTest assembleGithubRelease assembleGithubDebug assembleGithubDebugAndroidTest assembleGithubReleaseAndroidTest
       - name: Verify permanent release signature, APK identity and embedded runtime
         env:
+          BUDDY_KEYSTORE: ${{ runner.temp }}/buddy-release.jks
+          BUDDY_KEYSTORE_PASSWORD: ${{ secrets.BUDDY_KEYSTORE_PASSWORD }}
+          BUDDY_KEY_ALIAS: ${{ secrets.BUDDY_KEY_ALIAS }}
+          BUDDY_KEY_PASSWORD: ${{ secrets.BUDDY_KEY_PASSWORD }}
           BUDDY_SIGNING_CERT_SHA256: ${{ secrets.BUDDY_SIGNING_CERT_SHA256 }}
         run: |
           set -euo pipefail
           APK="$(find app/build/outputs/apk/github/release -type f -name '*.apk' -print -quit)"
           DEBUG_APK="$(find app/build/outputs/apk/github/debug -type f -name '*.apk' -print -quit)"
+          RELEASE_TEST_APK="$(find app/build/outputs/apk/androidTest/github/release -type f -name '*-androidTest.apk' -print -quit)"
           test -n "$APK" && test -s "$APK"
           test -n "$DEBUG_APK" && test -s "$DEBUG_APK"
+          test -n "$RELEASE_TEST_APK" && test -s "$RELEASE_TEST_APK"
           TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          "$TOOLS/aapt" dump badging "$APK" | grep -F "package: name='app.buddy.assistant.internal'"
+          BADGING="$("$TOOLS/aapt" dump badging "$APK")"
+          printf '%s\n' "$BADGING" | grep -F "package: name='app.buddy.assistant.internal'"
+          VERSION_CODE="$(printf '%s\n' "$BADGING" | sed -nE "s/.*versionCode='([0-9]+)'.*/\\1/p" | head -n 1)"
+          test -n "$VERSION_CODE" && test "$VERSION_CODE" -gt 428 || {
+            echo "::error::Release versionCode must be greater than installed baseline 428"
+            exit 1
+          }
           "$TOOLS/apksigner" verify --verbose "$APK"
           APKSIGNER_CERT_OUTPUT="$("$TOOLS/apksigner" verify --print-certs "$APK")"
           printf '%s\n' "$APKSIGNER_CERT_OUTPUT"
@@ -398,6 +411,18 @@ jobs:
           unzip -p "$APK" assets/runtime/droidmcp-filesystem-0.4.0.mjs | sha256sum | grep -F '9c211d4e5f42d5f3e1de7d5edc87481bb117c225d860ab7a5cbf0f74243a05f8'
           if unzip -Z1 "$APK" | grep -Eq 'lib/arm64-v8a/libcloudflared\.so'; then exit 1; fi
           mkdir -p dist
+          "$TOOLS/apksigner" sign \
+            --ks "$BUDDY_KEYSTORE" --ks-key-alias "$BUDDY_KEY_ALIAS" \
+            --ks-pass env:BUDDY_KEYSTORE_PASSWORD --key-pass env:BUDDY_KEY_PASSWORD \
+            --out dist/buddy-control-center-release-androidTest.apk "$RELEASE_TEST_APK"
+          "$TOOLS/apksigner" verify --verbose dist/buddy-control-center-release-androidTest.apk
+          RELEASE_TEST_CERT_OUTPUT="$("$TOOLS/apksigner" verify --print-certs dist/buddy-control-center-release-androidTest.apk)"
+          RELEASE_TEST_CERT="$(printf '%s\n' "$RELEASE_TEST_CERT_OUTPUT" | sed -nE 's/^(Signer #1|V[0-9]+ Signer): certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\\2/p' | head -n 1 | tr -d ':')"
+          echo "Release instrumentation certificate SHA-256: $RELEASE_TEST_CERT"
+          test -n "$RELEASE_TEST_CERT" && test "$(printf '%s' "$RELEASE_TEST_CERT" | tr '[:upper:]' '[:lower:]')" = "$EXPECTED_CERT" || {
+            echo "::error::Release instrumentation APK does not use the permanent release certificate"
+            exit 1
+          }
           cp "$APK" dist/buddy-control-center.apk
           cp "$DEBUG_APK" dist/buddy-control-center-debug.apk
           TEST_APK="$(find app/build/outputs/apk/androidTest/github/debug -type f -name '*-androidTest.apk' -print -quit)"
@@ -411,44 +436,52 @@ jobs:
             dist/buddy-control-center.apk
             dist/buddy-control-center-debug.apk
             dist/buddy-control-center-androidTest.apk
+            dist/buddy-control-center-release-androidTest.apk
           if-no-files-found: error
 
   android-emulator-regression:
-    name: Android ARM64 emulator UI and credential regression
+    name: Android ARM64 UI and signed upgrade regression
     needs: [android-apk]
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: buddy-control-center-apk
           path: dist
-      - name: Verify Apple Silicon Android emulator environment
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: buddy-control-center-apk
+          path: previous-dist
+          repository: ${{ github.repository }}
+          run-id: 49250506274
+          github-token: ${{ github.token }}
+      - name: Verify Apple Silicon runner and signed APK artifacts
         run: |
           set -euo pipefail
           test "$(uname -m)" = "arm64"
           test -s dist/buddy-control-center.apk
           test -s dist/buddy-control-center-androidTest.apk
+          test -s dist/buddy-control-center-release-androidTest.apk
+          test -s previous-dist/buddy-control-center.apk
           echo "ARM64 runner: $(uname -m)"
           echo "Android SDK: $ANDROID_HOME"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version
-      - name: Install Android 15 ARM64 emulator image
+      - name: Install Android Emulator Next Generation preview
         timeout-minutes: 25
         run: |
           set -euo pipefail
           mkdir -p dist
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           python3 - <<'PY'
-          import subprocess, sys
+          import os, subprocess, sys
           from pathlib import Path
 
-          import os
           sdkmanager = os.path.join(os.environ["ANDROID_HOME"], "cmdline-tools/latest/bin/sdkmanager")
           log = Path("dist/sdkmanager-install.log")
           commands = [
               [sdkmanager, "--licenses"],
-              [sdkmanager, "--verbose", "--install", "platform-tools", "emulator",
-               "system-images;android-35;google_apis;arm64-v8a"],
+              [sdkmanager, "--channel=3", "--verbose", "--install", "platform-tools",
+               "emulators;latest", "system-images;android-37.0;default;arm64-v8a"],
           ]
           with log.open("w", encoding="utf-8") as output:
               for command in commands:
@@ -459,49 +492,114 @@ jobs:
                           result = subprocess.run(command, input=("y\n" * 2000),
                               text=True, stdout=output, stderr=subprocess.STDOUT,
                               timeout=420, check=False)
-                          output.write(f"\nEXIT_CODE={result.returncode} ATTEMPT={attempt}\\n")
+                          output.write(f"\nEXIT_CODE={result.returncode} ATTEMPT={attempt}\n")
                           output.flush()
                           if result.returncode == 0:
                               break
                           if attempt == 3:
                               sys.exit(result.returncode or 1)
                       except subprocess.TimeoutExpired:
-                          output.write(f"\nTIMEOUT after 420s ATTEMPT={attempt}\\n")
+                          output.write(f"\nTIMEOUT after 420s ATTEMPT={attempt}\n")
                           output.flush()
                           if attempt == 3:
                               sys.exit(124)
           PY
-          test -d "$ANDROID_HOME/system-images/android-35/google_apis/arm64-v8a"
-      - name: Create and boot ARM64 Android emulator
+          test -x "$ANDROID_HOME/emulators/latest/emulator"
+          test -d "$ANDROID_HOME/system-images/android-37.0/default/arm64-v8a"
+          "$ANDROID_HOME/emulators/latest/emulator" -version | tee dist/emulator-version.txt
+      - name: Create and boot ARM64 Android API 37 emulator with QEMU TCG
+        timeout-minutes: 20
         run: |
           set -euo pipefail
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
-            --force --name buddy-ci-arm64 --package "system-images;android-35;google_apis;arm64-v8a" \
-            --device pixel_6
-          "$ANDROID_HOME/emulator/emulator" -avd buddy-ci-arm64 -no-window -no-audio \
-            -no-boot-anim -no-snapshot -gpu swiftshader_indirect > dist/emulator.log 2>&1 &
-          echo $! > dist/emulator.pid
-          "$ANDROID_HOME/platform-tools/adb" wait-for-device
-          for attempt in $(seq 1 120); do
-            BOOTED=$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
-            if [ "$BOOTED" = "1" ]; then break; fi
-            sleep 5
+          AVD_HOME="$RUNNER_TEMP/buddy-avd"
+          mkdir -p "$AVD_HOME/buddy-ci-arm64.avd"
+          cat > "$AVD_HOME/buddy-ci-arm64.ini" <<EOF
+          avd.ini.encoding=UTF-8
+          path=$AVD_HOME/buddy-ci-arm64.avd
+          target=android-37.0
+          EOF
+          cat > "$AVD_HOME/buddy-ci-arm64.avd/config.ini" <<'EOF'
+          AvdId=buddy-ci-arm64
+          avd.ini.displayname=Buddy CI ARM64 API 37
+          abi.type=arm64-v8a
+          image.sysdir.1=system-images/android-37.0/default/arm64-v8a/
+          target=android-37.0
+          tag.id=default
+          hw.cpu.arch=arm64
+          hw.cpu.ncore=4
+          hw.ramSize=4096
+          disk.dataPartition.size=8G
+          hw.lcd.width=1080
+          hw.lcd.height=2400
+          hw.lcd.density=480
+          hw.gpu.enabled=yes
+          hw.gpu.mode=lavapipe
+          hw.keyboard=yes
+          hw.mainKeys=no
+          EOF
+          export ANDROID_AVD_HOME="$AVD_HOME"
+          export ANDROID_I_WANT_MY_TCG=yes
+          EMULATOR="$ANDROID_HOME/emulators/latest/emulator"
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$EMULATOR" -avd buddy-ci-arm64 -accel off -gpu lavapipe -no-window -no-audio \
+            -no-boot-anim -no-snapshot -wipe-data -cores 4 -memory 4096 -verbose > dist/emulator.log 2>&1 &
+          EMULATOR_PID=$!
+          echo "$EMULATOR_PID" > dist/emulator.pid
+          DEVICE_READY=0
+          for attempt in $(seq 1 90); do
+            if "$ADB" devices | grep -Eq '^emulator-[0-9]+[[:space:]]+device$'; then DEVICE_READY=1; break; fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then tail -n 160 dist/emulator.log; exit 1; fi
+            sleep 2
           done
-          test "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = "1"
-          "$ANDROID_HOME/platform-tools/adb" shell settings put global window_animation_scale 0
-          "$ANDROID_HOME/platform-tools/adb" shell settings put global transition_animation_scale 0
-          "$ANDROID_HOME/platform-tools/adb" shell settings put global animator_duration_scale 0
-      - name: Install Buddy and run Android instrumentation tests
+          test "$DEVICE_READY" = "1" || { tail -n 160 dist/emulator.log; exit 1; }
+          "$ADB" wait-for-device
+          BOOTED=0
+          for attempt in $(seq 1 900); do
+            if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then BOOTED=1; break; fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then tail -n 160 dist/emulator.log; exit 1; fi
+            sleep 1
+          done
+          test "$BOOTED" = "1" || { tail -n 160 dist/emulator.log; exit 1; }
+          "$ADB" shell getprop ro.build.version.sdk | tr -d '\r' | grep -Fx "37"
+          "$ADB" shell settings put global window_animation_scale 0
+          "$ADB" shell settings put global transition_animation_scale 0
+          "$ADB" shell settings put global animator_duration_scale 0
+      - name: Run existing debug instrumentation regression tests
         run: |
           set -euo pipefail
           ADB="$ANDROID_HOME/platform-tools/adb"
-          "$ADB" install -r dist/buddy-control-center.apk
+          "$ADB" install -r dist/buddy-control-center-debug.apk
           "$ADB" install -r dist/buddy-control-center-androidTest.apk
-          "$ADB" shell am instrument -w -r \
+          "$ADB" shell am instrument -w -r -e class app.buddy.assistant.ControlPlaneKeyActivityTest \
             app.buddy.assistant.internal.test/androidx.test.runner.AndroidJUnitRunner \
-            | tee dist/instrumentation-results.txt
-          grep -E 'OK \([0-9]+ tests?\)' dist/instrumentation-results.txt
-          ! grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' dist/instrumentation-results.txt
+            | tee dist/control-plane-instrumentation-results.txt
+          grep -E 'OK \\([0-9]+ tests?\\)' dist/control-plane-instrumentation-results.txt
+          "$ADB" shell am instrument -w -r -e class app.buddy.assistant.JitiControlCenterActivityTest \
+            app.buddy.assistant.internal.test/androidx.test.runner.AndroidJUnitRunner \
+            | tee dist/jiti-instrumentation-results.txt
+          grep -E 'OK \\([0-9]+ tests?\\)' dist/jiti-instrumentation-results.txt
+          ! grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' dist/control-plane-instrumentation-results.txt dist/jiti-instrumentation-results.txt
+      - name: Verify signed upgrade preserves app data and Control Plane key
+        run: |
+          set -euo pipefail
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" uninstall app.buddy.assistant.internal.test || true
+          "$ADB" uninstall app.buddy.assistant.internal || true
+          "$ADB" install previous-dist/buddy-control-center.apk
+          "$ADB" install dist/buddy-control-center-release-androidTest.apk
+          INSTRUMENTATION="$("$ADB" shell pm list instrumentation | sed -nE 's/^instrumentation:([^[:space:]]+).*target=app\\.buddy\\.assistant\\.internal.*/\\1/p' | tr -d '\r' | head -n 1)"
+          test -n "$INSTRUMENTATION" || { "$ADB" shell pm list instrumentation; exit 1; }
+          "$ADB" shell dumpsys package app.buddy.assistant.internal | grep -E 'versionCode=428|versionName=2.7.5'
+          "$ADB" shell am instrument -w -r -e class 'app.buddy.assistant.UpgradeDataPersistenceTest#seedMarker' "$INSTRUMENTATION" \
+            | tee dist/upgrade-seed-results.txt
+          grep -E 'OK \\(1 test\\)' dist/upgrade-seed-results.txt
+          "$ADB" install -r dist/buddy-control-center.apk | tee dist/upgrade-install-results.txt
+          grep -F 'Success' dist/upgrade-install-results.txt
+          "$ADB" shell dumpsys package app.buddy.assistant.internal | grep -E 'versionCode=429|versionName=2.7.6'
+          "$ADB" shell am instrument -w -r -e class 'app.buddy.assistant.UpgradeDataPersistenceTest#verifyMarker' "$INSTRUMENTATION" \
+            | tee dist/upgrade-verify-results.txt
+          grep -E 'OK \\(1 test\\)' dist/upgrade-verify-results.txt
+          ! grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' dist/upgrade-seed-results.txt dist/upgrade-verify-results.txt
       - name: Capture emulator diagnostics
         if: always()
         timeout-minutes: 2
@@ -526,5 +624,11 @@ jobs:
           path: |
             dist/emulator.log
             dist/emulator-logcat.txt
-            dist/instrumentation-results.txt
+            dist/emulator-version.txt
+            dist/sdkmanager-install.log
+            dist/control-plane-instrumentation-results.txt
+            dist/jiti-instrumentation-results.txt
+            dist/upgrade-seed-results.txt
+            dist/upgrade-install-results.txt
+            dist/upgrade-verify-results.txt
           if-no-files-found: ignore
