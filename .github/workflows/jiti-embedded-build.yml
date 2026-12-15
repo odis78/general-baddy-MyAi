@@ -417,7 +417,7 @@ jobs:
             --out dist/buddy-control-center-release-androidTest.apk "$RELEASE_TEST_APK"
           "$TOOLS/apksigner" verify --verbose dist/buddy-control-center-release-androidTest.apk
           RELEASE_TEST_CERT_OUTPUT="$("$TOOLS/apksigner" verify --print-certs dist/buddy-control-center-release-androidTest.apk)"
-          RELEASE_TEST_CERT="$(printf '%s\n' "$RELEASE_TEST_CERT_OUTPUT" | sed -nE 's/^(Signer #1|V[0-9]+ Signer): certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\\2/p' | head -n 1 | tr -d ':')"
+          RELEASE_TEST_CERT="$(printf '%s\n' "$RELEASE_TEST_CERT_OUTPUT" | sed -nE 's/^(Signer #1|V[0-9]+ Signer): certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\2/p' | head -n 1 | tr -d ':')"
           echo "Release instrumentation certificate SHA-256: $RELEASE_TEST_CERT"
           test -n "$RELEASE_TEST_CERT" && test "$(printf '%s' "$RELEASE_TEST_CERT" | tr '[:upper:]' '[:lower:]')" = "$EXPECTED_CERT" || {
             echo "::error::Release instrumentation APK does not use the permanent release certificate"
@@ -573,11 +573,11 @@ jobs:
           "$ADB" shell am instrument -w -r -e class app.buddy.assistant.ControlPlaneKeyActivityTest \
             app.buddy.assistant.internal.test/androidx.test.runner.AndroidJUnitRunner \
             | tee dist/control-plane-instrumentation-results.txt
-          grep -E 'OK \\([0-9]+ tests?\\)' dist/control-plane-instrumentation-results.txt
+          grep -E 'OK \([0-9]+ tests?\)' dist/control-plane-instrumentation-results.txt
           "$ADB" shell am instrument -w -r -e class app.buddy.assistant.JitiControlCenterActivityTest \
             app.buddy.assistant.internal.test/androidx.test.runner.AndroidJUnitRunner \
             | tee dist/jiti-instrumentation-results.txt
-          grep -E 'OK \\([0-9]+ tests?\\)' dist/jiti-instrumentation-results.txt
+          grep -E 'OK \([0-9]+ tests?\)' dist/jiti-instrumentation-results.txt
           ! grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' dist/control-plane-instrumentation-results.txt dist/jiti-instrumentation-results.txt
       - name: Verify signed upgrade preserves app data and Control Plane key
         run: |
@@ -587,18 +587,18 @@ jobs:
           "$ADB" uninstall app.buddy.assistant.internal || true
           "$ADB" install previous-dist/buddy-control-center.apk
           "$ADB" install dist/buddy-control-center-release-androidTest.apk
-          INSTRUMENTATION="$("$ADB" shell pm list instrumentation | sed -nE 's/^instrumentation:([^[:space:]]+).*target=app\\.buddy\\.assistant\\.internal.*/\\1/p' | tr -d '\r' | head -n 1)"
+          INSTRUMENTATION="$("$ADB" shell pm list instrumentation | sed -nE 's/^instrumentation:([^[:space:]]+).*target=app\.buddy\.assistant\.internal.*/\1/p' | tr -d '\r' | head -n 1)"
           test -n "$INSTRUMENTATION" || { "$ADB" shell pm list instrumentation; exit 1; }
           "$ADB" shell dumpsys package app.buddy.assistant.internal | grep -E 'versionCode=428|versionName=2.7.5'
           "$ADB" shell am instrument -w -r -e class 'app.buddy.assistant.UpgradeDataPersistenceTest#seedMarker' "$INSTRUMENTATION" \
             | tee dist/upgrade-seed-results.txt
-          grep -E 'OK \\(1 test\\)' dist/upgrade-seed-results.txt
+          grep -E 'OK \(1 test\)' dist/upgrade-seed-results.txt
           "$ADB" install -r dist/buddy-control-center.apk | tee dist/upgrade-install-results.txt
           grep -F 'Success' dist/upgrade-install-results.txt
           "$ADB" shell dumpsys package app.buddy.assistant.internal | grep -E 'versionCode=429|versionName=2.7.6'
           "$ADB" shell am instrument -w -r -e class 'app.buddy.assistant.UpgradeDataPersistenceTest#verifyMarker' "$INSTRUMENTATION" \
             | tee dist/upgrade-verify-results.txt
-          grep -E 'OK \\(1 test\\)' dist/upgrade-verify-results.txt
+          grep -E 'OK \(1 test\)' dist/upgrade-verify-results.txt
           ! grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' dist/upgrade-seed-results.txt dist/upgrade-verify-results.txt
       - name: Capture emulator diagnostics
         if: always()
