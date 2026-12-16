@@ -609,7 +609,7 @@ jobs:
           grep -E 'OK \(1 test\)' dist/upgrade-seed-results.txt
           "$ADB" install -r dist/buddy-control-center.apk | tee dist/upgrade-install-results.txt
           grep -F 'Success' dist/upgrade-install-results.txt
-          "$ADB" shell dumpsys package app.buddy.assistant.internal | grep -E 'versionCode=429|versionName=2.7.6'
+          "$ADB" shell dumpsys package app.buddy.assistant.internal | grep -E 'versionCode=430|versionName=2.7.7'
           "$ADB" shell am instrument -w -r -e class 'app.buddy.assistant.UpgradeDataPersistenceTest#verifyMarker' "$INSTRUMENTATION" \
             | tee dist/upgrade-verify-results.txt
           grep -E 'OK \(1 test\)' dist/upgrade-verify-results.txt
