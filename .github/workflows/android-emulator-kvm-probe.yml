@@ -8,10 +8,11 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   emulator-kvm-probe:
-    name: Verify Linux x86_64 KVM and Android API 37 boot
+    name: Verify Linux x86_64 KVM, API 37 boot, and Buddy APK ABI compatibility
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -60,12 +61,15 @@ jobs:
           "$SDK_ROOT/emulator/emulator" -version | tee dist/emulator-version.txt
           "$SDK_ROOT/emulator/emulator" -accel-check 2>&1 | tee dist/emulator-accel-check.txt
 
-      - name: Create and boot accelerated API 37 x86_64 emulator
-        timeout-minutes: 15
+      - name: Create, boot, and test Buddy APK on accelerated emulator
+        timeout-minutes: 20
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          ADB="$SDK_ROOT/platform-tools/adb"
           export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/cmdline-tools/22.0/bin:$PATH"
           mkdir -p "$HOME/.android/avd" dist
           echo no | avdmanager create avd --force --name buddy-ci-x86_64 \
@@ -76,15 +80,16 @@ jobs:
           EMULATOR_PID=$!
           echo "$EMULATOR_PID" > dist/emulator.pid
           cleanup() {
-            "$SDK_ROOT/platform-tools/adb" devices -l > dist/adb-devices.txt 2>&1 || true
-            "$SDK_ROOT/platform-tools/adb" shell getprop ro.build.version.sdk > dist/android-api.txt 2>&1 || true
+            "$ADB" devices -l > dist/adb-devices.txt 2>&1 || true
+            "$ADB" shell getprop ro.build.version.sdk > dist/android-api.txt 2>&1 || true
+            "$ADB" shell getprop ro.product.cpu.abilist > dist/android-abilist.txt 2>&1 || true
             kill "$EMULATOR_PID" 2>/dev/null || true
           }
           trap cleanup EXIT
-          "$SDK_ROOT/platform-tools/adb" wait-for-device
+          "$ADB" wait-for-device
           BOOTED=0
           for i in $(seq 1 180); do
-            if [ "$("$SDK_ROOT/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r')" = "1" ]; then
+            if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r')" = "1" ]; then
               BOOTED=1
               break
             fi
@@ -95,11 +100,40 @@ jobs:
             sleep 2
           done
           test "$BOOTED" = "1" || { tail -n 160 dist/emulator.log; exit 1; }
-          "$SDK_ROOT/platform-tools/adb" shell getprop ro.build.version.sdk | tee dist/android-api.txt
-          "$SDK_ROOT/platform-tools/adb" shell getprop ro.product.cpu.abi | tee dist/android-abi.txt
-          "$SDK_ROOT/platform-tools/adb" shell getprop sys.boot_completed | grep -Fx 1
+          "$ADB" shell getprop ro.build.version.sdk | tee dist/android-api.txt
+          "$ADB" shell getprop ro.product.cpu.abi | tee dist/android-abi.txt
+          "$ADB" shell getprop ro.product.cpu.abilist | tee dist/android-abilist.txt
+          "$ADB" shell getprop sys.boot_completed | grep -Fx 1
 
-      - name: Upload emulator probe diagnostics
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/odis78/general-baddy-MyAi/actions/artifacts/16960899602/zip \
+            -o dist/run-185-apk-artifact.zip
+          mkdir -p dist/run-185-apk
+          unzip -q dist/run-185-apk-artifact.zip -d dist/run-185-apk
+          APK="$(find dist/run-185-apk -type f -name buddy-control-center.apk -print -quit)"
+          test -n "$APK"
+          sha256sum "$APK" | tee dist/buddy-apk-sha256.txt
+          unzip -Z1 "$APK" | grep '^lib/' | tee dist/buddy-apk-native-libs.txt
+          set +e
+          "$ADB" install -r "$APK" > dist/buddy-apk-install.txt 2>&1
+          INSTALL_RC=$?
+          set -e
+          echo "$INSTALL_RC" > dist/buddy-apk-install-exit-code.txt
+          if [ "$INSTALL_RC" -eq 0 ]; then
+            "$ADB" shell pm path app.buddy.assistant.internal | tee dist/buddy-package-path.txt
+            "$ADB" shell dumpsys package app.buddy.assistant.internal \
+              | grep -E 'versionName=|versionCode=|primaryCpuAbi=|secondaryCpuAbi=' \
+              | tee dist/buddy-package-metadata.txt
+            set +e
+            "$ADB" shell monkey -p app.buddy.assistant.internal 1 \
+              > dist/buddy-launch-smoke.txt 2>&1
+            echo "$?" > dist/buddy-launch-exit-code.txt
+            set -e
+          fi
+
+      - name: Upload emulator and APK compatibility diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
