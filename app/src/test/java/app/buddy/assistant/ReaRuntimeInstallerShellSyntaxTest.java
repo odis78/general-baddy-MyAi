@@ -10,6 +10,24 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 public class ReaRuntimeInstallerShellSyntaxTest {
+
+    @Test public void generatedSourceCheckoutRecoveryCommandPassesPosixShellSyntaxCheck() throws Exception {
+        String command = ReaRuntimeInstaller.buildSourceCheckoutRecoveryCommand();
+        Process process = new ProcessBuilder("sh", "-n").start();
+        try (OutputStream stdin = process.getOutputStream()) {
+            stdin.write(command.getBytes(StandardCharsets.UTF_8));
+        }
+        int exitCode = process.waitFor();
+        assertEquals("Generated REA source recovery command must be valid POSIX shell", 0, exitCode);
+        assertTrue(command.contains("REA_SOURCE_RECOVERY_FAILED stage=%s exit=%s"));
+        assertTrue(command.contains("stage_name=clone"));
+        assertTrue(command.contains("stage_name=verify_staged_commit"));
+        assertTrue(command.contains("stage_name=fsck_staged"));
+        assertTrue(command.contains("stage_name=verify_installed_checkout"));
+        assertTrue(command.contains("stage_name=restore_backup"));
+        assertTrue(!command.contains(".buddy-rea-source-stage-failure."));
+    }
+
     @Test public void generatedProbeInstallCommandPassesPosixShellSyntaxCheck() throws Exception {
         String command = ReaRuntimeInstaller.buildProbeInstallCommand(
                 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
