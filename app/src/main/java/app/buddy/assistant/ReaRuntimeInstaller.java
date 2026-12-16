@@ -409,7 +409,7 @@ final class ReaRuntimeInstaller {
         copyVerifiedAsset(app.getAssets(), BRIDGE_ASSET, bridge, BRIDGE_SHA256);
         copyVerifiedAsset(app.getAssets(), DROIDMCP_ASSET, droid, DROIDMCP_SHA256);
         String command = "set -eu; "
-                + "mkdir -p /root/bridge/server /root/droidmcp/server; "
+                + "mkdir -p /root/bridge/server /root/droidmcp/server /root/droidmcp-root/buddy /root/droidmcp-root/shared; "
                 + "temps=\"\"; cleanup_helper_temps() { rc=$?; trap - EXIT; for f in $temps; do rm -f \"$f\" || true; done; exit \"$rc\"; }; trap cleanup_helper_temps EXIT; "
                 + "install_helper() { src=\"$1\"; dst=\"$2\"; expected=\"$3\"; backup=\"\"; "
                 + "if [ -L \"$dst\" ]; then echo 'Refusing helper symlink'; exit 1; fi; "
