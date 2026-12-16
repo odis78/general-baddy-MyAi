@@ -13,80 +13,71 @@ jobs:
   emulator-kvm-probe:
     name: Verify Linux x86_64 KVM and Android API 37 boot
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 40
     steps:
-      - name: Inspect runner architecture and virtualization
+      - name: Grant the ephemeral runner access to KVM
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
           {
             uname -a
             uname -m
             id
             ls -l /dev/kvm
-            test -c /dev/kvm
             test -r /dev/kvm
             test -w /dev/kvm
             grep -E -m 8 '^(flags|Features)' /proc/cpuinfo || true
-            echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
           } | tee dist/runner-kvm.txt
           test "$(uname -m)" = "x86_64"
-          test -n "${ANDROID_HOME:-}"
-          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 
-      - name: Install official Android x86_64 emulator and API 37 image
+      - name: Set up official Android SDK tools and emulator
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: 'platform-tools emulator'
+
+      - name: Install official Android API 37 x86_64 image and verify KVM
         timeout-minutes: 15
         shell: bash
         run: |
           set -euo pipefail
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          python3 - <<'PY'
-          import os, subprocess
-          sdkmanager = os.path.join(os.environ["ANDROID_HOME"], "cmdline-tools/latest/bin/sdkmanager")
-          commands = [
-              [sdkmanager, "--licenses"],
-              [sdkmanager, "--install", "platform-tools", "emulator",
-               "system-images;android-37.0;default;x86_64"],
-          ]
-          for command in commands:
-              result = subprocess.run(command, input="y\\n" * 2000, text=True,
-                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                      timeout=600, check=False)
-              print(result.stdout[-20000:])
-              if result.returncode:
-                  raise SystemExit(result.returncode)
-          PY
-          test -x "$ANDROID_HOME/emulator/emulator"
-          test -x "$ANDROID_HOME/platform-tools/adb"
-          "$ANDROID_HOME/emulator/emulator" -version | tee dist/emulator-version.txt
-          "$ANDROID_HOME/emulator/emulator" -accel-check 2>&1 | tee dist/emulator-accel-check.txt
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          "$SDK_ROOT/cmdline-tools/22.0/bin/sdkmanager" --install \
+            "system-images;android-37.0;default;x86_64"
+          test -x "$SDK_ROOT/emulator/emulator"
+          test -x "$SDK_ROOT/platform-tools/adb"
+          "$SDK_ROOT/emulator/emulator" -version | tee dist/emulator-version.txt
+          "$SDK_ROOT/emulator/emulator" -accel-check 2>&1 | tee dist/emulator-accel-check.txt
 
       - name: Create and boot accelerated API 37 x86_64 emulator
         timeout-minutes: 15
         shell: bash
         run: |
           set -euo pipefail
-          export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/cmdline-tools/22.0/bin:$PATH"
           mkdir -p "$HOME/.android/avd" dist
           echo no | avdmanager create avd --force --name buddy-ci-x86_64 \
             --package "system-images;android-37.0;default;x86_64" --device pixel_6
-          emulator -avd buddy-ci-x86_64 -accel on -gpu swiftshader_indirect \
+          "$SDK_ROOT/emulator/emulator" -avd buddy-ci-x86_64 -accel on -gpu swiftshader_indirect \
             -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data \
             -cores 4 -memory 4096 > dist/emulator.log 2>&1 &
           EMULATOR_PID=$!
           echo "$EMULATOR_PID" > dist/emulator.pid
           cleanup() {
-            adb devices -l > dist/adb-devices.txt 2>&1 || true
-            adb shell getprop ro.build.version.sdk > dist/android-api.txt 2>&1 || true
+            "$SDK_ROOT/platform-tools/adb" devices -l > dist/adb-devices.txt 2>&1 || true
+            "$SDK_ROOT/platform-tools/adb" shell getprop ro.build.version.sdk > dist/android-api.txt 2>&1 || true
             kill "$EMULATOR_PID" 2>/dev/null || true
           }
           trap cleanup EXIT
-          adb wait-for-device
+          "$SDK_ROOT/platform-tools/adb" wait-for-device
           BOOTED=0
           for i in $(seq 1 180); do
-            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r')" = "1" ]; then
+            if [ "$("$SDK_ROOT/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r')" = "1" ]; then
               BOOTED=1
               break
             fi
@@ -97,9 +88,9 @@ jobs:
             sleep 2
           done
           test "$BOOTED" = "1" || { tail -n 160 dist/emulator.log; exit 1; }
-          adb shell getprop ro.build.version.sdk | tee dist/android-api.txt
-          adb shell getprop ro.product.cpu.abi | tee dist/android-abi.txt
-          adb shell getprop sys.boot_completed | grep -Fx 1
+          "$SDK_ROOT/platform-tools/adb" shell getprop ro.build.version.sdk | tee dist/android-api.txt
+          "$SDK_ROOT/platform-tools/adb" shell getprop ro.product.cpu.abi | tee dist/android-abi.txt
+          "$SDK_ROOT/platform-tools/adb" shell getprop sys.boot_completed | grep -Fx 1
 
       - name: Upload emulator probe diagnostics
         if: always()
