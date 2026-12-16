@@ -353,17 +353,15 @@ final class ReaRuntimeInstaller {
                 + "if [ -e /root/rea-source ]; then backup=\"$(mktemp -d /root/.buddy-rea-source-backup.XXXXXX)\"; mv /root/rea-source \"$backup/rea-source\"; fi; "
                 + "stage_name=publish_staged; "
                 + "if ! mv \"$stage/rea-source\" /root/rea-source; then "
-                + "stage_name=restore_backup; "
                 + "if [ -n \"$backup\" ] && [ -e \"$backup/rea-source\" ]; then "
-                + "if ! mv \"$backup/rea-source\" /root/rea-source; then preserve_stage=1; fi; fi; exit 1; fi; "
+                + "if ! mv \"$backup/rea-source\" /root/rea-source; then stage_name=restore_backup; preserve_stage=1; fi; fi; exit 1; fi; "
                 + "stage_name=verify_installed_checkout; "
                 + "if ! test \"$(git -C /root/rea-source rev-parse HEAD)\" = \"" + REA_SOURCE_COMMIT + "\" "
                 + "|| ! git -C /root/rea-source fsck --full >/tmp/buddy-rea-source-installed-fsck.log 2>&1 "
                 + "|| [ -n \"$(git -C /root/rea-source status --porcelain=v1 --untracked-files=all)\" ]; then "
                 + "if [ -e /root/rea-source ]; then mv /root/rea-source \"$stage/failed-rea-source\" || preserve_stage=1; fi; "
-                + "stage_name=restore_backup; "
                 + "if [ -n \"$backup\" ] && [ -e \"$backup/rea-source\" ]; then "
-                + "mv \"$backup/rea-source\" /root/rea-source || preserve_stage=1; fi; exit 1; fi; "
+                + "if ! mv \"$backup/rea-source\" /root/rea-source; then stage_name=restore_backup; preserve_stage=1; fi; fi; exit 1; fi; "
                 + "echo REA_SOURCE_RECOVERED=" + REA_SOURCE_COMMIT;
     }
 
