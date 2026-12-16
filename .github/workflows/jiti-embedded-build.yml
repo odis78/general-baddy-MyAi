@@ -67,6 +67,11 @@ jobs:
           grep -F 'EmbeddedBuddyRegistry.create()' app/src/main/java/app/buddy/assistant/JitiRuntimeController.java
           grep -F 'ReaRuntimeInstaller.ensureSourceCheckout(app)' app/src/main/java/app/buddy/assistant/RuntimeProcessLauncher.java
           grep -F 'writeStdioProfile(config, tunnelId, runtimeDir, command)' app/src/main/java/app/buddy/assistant/RuntimeProcessLauncher.java
+          grep -F 'commandAtWithDroidMcpRoots' app/src/main/java/app/buddy/assistant/RuntimeProcessLauncher.java
+          grep -F 'DROIDMCP_ROOT", "/root/droidmcp-root' app/src/main/java/app/buddy/assistant/RuntimeProcessLauncher.java
+          grep -F '/root/droidmcp-root/buddy' app/src/main/java/app/buddy/assistant/Linux.java
+          grep -F '/root/droidmcp-root/shared' app/src/main/java/app/buddy/assistant/Linux.java
+          test -f app/src/test/java/app/buddy/assistant/LinuxDroidMcpRootsTest.java
           grep -F 'tunnel_control_plane_api_key' app/src/main/java/app/buddy/assistant/ControlPlaneKeyActivity.java
           ! grep -F '"/system/bin/sh"' app/src/main/java/app/buddy/assistant/RuntimeProcessLauncher.java
           ! grep -F 'RUN_COMMAND' app/src/main/java/app/buddy/assistant/RuntimeProcessLauncher.java
