@@ -190,7 +190,7 @@ function readFileLines(args) {
         || !Number.isSafeInteger(end) || end < 0) {
       throw new Error("Line range must use a start of at least 1 and a non-negative end.");
     }
-    const lines = fs.readFileSync(fd, "utf8").split(/\\r?\\n/);
+    const lines = fs.readFileSync(fd, "utf8").split(/\r?\n/);
     const first = start - 1;
     if (first >= lines.length) throw new Error("Start line is beyond end of file.");
     const last = end === 0 ? lines.length : Math.min(end, lines.length);
@@ -200,7 +200,7 @@ function readFileLines(args) {
       start,
       end: last,
       totalLines: lines.length,
-      content: lines.slice(first, last).join("\\n")
+      content: lines.slice(first, last).join("\n")
     };
   } finally {
     fs.closeSync(fd);
