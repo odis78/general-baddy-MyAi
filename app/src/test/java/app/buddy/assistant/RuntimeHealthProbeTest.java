@@ -569,6 +569,23 @@ public class RuntimeHealthProbeTest {
         }
     }
 
+    @Test public void diagnosticsMarkMissingQueueAndDispatcherAsUnknown() throws Exception {
+        File dir = Files.createTempDirectory("buddy-missing-health-components-test").toFile();
+        String body = "{\"schema_version\":1,\"live\":true,\"ready\":true,\"components\":{}}";
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Thread responder = respondOnce(server, body);
+            File url = new File(dir, "health.url");
+            Files.write(url.toPath(), ("http://127.0.0.1:" + server.getLocalPort())
+                    .getBytes(StandardCharsets.UTF_8));
+            String diagnostic = RuntimeHealthProbe.diagnostics(url);
+            assertTrue(diagnostic.contains("queue=unknown"));
+            assertTrue(diagnostic.contains("dispatcher=unknown"));
+            responder.join(2000);
+        } finally {
+            new File(dir, "health.url").delete();
+            dir.delete();
+        }
+    }
     private Thread respondOnce(ServerSocket server, String body) {
         Thread responder = new Thread(() -> {
             try (Socket socket = server.accept()) {
