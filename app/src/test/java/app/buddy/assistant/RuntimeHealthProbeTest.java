@@ -549,11 +549,11 @@ public class RuntimeHealthProbeTest {
 
     @Test public void diagnosticsExposeBoundedQueueAndDispatcherState() throws Exception {
         File dir = Files.createTempDirectory("buddy-dispatcher-health-test").toFile();
-        String body = "{\\"schema_version\\":1,\\"live\\":true,\\"ready\\":true,\\"components\\":{"
-                + "\\"queue\\":{\\"status\\":\\"ok\\",\\"details\\":{\\"depth\\":2,\\"capacity\\":128,"
-                + "\\"utilization\\":0.015625,\\"backpressure_seconds\\":0.4}},"
-                + "\\"dispatcher\\":{\\"status\\":\\"ok\\",\\"details\\":{\\"active\\":1,\\"pool_limit\\":16,"
-                + "\\"oldest_active_age_seconds\\":12.5,\\"timeouts\\":0,\\"accepting\\":true}}}}";
+        String body = "{\"schema_version\":1,\"live\":true,\"ready\":true,\"components\":{"
+                + "\"queue\":{\"status\":\"ok\",\"details\":{\"depth\":2,\"capacity\":128,"
+                + "\"utilization\":0.015625,\"backpressure_seconds\":0.4}},"
+                + "\"dispatcher\":{\"status\":\"ok\",\"details\":{\"active\":1,\"pool_limit\":16,"
+                + "\"oldest_active_age_seconds\":12.5,\"timeouts\":0,\"accepting\":true}}}}";
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
             Thread responder = respondOnce(server, body);
             File url = new File(dir, "health.url");
