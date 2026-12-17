@@ -493,7 +493,7 @@ jobs:
           commands = [
               [sdkmanager, "--licenses"],
               [sdkmanager, "--channel=3", "--verbose", "--install", "platform-tools",
-               "emulators;latest", "system-images;android-37.0;default;arm64-v8a"],
+               "emulators;latest", "system-images;android-34;default;arm64-v8a"],
           ]
           with log.open("w", encoding="utf-8") as output:
               for command in commands:
@@ -517,7 +517,7 @@ jobs:
                               sys.exit(124)
           PY
           test -x "$ANDROID_HOME/emulators/latest/emulator"
-          test -d "$ANDROID_HOME/system-images/android-37.0/default/arm64-v8a"
+          test -d "$ANDROID_HOME/system-images/android-34/default/arm64-v8a"
           mkdir -p "$HOME/.android/avd"
           "$ANDROID_HOME/emulators/latest/emulator" -version | tee dist/emulator-version.txt
           sysctl -n kern.hv_support | tee dist/emulator-accel-check.txt
@@ -537,14 +537,14 @@ jobs:
           cat > "$AVD_HOME/buddy-ci-arm64.ini" <<EOF
           avd.ini.encoding=UTF-8
           path=$AVD_HOME/buddy-ci-arm64.avd
-          target=android-37.0
+          target=android-34
           EOF
           cat > "$AVD_HOME/buddy-ci-arm64.avd/config.ini" <<'EOF'
           AvdId=buddy-ci-arm64
-          avd.ini.displayname=Buddy CI ARM64 API 37
+          avd.ini.displayname=Buddy CI ARM64 API 34
           abi.type=arm64-v8a
-          image.sysdir.1=system-images/android-37.0/default/arm64-v8a/
-          target=android-37.0
+          image.sysdir.1=system-images/android-34/default/arm64-v8a/
+          target=android-34
           tag.id=default
           hw.cpu.arch=arm64
           hw.cpu.ncore=4
@@ -583,7 +583,7 @@ jobs:
             sleep 1
           done
           test "$BOOTED" = "1" || { tail -n 160 dist/emulator.log; exit 1; }
-          "$ADB" shell getprop ro.build.version.sdk | tr -d '\r' | grep -Fx "37"
+          "$ADB" shell getprop ro.build.version.sdk | tr -d '\r' | grep -Fx "34"
           "$ADB" shell settings put global window_animation_scale 0
           "$ADB" shell settings put global transition_animation_scale 0
           "$ADB" shell settings put global animator_duration_scale 0
