@@ -311,37 +311,87 @@ final class RuntimeHealthProbe {
     static String diagnostics(File urlFile) {
         int port = healthPort(urlFile);
         String transport = "unknown";
+        String mcpStatus = "unknown";
+        String mcpState = "unknown";
+        String mcpReason = "none";
+        String childState = "unknown";
+        String childGeneration = "unknown";
+        String evidence = "unknown";
+        String initializeState = "not-reported";
+        String serverDiscoverState = "not-reported";
+        String toolsState = "unknown";
         int toolCount = -1;
         String lastOk = "not yet";
         String lastAccepted = "not yet";
         String lastError = "none";
         String startupProbe = "not reported";
+        String controlStatus = "unknown";
+        String deliveryStatus = "unknown";
+        long acceptedCount = -1;
         try {
             JSONObject root = getHealthJson(urlFile, "/health?details=true");
             JSONObject components = root.optJSONObject("components");
             JSONObject mcp = components == null ? null : components.optJSONObject("mcp");
             JSONObject mcpDetails = mcp == null ? null : mcp.optJSONObject("details");
             JSONObject tools = mcpDetails == null ? null : mcpDetails.optJSONObject("tools_list");
+            if (mcp != null) {
+                mcpStatus = mcp.optString("status", "unknown");
+                mcpState = mcp.optString("state", "unknown");
+                mcpReason = mcp.optString("reason_code", "none");
+            }
             if (mcpDetails != null) {
                 transport = mcpDetails.optString("transport", "unknown");
+                childState = mcpDetails.optString("child_state", "unknown");
+                evidence = mcpDetails.optString("evidence", "unknown");
+                String generation = mcpDetails.optString("child_generation", "");
+                if (!generation.isEmpty()) childGeneration = generation.substring(0, Math.min(8, generation.length()));
                 JSONObject probe = mcpDetails.optJSONObject("startup_probe");
                 if (probe != null) startupProbe = probe.optString("state", "unknown");
+                JSONObject initialize = mcpDetails.optJSONObject("initialize");
+                if (initialize != null) {
+                    initializeState = initialize.optBoolean("ok", false) ? "ok"
+                            : initialize.optBoolean("limited", false) ? "limited" : "failed";
+                }
+                JSONObject discover = mcpDetails.optJSONObject("server_discover");
+                if (discover != null) {
+                    serverDiscoverState = discover.optBoolean("ok", false) ? "ok"
+                            : discover.optBoolean("limited", false) ? "limited" : "failed";
+                }
             }
             if (tools != null) {
                 toolCount = tools.optInt("retained_count", -1);
-                if ("http-streamable".equals(transport) && !tools.optBoolean("ok", false)) toolCount = -2;
+                boolean ok = tools.optBoolean("ok", false);
+                boolean partial = tools.optBoolean("partial", false);
+                boolean limited = tools.optBoolean("limited", false);
+                boolean complete = tools.optBoolean("complete", false);
+                if (ok && complete && !partial && !limited) {
+                    toolsState = toolCount == 0 ? "complete-empty" : "complete";
+                } else if (partial || limited) {
+                    toolsState = "partial";
+                } else if (!ok && "not_observed".equals(mcpState) && toolCount == 0) {
+                    toolsState = "not-observed";
+                } else if (!ok) {
+                    toolsState = "failed";
+                } else {
+                    toolsState = "incomplete";
+                }
+            } else if ("not_observed".equals(mcpState)) {
+                toolsState = "not-observed";
             }
 
             JSONObject control = components == null ? null : components.optJSONObject("control-plane");
             JSONObject controlDetails = control == null ? null : control.optJSONObject("details");
+            if (control != null) controlStatus = control.optString("status", "unknown");
             if (controlDetails != null) {
                 lastOk = controlDetails.optString("last_success", "not yet");
                 lastError = controlDetails.optString("last_error", "");
             }
             JSONObject delivery = components == null ? null : components.optJSONObject("response-delivery");
             JSONObject deliveryDetails = delivery == null ? null : delivery.optJSONObject("details");
+            if (delivery != null) deliveryStatus = delivery.optString("status", "unknown");
             if (deliveryDetails != null) {
                 lastAccepted = deliveryDetails.optString("last_accepted", "not yet");
+                acceptedCount = deliveryDetails.optLong("accepted", -1);
                 if (lastError.isEmpty()) lastError = deliveryDetails.optString("last_error", "");
             }
             if (lastError == null || lastError.trim().isEmpty()) lastError = "none";
@@ -349,11 +399,20 @@ final class RuntimeHealthProbe {
             lastError = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
         }
         if (lastError.length() > 140) lastError = lastError.substring(0, 140);
+        if (mcpReason.length() > 64) mcpReason = mcpReason.substring(0, 64);
         return "healthPort=" + (port > 0 ? port : "unknown")
                 + " · transport=" + transport
-                + " · tools=" + (toolCount == -2 ? "not-observed" : toolCount >= 0 ? toolCount : "unknown")
+                + " · mcp=" + mcpStatus + "/" + mcpState
+                + " · mcpReason=" + mcpReason
+                + " · child=" + childState + "/" + childGeneration
+                + " · evidence=" + evidence
+                + " · initialize=" + initializeState
+                + " · serverDiscover=" + serverDiscoverState
+                + " · tools=" + toolsState + ":" + (toolCount >= 0 ? toolCount : "unknown")
                 + " · startupProbe=" + startupProbe
+                + " · controlPlane=" + controlStatus
                 + " · lastOK=" + lastOk
+                + " · delivery=" + deliveryStatus + "/" + acceptedCount
                 + " · lastAccepted=" + lastAccepted
                 + " · lastError=" + lastError;
     }
