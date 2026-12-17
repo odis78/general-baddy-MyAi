@@ -39,3 +39,14 @@ jobs:
           BUDDY_KEY_ALIAS: diagnostic-only
           BUDDY_KEY_PASSWORD: diagnostic-only
         run: ./gradlew --no-daemon testGithubDebugUnitTest
+
+      - name: Preserve unit-test reports for diagnosis
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tunnel-health-unit-test-reports
+          path: |
+            app/build/reports/tests/testGithubDebugUnitTest/
+            app/build/test-results/testGithubDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 7
