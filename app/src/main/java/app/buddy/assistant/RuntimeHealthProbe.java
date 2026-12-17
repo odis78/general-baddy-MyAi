@@ -348,14 +348,17 @@ final class RuntimeHealthProbe {
                 JSONObject probe = mcpDetails.optJSONObject("startup_probe");
                 if (probe != null) startupProbe = probe.optString("state", "unknown");
                 JSONObject initialize = mcpDetails.optJSONObject("initialize");
-                if (initialize != null) {
-                    initializeState = initialize.optBoolean("ok", false) ? "ok"
-                            : initialize.optBoolean("limited", false) ? "limited" : "failed";
-                }
                 JSONObject discover = mcpDetails.optJSONObject("server_discover");
+                boolean modernDiscovery = discover != null && discover.optBoolean("ok", false);
                 if (discover != null) {
                     serverDiscoverState = discover.optBoolean("ok", false) ? "ok"
                             : discover.optBoolean("limited", false) ? "limited" : "failed";
+                }
+                if (initialize != null) {
+                    initializeState = initialize.optBoolean("ok", false) ? "ok"
+                            : initialize.optBoolean("limited", false) ? "limited"
+                            : modernDiscovery ? "not-used"
+                            : "not_observed".equals(mcpState) ? "not-observed" : "failed";
                 }
             }
             if (tools != null) {
