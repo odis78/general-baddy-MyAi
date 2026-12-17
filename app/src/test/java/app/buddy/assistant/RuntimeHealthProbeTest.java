@@ -206,11 +206,12 @@ public class RuntimeHealthProbeTest {
 
     @Test public void acceptsModernServerDiscoverAndCompleteToolsListFromSameChild() throws Exception {
         File dir = Files.createTempDirectory("buddy-modern-mcp-health-test").toFile();
-        String body = "{\"schema_version\":1,\"component\":\"mcp\",\"status\":\"ok\",\"state\":\"discovered\",\"limited\":false,"
-                + "\"details\":{\"transport\":\"stdio\",\"child_state\":\"running\",\"child_generation\":\"child-modern-1\",\"evidence\":\"same_child\","
+        String body = "{\"schema_version\":1,\"live\":true,\"ready\":true,\"components\":{"
+                + "\"mcp\":{\"status\":\"ok\",\"state\":\"discovered\",\"limited\":false,\"details\":{"
+                + "\"transport\":\"stdio\",\"child_state\":\"running\",\"child_generation\":\"child-modern-1\",\"evidence\":\"same_child\","
                 + "\"initialize\":{\"ok\":false,\"identity_complete\":false,\"limited\":false},"
                 + "\"server_discover\":{\"ok\":true,\"limited\":false,\"protocol_version\":\"2026-07-28\"},"
-                + "\"tools_list\":{\"ok\":true,\"complete\":true,\"partial\":false,\"limited\":false,\"retained_count\":2,\"tool_names\":[\"alpha\",\"beta\"]}}}";
+                + "\"tools_list\":{\"ok\":true,\"complete\":true,\"partial\":false,\"limited\":false,\"retained_count\":2,\"tool_names\":[\"alpha\",\"beta\"]}}}}}";
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
             Thread responder = respondOnce(server, body);
             File url = new File(dir, "health.url");
