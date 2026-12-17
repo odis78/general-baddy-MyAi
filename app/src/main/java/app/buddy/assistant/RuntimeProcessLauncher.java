@@ -192,7 +192,8 @@ final class RuntimeProcessLauncher {
         env.put("PROOT_LOADER", new File(binary.getParentFile(), "libproot-loader.so").getAbsolutePath());
         env.put("PROOT_TMP_DIR", prootTmp.getAbsolutePath());
         env.put("LD_LIBRARY_PATH", binary.getParentFile().getAbsolutePath());
-        env.put("MCP_STDIO_FAILURE_POLICY", "exit");
+        // Keep Tunnel Client v0.0.19 child supervision enabled. A failed optional stdio MCP child
+        // must be restarted independently, not terminate the entire tunnel and its healthy channels.
         // Credential values are handed over through one-shot FIFOs, never argv or environment.
         builder.redirectErrorStream(true);
         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(runtimeDir, "launcher.log")));
