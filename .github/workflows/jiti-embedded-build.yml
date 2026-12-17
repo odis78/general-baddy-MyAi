@@ -529,7 +529,7 @@ jobs:
             echo "Nested Hypervisor.framework unavailable; retain ARM64 emulator tests using QEMU software translation." | tee -a dist/emulator-accel-check.txt
           fi
       - name: Create and boot ARM64 Android API 37 emulator with hardware acceleration when available
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: |
           set -euo pipefail
           AVD_HOME="$RUNNER_TEMP/buddy-avd"
@@ -568,7 +568,8 @@ jobs:
           EMULATOR_PID=$!
           echo "$EMULATOR_PID" > dist/emulator.pid
           DEVICE_READY=0
-          for attempt in $(seq 1 90); do
+          # TCG software translation on nested ARM runners is slow; allow up to 10 minutes for ADB registration.
+          for attempt in $(seq 1 600); do
             if "$ADB" devices | grep -Eq '^emulator-[0-9]+[[:space:]]+device$'; then DEVICE_READY=1; break; fi
             if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then tail -n 160 dist/emulator.log; exit 1; fi
             sleep 2
