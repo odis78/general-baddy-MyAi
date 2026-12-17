@@ -328,6 +328,8 @@ final class RuntimeHealthProbe {
         String controlStatus = "unknown";
         String deliveryStatus = "unknown";
         long acceptedCount = -1;
+        String queueState = "unknown";
+        String dispatcherState = "unknown";
         try {
             JSONObject root = getHealthJson(urlFile, "/health?details=true");
             JSONObject components = root.optJSONObject("components");
@@ -397,6 +399,24 @@ final class RuntimeHealthProbe {
                 acceptedCount = deliveryDetails.optLong("accepted", -1);
                 if (lastError.isEmpty()) lastError = deliveryDetails.optString("last_error", "");
             }
+            JSONObject queue = components == null ? null : components.optJSONObject("queue");
+            JSONObject queueDetails = queue == null ? null : queue.optJSONObject("details");
+            if (queueDetails != null) {
+                queueState = queueDetails.optInt("depth", -1) + "/" + queueDetails.optInt("capacity", -1)
+                        + "@" + String.format(java.util.Locale.ROOT, "%.3f", queueDetails.optDouble("utilization", -1))
+                        + "/backpressure=" + String.format(java.util.Locale.ROOT, "%.1f",
+                        queueDetails.optDouble("backpressure_seconds", -1)) + "s";
+            }
+            JSONObject dispatcher = components == null ? null : components.optJSONObject("dispatcher");
+            JSONObject dispatcherDetails = dispatcher == null ? null : dispatcher.optJSONObject("details");
+            if (dispatcherDetails != null) {
+                dispatcherState = dispatcherDetails.optLong("active", -1) + "/"
+                        + dispatcherDetails.optInt("pool_limit", -1) + "/oldest="
+                        + String.format(java.util.Locale.ROOT, "%.1f",
+                        dispatcherDetails.optDouble("oldest_active_age_seconds", -1)) + "s/timeouts="
+                        + dispatcherDetails.optLong("timeouts", -1) + "/accepting="
+                        + dispatcherDetails.optBoolean("accepting", false);
+            }
             if (lastError == null || lastError.trim().isEmpty()) lastError = "none";
         } catch (Exception e) {
             lastError = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
@@ -417,6 +437,8 @@ final class RuntimeHealthProbe {
                 + " · lastOK=" + lastOk
                 + " · delivery=" + deliveryStatus + "/" + acceptedCount
                 + " · lastAccepted=" + lastAccepted
+                + " · queue=" + queueState
+                + " · dispatcher=" + dispatcherState
                 + " · lastError=" + lastError;
     }
 
