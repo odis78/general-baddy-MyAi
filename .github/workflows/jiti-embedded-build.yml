@@ -528,7 +528,7 @@ jobs:
             echo "off" > dist/emulator-accel-mode.txt
             echo "Nested Hypervisor.framework unavailable; retain ARM64 emulator tests using QEMU software translation." | tee -a dist/emulator-accel-check.txt
           fi
-      - name: Create and boot ARM64 Android API 37 emulator with hardware acceleration when available
+      - name: Create and boot ARM64 Android API 34 emulator with hardware acceleration when available
         timeout-minutes: 45
         run: |
           set -euo pipefail
