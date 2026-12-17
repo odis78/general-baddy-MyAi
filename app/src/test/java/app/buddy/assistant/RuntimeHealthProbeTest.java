@@ -547,6 +547,28 @@ public class RuntimeHealthProbeTest {
         }
     }
 
+    @Test public void diagnosticsExposeBoundedQueueAndDispatcherState() throws Exception {
+        File dir = Files.createTempDirectory("buddy-dispatcher-health-test").toFile();
+        String body = "{\\"schema_version\\":1,\\"live\\":true,\\"ready\\":true,\\"components\\":{"
+                + "\\"queue\\":{\\"status\\":\\"ok\\",\\"details\\":{\\"depth\\":2,\\"capacity\\":128,"
+                + "\\"utilization\\":0.015625,\\"backpressure_seconds\\":0.4}},"
+                + "\\"dispatcher\\":{\\"status\\":\\"ok\\",\\"details\\":{\\"active\\":1,\\"pool_limit\\":16,"
+                + "\\"oldest_active_age_seconds\\":12.5,\\"timeouts\\":0,\\"accepting\\":true}}}}";
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Thread responder = respondOnce(server, body);
+            File url = new File(dir, "health.url");
+            Files.write(url.toPath(), ("http://127.0.0.1:" + server.getLocalPort())
+                    .getBytes(StandardCharsets.UTF_8));
+            String diagnostic = RuntimeHealthProbe.diagnostics(url);
+            assertTrue(diagnostic.contains("queue=2/128@0.016/backpressure=0.4s"));
+            assertTrue(diagnostic.contains("dispatcher=1/16/oldest=12.5s/timeouts=0/accepting=true"));
+            responder.join(2000);
+        } finally {
+            new File(dir, "health.url").delete();
+            dir.delete();
+        }
+    }
+
     private Thread respondOnce(ServerSocket server, String body) {
         Thread responder = new Thread(() -> {
             try (Socket socket = server.accept()) {
