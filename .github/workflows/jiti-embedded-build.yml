@@ -1,4 +1,5 @@
 name: Buddy 2.7.9 embedded JITI runtime
+# CI trigger recovery: comment-only push; no application source or workflow behavior changed.
 
 on:
   push:
