@@ -6,6 +6,7 @@ on:
       - feature/buddy-control-center-2.7.2
       - feature/jiti-tunnel-stability-20261213
       - feature/jiti-tunnels-recovery-20261214
+      - release/buddy-2.7.8-431-candidate-20261217
   workflow_dispatch:
 
 permissions:
@@ -392,8 +393,8 @@ jobs:
           BADGING="$("$TOOLS/aapt" dump badging "$APK")"
           printf '%s\n' "$BADGING" | grep -F "package: name='app.buddy.assistant.internal'"
           VERSION_CODE="$(printf '%s\n' "$BADGING" | sed -nE "s/.*versionCode='([0-9]+)'.*/\\1/p" | head -n 1)"
-          test -n "$VERSION_CODE" && test "$VERSION_CODE" -gt 428 || {
-            echo "::error::Release versionCode must be greater than installed baseline 428"
+          test -n "$VERSION_CODE" && test "$VERSION_CODE" -gt 430 || {
+            echo "::error::Release versionCode must be greater than installed baseline 430"
             exit 1
           }
           "$TOOLS/apksigner" verify --verbose "$APK"
@@ -464,7 +465,7 @@ jobs:
           name: buddy-control-center-apk
           path: previous-dist
           repository: ${{ github.repository }}
-          run-id: 49250506274
+          run-id: 49713595746
           github-token: ${{ github.token }}
       - name: Verify Apple Silicon runner and signed APK artifacts
         run: |
@@ -603,7 +604,7 @@ jobs:
           "$ADB" install dist/buddy-control-center-release-androidTest.apk
           INSTRUMENTATION="$("$ADB" shell pm list instrumentation | sed -nE 's/^instrumentation:([^[:space:]]+).*target=app\.buddy\.assistant\.internal.*/\1/p' | tr -d '\r' | head -n 1)"
           test -n "$INSTRUMENTATION" || { "$ADB" shell pm list instrumentation; exit 1; }
-          "$ADB" shell dumpsys package app.buddy.assistant.internal | grep -E 'versionCode=428|versionName=2.7.5'
+          "$ADB" shell dumpsys package app.buddy.assistant.internal | grep -E 'versionCode=431|versionName=2.7.8'
           "$ADB" shell am instrument -w -r -e class 'app.buddy.assistant.UpgradeDataPersistenceTest#seedMarker' "$INSTRUMENTATION" \
             | tee dist/upgrade-seed-results.txt
           grep -E 'OK \(1 test\)' dist/upgrade-seed-results.txt
