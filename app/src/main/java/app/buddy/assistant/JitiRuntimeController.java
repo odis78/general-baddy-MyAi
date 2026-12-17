@@ -362,7 +362,18 @@ public final class JitiRuntimeController {
             }
         }
         RuntimeSnapshot before = store.snapshot(id);
-        if (before != null && before.status == ComponentStatus.READY) return true;
+        // A persisted READY snapshot is only a cache. Never let it bypass live process
+        // identity, health, MCP discovery and accepted-delivery checks.
+        if (before != null && before.status == ComponentStatus.READY) {
+            File health = new File(runtimeDir, "health.url");
+            boolean identityVerified = readOwnedIdentity(runtimeDir, config) != null;
+            boolean liveReady = RuntimeHealthProbe.isReady(health);
+            boolean mcpDiscovered = RuntimeHealthProbe.isMcpDiscovered(health, expectedTools);
+            boolean remoteAccepted = RuntimeHealthProbe.isRemoteConnected(health, expectedTools);
+            if (isCachedReadySnapshotTrusted(before, identityVerified, liveReady, mcpDiscovered, remoteAccepted)) {
+                return true;
+            }
+        }
         if (readOwnedIdentity(runtimeDir, config) != null) {
             boolean ready = awaitReady(id, runtimeDir, expectedTools, listener);
             if (!ready) {
@@ -423,6 +434,13 @@ public final class JitiRuntimeController {
                     .recordFailure(error.getClass().getSimpleName(), System.currentTimeMillis());
             return false;
         }
+    }
+
+    static boolean isCachedReadySnapshotTrusted(RuntimeSnapshot snapshot, boolean identityVerified,
+                                                  boolean liveReady, boolean mcpDiscovered,
+                                                  boolean remoteAccepted) {
+        return snapshot != null && snapshot.status == ComponentStatus.READY
+                && identityVerified && liveReady && mcpDiscovered && remoteAccepted;
     }
 
     private boolean awaitReady(String id, File runtimeDir, int expectedTools, Listener listener) {
