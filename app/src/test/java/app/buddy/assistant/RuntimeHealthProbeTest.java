@@ -204,6 +204,25 @@ public class RuntimeHealthProbeTest {
         }
     }
 
+    @Test public void acceptsModernServerDiscoverAndCompleteToolsListFromSameChild() throws Exception {
+        File dir = Files.createTempDirectory("buddy-modern-mcp-health-test").toFile();
+        String body = "{\"schema_version\":1,\"component\":\"mcp\",\"status\":\"ok\",\"state\":\"discovered\",\"limited\":false,"
+                + "\"details\":{\"transport\":\"stdio\",\"child_state\":\"running\",\"child_generation\":\"child-modern-1\",\"evidence\":\"same_child\","
+                + "\"initialize\":{\"ok\":false,\"identity_complete\":false,\"limited\":false},"
+                + "\"server_discover\":{\"ok\":true,\"limited\":false,\"protocol_version\":\"2026-07-28\"},"
+                + "\"tools_list\":{\"ok\":true,\"complete\":true,\"partial\":false,\"limited\":false,\"retained_count\":2,\"tool_names\":[\"alpha\",\"beta\"]}}}";
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Thread responder = respondOnce(server, body);
+            File url = new File(dir, "health.url");
+            Files.write(url.toPath(), ("http://127.0.0.1:" + server.getLocalPort()).getBytes(StandardCharsets.UTF_8));
+            assertTrue(RuntimeHealthProbe.isMcpDiscovered(url, 2));
+            responder.join(2000);
+        } finally {
+            new File(dir, "health.url").delete();
+            dir.delete();
+        }
+    }
+
     @Test public void requiresAtLeastOneToolWhenNoExactCountIsRequested() throws Exception {
         File dir = Files.createTempDirectory("buddy-mcp-health-test").toFile();
         String body = "{\"schema_version\":1,\"component\":\"mcp\",\"status\":\"ok\",\"state\":\"discovered\",\"limited\":false,"
@@ -343,7 +362,12 @@ public class RuntimeHealthProbeTest {
             String summary = RuntimeHealthProbe.diagnostics(url);
             assertTrue(summary.contains("healthPort=" + server.getLocalPort()));
             assertTrue(summary.contains("transport=stdio"));
-            assertTrue(summary.contains("tools=2"));
+            assertTrue(summary.contains("mcp=ok/discovered"));
+            assertTrue(summary.contains("child=running/child-1"));
+            assertTrue(summary.contains("evidence=same_child"));
+            assertTrue(summary.contains("tools=complete:2"));
+            assertTrue(summary.contains("controlPlane=ok"));
+            assertTrue(summary.contains("delivery=ok/1"));
             assertTrue(summary.contains("lastOK=" + now));
             assertTrue(summary.contains("lastAccepted=" + now));
             responder.join(2000);
@@ -353,6 +377,40 @@ public class RuntimeHealthProbeTest {
         }
     }
 
+
+    @Test public void diagnosticsDistinguishUnobservedToolsFromSuccessfulEmptyCatalog() throws Exception {
+        File dir = Files.createTempDirectory("buddy-stdio-discovery-state-test").toFile();
+        String unobserved = "{\"schema_version\":1,\"live\":true,\"ready\":true,\"components\":{"
+                + "\"mcp\":{\"status\":\"unknown\",\"state\":\"not_observed\",\"limited\":false,\"details\":{"
+                + "\"transport\":\"stdio\",\"child_state\":\"running\",\"child_generation\":\"child-1\",\"evidence\":\"same_child\","
+                + "\"tools_list\":{\"ok\":false,\"complete\":false,\"partial\":false,\"limited\":false,\"retained_count\":0,\"tool_names\":[]}}}}}";
+        String empty = "{\"schema_version\":1,\"live\":true,\"ready\":true,\"components\":{"
+                + "\"mcp\":{\"status\":\"ok\",\"state\":\"discovered\",\"limited\":false,\"details\":{"
+                + "\"transport\":\"stdio\",\"child_state\":\"running\",\"child_generation\":\"child-2\",\"evidence\":\"same_child\","
+                + "\"initialize\":{\"ok\":true,\"identity_complete\":true,\"limited\":false},"
+                + "\"tools_list\":{\"ok\":true,\"complete\":true,\"partial\":false,\"limited\":false,\"retained_count\":0,\"tool_names\":[]}}}}}";
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Thread responder = respondOnce(server, unobserved);
+            File url = new File(dir, "health.url");
+            Files.write(url.toPath(), ("http://127.0.0.1:" + server.getLocalPort()).getBytes(StandardCharsets.UTF_8));
+            String summary = RuntimeHealthProbe.diagnostics(url);
+            assertTrue(summary.contains("mcp=unknown/not_observed"));
+            assertTrue(summary.contains("tools=not-observed:0"));
+            responder.join(2000);
+        }
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Thread responder = respondOnce(server, empty);
+            File url = new File(dir, "health.url");
+            Files.write(url.toPath(), ("http://127.0.0.1:" + server.getLocalPort()).getBytes(StandardCharsets.UTF_8));
+            String summary = RuntimeHealthProbe.diagnostics(url);
+            assertTrue(summary.contains("mcp=ok/discovered"));
+            assertTrue(summary.contains("tools=complete-empty:0"));
+            responder.join(2000);
+        } finally {
+            new File(dir, "health.url").delete();
+            dir.delete();
+        }
+    }
 
     @Test public void acceptsHttpStreamableMainChannelAfterSuccessfulStartupProbe() throws Exception {
         File dir = Files.createTempDirectory("buddy-http-mcp-health-test").toFile();
