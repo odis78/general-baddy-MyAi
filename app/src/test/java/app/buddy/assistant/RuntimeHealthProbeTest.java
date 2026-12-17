@@ -197,9 +197,6 @@ public class RuntimeHealthProbeTest {
             File url = new File(dir, "health.url");
             Files.write(url.toPath(), ("http://127.0.0.1:" + server.getLocalPort()).getBytes(StandardCharsets.UTF_8));
             assertTrue(RuntimeHealthProbe.isMcpDiscovered(url, 2));
-            String summary = RuntimeHealthProbe.diagnostics(url);
-            assertTrue(summary.contains("serverDiscover=ok"));
-            assertTrue(summary.contains("initialize=not-used"));
             responder.join(2000);
         } finally {
             new File(dir, "health.url").delete();
@@ -219,6 +216,15 @@ public class RuntimeHealthProbeTest {
             File url = new File(dir, "health.url");
             Files.write(url.toPath(), ("http://127.0.0.1:" + server.getLocalPort()).getBytes(StandardCharsets.UTF_8));
             assertTrue(RuntimeHealthProbe.isMcpDiscovered(url, 2));
+            responder.join(2000);
+        }
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Thread responder = respondOnce(server, body);
+            File url = new File(dir, "health.url");
+            Files.write(url.toPath(), ("http://127.0.0.1:" + server.getLocalPort()).getBytes(StandardCharsets.UTF_8));
+            String summary = RuntimeHealthProbe.diagnostics(url);
+            assertTrue(summary.contains("serverDiscover=ok"));
+            assertTrue(summary.contains("initialize=not-used"));
             responder.join(2000);
         } finally {
             new File(dir, "health.url").delete();
