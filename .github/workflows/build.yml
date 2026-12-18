@@ -21,12 +21,75 @@ jobs:
       - name: Test DroidMCP read, line-range, metadata and path-safety tools
         run: node linux/test/droidmcp-filesystem.test.mjs
 
+  tunnel-client-runtime:
+    name: Build pinned Tunnel Client 0.0.19 Android ARM64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: openai/tunnel-client
+          ref: 01d67bb4da0d8359b808b4761f8db171ab682cd7
+          path: tunnel-client
+      - name: Apply audited runtime hardening patch
+        run: python3 scripts/patch_tunnel_client_runtime.py tunnel-client
+      - name: Install pinned Android NDK
+        run: |
+          set -euo pipefail
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" >/dev/null
+          set -o pipefail
+          test -x "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang"
+      - name: Cross-compile and verify Android ARM64 runtime
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          docker run --rm --cap-drop=SYS_PTRACE \
+            -v "$PWD/tunnel-client:/src" \
+            -v "$PWD/dist:/out" \
+            -v "$ANDROID_HOME/ndk/27.2.12479018:/ndk:ro" \
+            -w /src golang:1.27.3 sh -c '
+              set -eux
+              export CGO_ENABLED=1 GOOS=android GOARCH=arm64
+              export CC=/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang
+              go test -mod=readonly -c -o /out/client-runtime.test ./cmd/client-runtime
+              go build -mod=readonly -trimpath -buildvcs=false \
+                -ldflags "-X github.com/openai/tunnel-client/pkg/version.Flavor=runtime -X github.com/openai/tunnel-client/pkg/version.GitSHA=01d67bb4da0d8359b808b4761f8db171ab682cd7 -X github.com/openai/tunnel-client/pkg/version.BuildFlags=-trimpath,-buildvcs=false" \
+                -o /out/tunnel-client-runtime ./cmd/client-runtime
+            '
+          file dist/tunnel-client-runtime
+          readelf -h dist/tunnel-client-runtime | grep -E 'Class:.*ELF64|Machine:.*AArch64'
+          readelf -l dist/tunnel-client-runtime | grep -F '/system/bin/linker64'
+          readelf -d dist/tunnel-client-runtime | grep -F 'Shared library: [libc.so]'
+          ! readelf -d dist/tunnel-client-runtime | grep -E 'libc\.so\.6|libpthread\.so|ld-linux|/usr/lib/'
+          test -x dist/tunnel-client-runtime
+          echo '233d63e32c7af485fe7697715d98c4c035a8bf31a66ad42d2f9e74ad37ce7c3c  dist/tunnel-client-runtime' | sha256sum --check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tunnel-client-0.0.19-android-arm64
+          path: dist/tunnel-client-runtime
+          if-no-files-found: error
+
   apk:
+    needs: [tunnel-client-runtime]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: true # proot and libandroid-shmem (third_party/)
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v4
+        with:
+          name: tunnel-client-0.0.19-android-arm64
+          path: dist
+
+      - name: Stage and verify pinned Tunnel Client in Android native libraries
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          echo '233d63e32c7af485fe7697715d98c4c035a8bf31a66ad42d2f9e74ad37ce7c3c  dist/tunnel-client-runtime' | sha256sum --check
+          cp dist/tunnel-client-runtime app/src/main/jniLibs/arm64-v8a/libtunnel-client.so
+          chmod 755 app/src/main/jniLibs/arm64-v8a/libtunnel-client.so
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
@@ -54,6 +117,15 @@ jobs:
 
       # github: the release here. fdroid: F-Droid builds it from this source too, and ships this signed copy when its
       # own build comes out identical (reproducible builds), so users can switch between the two.
+      - name: Verify packaged Tunnel Client in both APKs
+        run: |
+          set -euo pipefail
+          expected=233d63e32c7af485fe7697715d98c4c035a8bf31a66ad42d2f9e74ad37ce7c3c
+          for apk in app/build/outputs/apk/github/release/*.apk app/build/outputs/apk/fdroid/release/*.apk; do
+            actual="$(unzip -p "$apk" lib/arm64-v8a/libtunnel-client.so | sha256sum | cut -d ' ' -f1)"
+            test "$actual" = "$expected" || { echo "::error::Pinned Tunnel Client missing or mismatched in $apk"; exit 1; }
+          done
+
       - name: Build release APKs (GitHub and F-Droid)
         env:
           BUDDY_KEYSTORE_PASSWORD: ${{ secrets.BUDDY_KEYSTORE_PASSWORD }}
@@ -105,6 +177,19 @@ jobs:
           submodules: true
           path: rebuild-check # a second copy at another path, as F-Droid's build machine would have
 
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v4
+        with:
+          name: tunnel-client-0.0.19-android-arm64
+          path: rebuild-check/dist
+
+      - name: Stage pinned Tunnel Client for F-Droid reproducibility build
+        run: |
+          set -euo pipefail
+          mkdir -p rebuild-check/app/src/main/jniLibs/arm64-v8a
+          echo '233d63e32c7af485fe7697715d98c4c035a8bf31a66ad42d2f9e74ad37ce7c3c  rebuild-check/dist/tunnel-client-runtime' | sha256sum --check
+          cp rebuild-check/dist/tunnel-client-runtime rebuild-check/app/src/main/jniLibs/arm64-v8a/libtunnel-client.so
+          chmod 755 rebuild-check/app/src/main/jniLibs/arm64-v8a/libtunnel-client.so
+
       - name: Check the F-Droid APK is reproducible
         run: |
           pip install --quiet apksigcopier
@@ -113,5 +198,7 @@ jobs:
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" native/build.sh
           env -u BUDDY_KEYSTORE ./gradlew --no-daemon assembleFdroidRelease
           unsigned=$(find app/build/outputs/apk/fdroid/release -name '*.apk' | head -1)
+          actual="$(unzip -p "$unsigned" lib/arm64-v8a/libtunnel-client.so | sha256sum | cut -d ' ' -f1)"
+          test "$actual" = "233d63e32c7af485fe7697715d98c4c035a8bf31a66ad42d2f9e74ad37ce7c3c"
           apksigcopier compare --unsigned "$FDROID_APK" "$unsigned"
           echo "The F-Droid APK is reproducible"
