@@ -2761,7 +2761,9 @@ final class Tools {
      * has a display, the app it works in is unknown (null), never the user's.
      */
     private boolean ownDisplay() {
-        return background() || Background.onFor(svc, screenKey());
+        // An explicitly selected physical-screen call must evaluate the real foreground app,
+        // not the app currently shown on this chat's hidden display.
+        return background() || (Background.onFor(svc, screenKey()) && !Boolean.TRUE.equals(USER_SCREEN.get()));
     }
 
     private String frontName() {
