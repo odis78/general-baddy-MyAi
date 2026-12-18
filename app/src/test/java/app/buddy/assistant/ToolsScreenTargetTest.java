@@ -11,6 +11,10 @@ public final class ToolsScreenTargetTest {
         assertTrue(Tools.usesUserScreen("scroll", new JSONObject().put("screen", "USER")));
         assertTrue(Tools.usesUserScreen("open_app", new JSONObject().put("screen", "user")));
         assertTrue(Tools.usesUserScreen("do_steps", new JSONObject().put("screen", "user")));
+        assertTrue(Tools.usesUserScreen("type_text", new JSONObject().put("screen", "user")));
+        assertTrue(Tools.usesUserScreen("press", new JSONObject().put("screen", "user")));
+        assertTrue(Tools.usesUserScreen("point_out", new JSONObject().put("screen", "user")));
+        assertTrue(Tools.usesUserScreen("routine", new JSONObject().put("screen", "user")));
         assertFalse(Tools.usesUserScreen("tap", new JSONObject()));
         assertFalse(Tools.usesUserScreen("tap", new JSONObject().put("screen", "own")));
         assertFalse(Tools.usesUserScreen("phone_shell", new JSONObject().put("screen", "user")));
