@@ -437,9 +437,9 @@ final class Tools {
         // Explicit opt-in target: keep the existing hidden-screen default, but let a caller target
         // the physical phone screen for a single call by passing screen="user".
         for (int i = 0; i < t.length(); i++) {
-            JSONObject item = t.optJSONObject(i);
-            if (item == null || !USER_SCREEN_ACTIONS.contains(item.optString("name", ""))) continue;
-            JSONObject schema = item.optJSONObject("inputSchema");
+            JSONObject toolEntry = t.optJSONObject(i);
+            if (toolEntry == null || !USER_SCREEN_ACTIONS.contains(toolEntry.optString("name", ""))) continue;
+            JSONObject schema = toolEntry.optJSONObject("inputSchema");
             JSONObject properties = schema == null ? null : schema.optJSONObject("properties");
             if (properties != null && !properties.has("screen")) {
                 properties.put("screen", strProp("Optional target: \"own\" (default) or \"user\" for the physical phone screen. "
