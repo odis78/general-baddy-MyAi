@@ -140,8 +140,8 @@ jobs:
           apksigner_path="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$apksigner_path"
           cert_output="$("$apksigner_path" verify --print-certs "$apk")"
-          printf '%s\\n' "$cert_output"
-          printf '%s\\n' "$cert_output" | grep -F 'V2 Signer: certificate SHA-256 digest: b57f1c4999cae26a97c7cc311330786184fea06722de18cb8df2ec4e34656f71'
+          printf '%s\n' "$cert_output"
+          printf '%s\n' "$cert_output" | grep -F 'V2 Signer: certificate SHA-256 digest: b57f1c4999cae26a97c7cc311330786184fea06722de18cb8df2ec4e34656f71'
 
       - name: Verify packaged Tunnel Client in both APKs
         run: |
