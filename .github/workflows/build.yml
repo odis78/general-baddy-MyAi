@@ -98,6 +98,14 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
 
+      - name: Run Android debug unit tests
+        env:
+          BUDDY_KEYSTORE: /tmp/diagnostic-not-used.jks
+          BUDDY_KEYSTORE_PASSWORD: diagnostic-only
+          BUDDY_KEY_ALIAS: diagnostic-only
+          BUDDY_KEY_PASSWORD: diagnostic-only
+        run: ./gradlew --no-daemon testGithubDebugUnitTest
+
       # proot, talloc, libandroid-shmem and the pty helper, from source with a fixed NDK
       - name: Build native libraries
         run: |
@@ -123,6 +131,15 @@ jobs:
           BUDDY_KEY_ALIAS: ${{ secrets.BUDDY_KEY_ALIAS }}
           BUDDY_KEY_PASSWORD: ${{ secrets.BUDDY_KEY_PASSWORD }}
         run: ./gradlew --no-daemon assembleGithubRelease assembleFdroidRelease
+
+      - name: Verify permanent project signing identity
+        run: |
+          set -euo pipefail
+          apk=$(find app/build/outputs/apk/github/release -name '*.apk' | head -1)
+          test -n "$apk"
+          apksigner_path="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$apksigner_path"
+          "$apksigner_path" verify --print-certs "$apk" | grep -F 'Signer #1 certificate SHA-256 digest: b57f1c4999cae26a97c7cc311330786184fea06722de18cb8df2ec4e34656f71'
 
       - name: Verify packaged Tunnel Client in both APKs
         run: |
