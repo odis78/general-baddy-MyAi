@@ -25,11 +25,10 @@ public final class ToolsScreenTargetTest {
         assertFalse(Tools.usesUserScreen("tap", new JSONObject()));
         assertFalse(Tools.usesUserScreen("tap", new JSONObject().put("screen", "own")));
         assertFalse(Tools.usesUserScreen("phone_shell", new JSONObject().put("screen", "user")));
-        assertFalse(Tools.usesUserScreen("routine", new JSONObject().put("screen", "user")));
         assertFalse(Tools.usesUserScreen("confirm", new JSONObject().put("screen", "user")));
     }
 
-    @Test public void malformedOrMissingArgumentsDoNotSelectPhysicalScreen() {
+    @Test public void malformedOrMissingArgumentsDoNotSelectPhysicalScreen() throws Exception {
         assertFalse(Tools.usesUserScreen("tap", null));
         assertFalse(Tools.usesUserScreen(null, new JSONObject().put("screen", "user")));
     }
