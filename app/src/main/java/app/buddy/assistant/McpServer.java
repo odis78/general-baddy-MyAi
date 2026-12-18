@@ -40,7 +40,7 @@ final class McpServer {
             + "never reuse element ids across targets. "
             + "Prefer read_screen over screenshot; use screenshot for images, maps, games and other drawn content. "
             + "Tap a text field before type_text, and use the app's send button rather than assuming Enter sends. "
-            + "Use open_app to switch apps. Buddy's own screens require the user's existing \\"Let agents tap Buddy's screens\\" preference; protected settings, keys, permissions and approval surfaces remain blocked. Never work around BLOCKED. "
+            + "Use open_app to switch apps. Buddy's own screens require the user's existing \"Let agents tap Buddy's screens\" preference; protected settings, keys, permissions and approval surfaces remain blocked. Never work around BLOCKED. "
             + "Call confirm with the exact text or action before anything outward-facing "
             + "or hard to undo (sending, posting, buying, paying, deleting, changing settings); Buddy also stops on such "
             + "buttons itself until the user approves. Use ask when the user has to choose or do a step themselves; "
