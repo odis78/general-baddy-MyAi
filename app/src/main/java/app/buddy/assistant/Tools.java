@@ -442,8 +442,8 @@ final class Tools {
             JSONObject schema = item.optJSONObject("inputSchema");
             JSONObject properties = schema == null ? null : schema.optJSONObject("properties");
             if (properties != null && !properties.has("screen")) {
-                properties.put("screen", strProp("Optional target: \\"own\\" (default) or \\"user\\" for the physical phone screen. "
-                        + "Use \\"user\\" only when the user explicitly asked you to operate the visible phone screen."));
+                properties.put("screen", strProp("Optional target: \"own\" (default) or \"user\" for the physical phone screen. "
+                        + "Use \"user\" only when the user explicitly asked you to operate the visible phone screen."));
             }
         }
         return t;
@@ -1360,9 +1360,9 @@ final class Tools {
         if (background()) sb.append("This is " + (Background.outside(screenKey()) ? "your" : "the chat's") + " background screen: the user doesn't see it and keeps using their "
                 + "phone meanwhile. It starts empty; open_app and open_url put an app on it. To see what the user is "
                 + "looking at instead (read only), call read_screen with screen \"user\".\n");
-        else if (Boolean.TRUE.equals(USER_SCREEN.get())) sb.append("This is the user's real phone screen. To act on it, pass screen \\"user\\" "
+        else if (Boolean.TRUE.equals(USER_SCREEN.get())) sb.append("This is the user's real phone screen. To act on it, pass screen \"user\" "
                 + "on each screen-action call; otherwise actions use your own background screen. Element ids from this read "
-                + "are valid only for a call that also passes screen \\"user\\".\n");
+                + "are valid only for a call that also passes screen \"user\".\n");
         synchronized (lock) {
             for (AccessibilityNodeInfo n : lastNodes) n.recycle();
             lastNodes.clear();
