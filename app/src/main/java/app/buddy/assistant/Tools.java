@@ -66,9 +66,9 @@ final class Tools {
                         + "Call this first and after every action to see the result. Element ids are only valid until the next read_screen. "
                         + "Elements can also show a field's error, its hint, a heading, a tooltip or a pane title; \"(covered by ...)\" means "
                         + "a tap there would land on something else. A toast that just showed is listed at the end.",
-                props().put("screen", strProp("Only in background mode, where you work on a hidden screen of your own: "
-                        + "\"own\" (the default) reads that screen; \"user\" reads the user's real screen instead, read only, "
-                        + "e.g. when they ask about what they're looking at. Taps and typing always go to your own screen."))));
+                props().put("screen", strProp("Optional target: "
+                        + "\"own\" (the default) reads that screen; \"user\" selects the user's physical phone screen. For screen actions, pass screen=\"user\" on that action too; "
+                        + "without it, actions stay on the chat's own screen. Buddy keeps its approval, pause and protected-screen checks."))));
         t.put(tool("tap",
                 "Tap an element (by id from the last read_screen) or a screen coordinate in pixels. The result says NOTHING CHANGED "
                         + "when the screen reads the same afterwards, and an element under another window isn't tapped.",
@@ -434,6 +434,18 @@ final class Tools {
                 "package"));
         PhoneTools.list(t); // the clipboard, alarms, sharing, Downloads, status, camera, location
         if (Browser.available(svc)) BrowserTools.list(t); // the background browser (Settings)
+        // Explicit opt-in target: keep the existing hidden-screen default, but let a caller target
+        // the physical phone screen for a single call by passing screen="user".
+        for (int i = 0; i < t.length(); i++) {
+            JSONObject item = t.optJSONObject(i);
+            if (item == null || !USER_SCREEN_ACTIONS.contains(item.optString("name", ""))) continue;
+            JSONObject schema = item.optJSONObject("inputSchema");
+            JSONObject properties = schema == null ? null : schema.optJSONObject("properties");
+            if (properties != null && !properties.has("screen")) {
+                properties.put("screen", strProp("Optional target: \\"own\\" (default) or \\"user\\" for the physical phone screen. "
+                        + "Use \\"user\\" only when the user explicitly asked you to operate the visible phone screen."));
+            }
+        }
         return t;
     }
 
@@ -629,7 +641,7 @@ final class Tools {
         // a chat in background mode works on a display of its own: it needs no unlocked screen and no turn at it; so
         // do sessions outside Buddy when the user switched that on
         // a background chat may look at the user's real screen (read only): no hidden screen, no helper, no adb
-        boolean userScreen = ("read_screen".equals(name) || "screenshot".equals(name)) && "user".equals(a.optString("screen"));
+        boolean userScreen = usesUserScreen(name, a);
         // a lite chat has no "screen" choice (small models mixed the two up): while its own screen is still empty,
         // a look at "the screen" can only mean the user's ("what's on my screen?")
         if (!userScreen && ("read_screen".equals(name) || "screenshot".equals(name)) && Lite.caller(svc) != null
@@ -1051,6 +1063,17 @@ final class Tools {
             "read_screen", "tap", "long_press", "type_text", "scroll", "swipe", "press", "open_app", "open_url",
             "screenshot", "point_out", "wait_for", "do_steps", "collect", "find", "routine"));
 
+    /** Screen tools that may explicitly target the visible physical phone instead of a hidden chat display. */
+    private static final java.util.Set<String> USER_SCREEN_ACTIONS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "read_screen", "screenshot", "tap", "long_press", "type_text", "scroll", "swipe", "press",
+            "open_app", "open_url", "wait_for", "do_steps", "collect", "find"));
+
+    /** The physical screen is never selected implicitly for an action. */
+    static boolean usesUserScreen(String name, JSONObject args) {
+        return name != null && args != null && USER_SCREEN_ACTIONS.contains(name)
+                && "user".equalsIgnoreCase(args.optString("screen", "own").trim());
+    }
+
     /** What a working helper (which works like its chat, see Helpers) still may not: what belongs to the chat itself. */
     private static final java.util.Set<String> WORKER_NO = new java.util.HashSet<>(java.util.Arrays.asList(
             "team", "team_change", "team_start", "schedule_message", "add_notification_rule", "cancel_scheduled", "update_buddy",
@@ -1337,8 +1360,9 @@ final class Tools {
         if (background()) sb.append("This is " + (Background.outside(screenKey()) ? "your" : "the chat's") + " background screen: the user doesn't see it and keeps using their "
                 + "phone meanwhile. It starts empty; open_app and open_url put an app on it. To see what the user is "
                 + "looking at instead (read only), call read_screen with screen \"user\".\n");
-        else if (Boolean.TRUE.equals(USER_SCREEN.get())) sb.append("This is the user's real screen, read only: your taps and typing go "
-                + "to your own background screen, not here, and these element ids can't be used there.\n");
+        else if (Boolean.TRUE.equals(USER_SCREEN.get())) sb.append("This is the user's real phone screen. To act on it, pass screen \\"user\\" "
+                + "on each screen-action call; otherwise actions use your own background screen. Element ids from this read "
+                + "are valid only for a call that also passes screen \\"user\\".\n");
         synchronized (lock) {
             for (AccessibilityNodeInfo n : lastNodes) n.recycle();
             lastNodes.clear();
