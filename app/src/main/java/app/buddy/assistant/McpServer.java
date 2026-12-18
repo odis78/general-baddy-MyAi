@@ -35,6 +35,9 @@ final class McpServer {
     /** What a client shows its model ahead of the tools: how to work with them, and the rules Buddy enforces anyway. */
     static final String INSTRUCTIONS = "Tools to see and operate this Android phone, through the Buddy app. "
             + "Start with read_screen, and call it again after every action: element ids change with each read. "
+            + "In background mode, screen actions default to the chat's hidden display. To operate the user's visible physical phone, "
+            + "pass screen=\"user\" to read_screen and to every action (tap, scroll, type_text, open_app, press, and so on); "
+            + "never reuse element ids across targets. "
             + "Prefer read_screen over screenshot; use screenshot for images, maps, games and other drawn content. "
             + "Tap a text field before type_text, and use the app's send button rather than assuming Enter sends. "
             + "Use open_app to switch apps. Call confirm with the exact text or action before anything outward-facing "

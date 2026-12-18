@@ -640,7 +640,7 @@ final class Tools {
         }
         // a chat in background mode works on a display of its own: it needs no unlocked screen and no turn at it; so
         // do sessions outside Buddy when the user switched that on
-        // a background chat may look at the user's real screen (read only): no hidden screen, no helper, no adb
+        // A background chat may explicitly target the user's real screen; its default remains the hidden display.
         boolean userScreen = usesUserScreen(name, a);
         // a lite chat has no "screen" choice (small models mixed the two up): while its own screen is still empty,
         // a look at "the screen" can only mean the user's ("what's on my screen?")
@@ -1066,7 +1066,7 @@ final class Tools {
     /** Screen tools that may explicitly target the visible physical phone instead of a hidden chat display. */
     private static final java.util.Set<String> USER_SCREEN_ACTIONS = new java.util.HashSet<>(java.util.Arrays.asList(
             "read_screen", "screenshot", "tap", "long_press", "type_text", "scroll", "swipe", "press",
-            "open_app", "open_url", "wait_for", "do_steps", "collect", "find"));
+            "open_app", "open_url", "wait_for", "do_steps", "collect", "find", "point_out", "routine"));
 
     /** The physical screen is never selected implicitly for an action. */
     static boolean usesUserScreen(String name, JSONObject args) {
@@ -1358,8 +1358,8 @@ final class Tools {
         StringBuilder sb = new StringBuilder();
         sb.append("Screen ").append(dm.widthPixels).append('x').append(dm.heightPixels).append(" px\n");
         if (background()) sb.append("This is " + (Background.outside(screenKey()) ? "your" : "the chat's") + " background screen: the user doesn't see it and keeps using their "
-                + "phone meanwhile. It starts empty; open_app and open_url put an app on it. To see what the user is "
-                + "looking at instead (read only), call read_screen with screen \"user\".\n");
+                + "phone meanwhile. It starts empty; open_app and open_url put an app on it. To inspect or operate on the physical phone, "
+                + "pass screen \"user\" to read_screen and to each screen action.\n");
         else if (Boolean.TRUE.equals(USER_SCREEN.get())) sb.append("This is the user's real phone screen. To act on it, pass screen \"user\" "
                 + "on each screen-action call; otherwise actions use your own background screen. Element ids from this read "
                 + "are valid only for a call that also passes screen \"user\".\n");
