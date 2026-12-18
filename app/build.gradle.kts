@@ -28,18 +28,27 @@ android {
 
     // The GitHub distribution must always use the project's permanent signing identity.
     // CI supplies the keystore only through GitHub Actions secrets; never commit it.
+    // Without a keystore, allow the isolated F-Droid reproducibility build to remain unsigned.
     val keystorePath = System.getenv("BUDDY_KEYSTORE")
-    signingConfigs {
-        create("release") {
-            storeFile = file(requireNotNull(keystorePath) { "BUDDY_KEYSTORE is required for signed GitHub releases" })
-            storePassword = requireNotNull(System.getenv("BUDDY_KEYSTORE_PASSWORD")) { "BUDDY_KEYSTORE_PASSWORD is required" }
-            keyAlias = requireNotNull(System.getenv("BUDDY_KEY_ALIAS")) { "BUDDY_KEY_ALIAS is required" }
-            keyPassword = requireNotNull(System.getenv("BUDDY_KEY_PASSWORD")) { "BUDDY_KEY_PASSWORD is required" }
+    val releaseSigningConfig = if (keystorePath.isNullOrBlank()) {
+        null
+    } else {
+        signingConfigs.create("release") {
+            storeFile = file(keystorePath)
+            storePassword = requireNotNull(System.getenv("BUDDY_KEYSTORE_PASSWORD")) {
+                "BUDDY_KEYSTORE_PASSWORD is required when BUDDY_KEYSTORE is provided"
+            }
+            keyAlias = requireNotNull(System.getenv("BUDDY_KEY_ALIAS")) {
+                "BUDDY_KEY_ALIAS is required when BUDDY_KEYSTORE is provided"
+            }
+            keyPassword = requireNotNull(System.getenv("BUDDY_KEY_PASSWORD")) {
+                "BUDDY_KEY_PASSWORD is required when BUDDY_KEYSTORE is provided"
+            }
         }
     }
 
     // github: the release on GitHub, which updates itself from GitHub releases.
-    // fdroid: built and signed by F-Droid from this source; the same app without the self-updater (F-Droid updates it).
+    // fdroid: built and signed by F-Droid from this source too; the same app without the self-updater (F-Droid updates it).
     // This isolated recovery branch uses a distinct GitHub-flavor package so it can coexist with installed Buddy.
     flavorDimensions += "store"
     productFlavors {
@@ -61,7 +70,7 @@ android {
         release {
             isMinifyEnabled = false
             vcsInfo.include = false
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = releaseSigningConfig
         }
     }
 

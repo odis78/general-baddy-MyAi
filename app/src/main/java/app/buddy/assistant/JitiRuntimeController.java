@@ -381,6 +381,13 @@ public final class JitiRuntimeController {
                         "Existing verified process retained; no duplicate start attempted. " + profileDiagnostics(runtimeDir));
                 breakers.computeIfAbsent(id, key -> new CircuitBreaker(2, 120_000L))
                         .recordFailure("readiness-not-confirmed", System.currentTimeMillis());
+            } else {
+                // A previously launched process can recover without being relaunched.
+                // Treat the successful live probe as a recovery success so an old breaker
+                // state or retry delay cannot keep a healthy profile suppressed.
+                breakers.computeIfAbsent(id, key -> new CircuitBreaker(2, 120_000L)).recordSuccess();
+                retryCounts.remove(id);
+                retryAfter.remove(id);
             }
             return ready;
         }
@@ -401,6 +408,8 @@ public final class JitiRuntimeController {
             contract = RuntimeBinaryLocator.locate(app).isFile() && runtimeDir.isAbsolute();
         } catch (Exception error) {
             record(id, ComponentStatus.ERROR, 0, "Pinned Tunnel Client binary unavailable: " + safe(error));
+            breakers.computeIfAbsent(id, key -> new CircuitBreaker(2, 120_000L))
+                    .recordFailure(error.getClass().getSimpleName(), System.currentTimeMillis());
             return false;
         }
         if (!commandGate.mayExecute(operation, contract, true, true)) {
