@@ -6,6 +6,7 @@ on:
       - feature/buddy-control-center-2.7.2
       - feature/jiti-tunnel-stability-20261213
       - feature/jiti-tunnels-recovery-20261214
+      - feature/buddy-2.7.6-safe-controls
   workflow_dispatch:
 
 permissions:
