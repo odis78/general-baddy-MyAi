@@ -121,6 +121,16 @@ try {
     for (const entry of buddyTree.entries) assert.equal(["chats", "incoming", "sub-agents", "team-012345abcdef"].includes(entry.path.split("/")[0]), false, "Buddy private directory leaked into tree");
     const buddyInfo = textJson(await request(18, "tools/call", { name: "get_file_info", arguments: { path: "buddy-work.txt", root: "buddy-work" } }));
     assert.equal(buddyInfo.rootName, "buddy-work");
+    const buddyAliasCalls = await Promise.all([
+      request(27, "tools/call", { name: "list_directory", arguments: { path: "alias-to-ssh", root: "buddy-work" } }),
+      request(28, "tools/call", { name: "read_file", arguments: { path: "alias-to-ssh/notes.txt", root: "buddy-work" } }),
+      request(29, "tools/call", { name: "search_files", arguments: { query: "private-fixture", path: "alias-to-ssh", root: "buddy-work" } }),
+      request(30, "tools/call", { name: "directory_tree", arguments: { path: "alias-to-ssh", root: "buddy-work" } }),
+      request(31, "tools/call", { name: "get_file_info", arguments: { path: "alias-to-ssh/notes.txt", root: "buddy-work" } })
+    ]);
+    for (const response of buddyAliasCalls) assert.equal(textJson(response).ok, false, "A Buddy-work symlink alias exposed a private target");
+    const buddyTreeNoAlias = textJson(await request(32, "tools/call", { name: "directory_tree", arguments: { path: ".", root: "buddy-work" } }));
+    assert.equal(buddyTreeNoAlias.entries.some(entry => entry.path === "alias-to-ssh"), false, "Buddy-work tree exposed a symlink alias");
     const privateCalls = await Promise.all([
       request(19, "tools/call", { name: "list_directory", arguments: { path: "chats", root: "buddy-work" } }),
       request(20, "tools/call", { name: "read_file", arguments: { path: "incoming/private.txt", root: "buddy-work" } }),
