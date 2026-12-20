@@ -124,9 +124,18 @@ jobs:
               "startForeground(", "ACTION_STOP", "ACTION_POLL_NOW",
               "POLL_INTERVAL_MS = 60_000L", "WAKE_LOCK_TIMEOUT_MS",
               "releaseWakeLock()", "stopForeground(STOP_FOREGROUND_REMOVE)",
-              "controller.monitorNow("
+              "controller.monitorNow(", "monitorSessionToken = monitorSession.begin();",
+              "monitorSession.invalidate();", "monitorSession.runIfCurrent(callbackToken"
           ):
               assert required in monitor, f"monitor lifecycle contract missing: {required}"
+          session_test = Path("app/src/test/java/app/jiti/controlcenter/service/MonitorSessionTest.java")
+          assert session_test.is_file(), "monitor callback-session regression tests are missing"
+          session_test_source = session_test.read_text()
+          for test_name in (
+              "currentSessionCallbackRuns", "callbackDoesNotRunAfterStop",
+              "staleCallbackDoesNotRunAfterRestart", "repeatedInvalidationKeepsSessionInactive"
+          ):
+              assert test_name in session_test_source, f"monitor session regression test missing: {test_name}"
           assert "RuntimeProcessLauncher.startConfigured(app)" in controller
           assert "RuntimeProcessLauncher.startBridgeConfigured(app)" in controller
           assert "RuntimeProcessLauncher.startDroidMcpConfigured(app)" in controller
