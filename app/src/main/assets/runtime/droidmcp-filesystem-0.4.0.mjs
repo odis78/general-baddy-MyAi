@@ -18,15 +18,34 @@ function withinRoot(candidate) {
 function resolvePath(relPath, allowRoot = true) {
   if (typeof relPath !== "string" || path.isAbsolute(relPath)) throw new Error("Use a relative path inside the allowed root.");
   const normalized = path.normalize(relPath || ".");
-  if (normalized.split(path.sep).includes("..") || SENSITIVE.test(normalized)) throw new Error("Path is blocked by the read-only safety policy.");
-  if (!allowRoot && (normalized === "." || normalized === "")) throw new Error("A file path is required.");
+  const segments = normalized.split(path.sep).filter(segment => segment && segment !== ".");
+  if (segments.includes("..") || segments.some(segment => SENSITIVE.test(segment) || SKIP_DIRS.has(segment))) {
+    throw new Error("Path is blocked by the read-only safety policy.");
+  }
+  if (!allowRoot && segments.length === 0) throw new Error("A file path is required.");
+
   const full = path.resolve(ROOT, normalized);
   if (!withinRoot(full)) throw new Error("Path escapes the configured read-only root.");
   const rootReal = fs.realpathSync(ROOT);
-  const fullReal = fs.realpathSync(full);
-  if (!withinRoot(fullReal) || !withinRoot(rootReal)) throw new Error("Resolved path escapes the configured read-only root.");
-  const stat = fs.lstatSync(full);
-  if (stat.isSymbolicLink()) throw new Error("Symbolic links are not followed.");
+  if (!withinRoot(rootReal)) throw new Error("Configured root resolves outside its allowed location.");
+
+  // Inspect every component, not only the leaf. An intermediate symlink can otherwise
+  // redirect a seemingly in-root path into a sensitive directory.
+  let cursor = rootReal;
+  let stat = fs.lstatSync(rootReal);
+  for (const segment of segments) {
+    cursor = path.join(cursor, segment);
+    stat = fs.lstatSync(cursor);
+    if (stat.isSymbolicLink()) throw new Error("Symbolic links are not followed.");
+    const canonical = fs.realpathSync(cursor);
+    if (!withinRoot(canonical)) throw new Error("Resolved path escapes the configured read-only root.");
+    const canonicalSegments = path.relative(rootReal, canonical).split(path.sep).filter(Boolean);
+    if (canonicalSegments.some(part => SENSITIVE.test(part) || SKIP_DIRS.has(part))) {
+      throw new Error("Resolved path is blocked by the read-only safety policy.");
+    }
+  }
+  const fullReal = fs.realpathSync(cursor);
+  if (!withinRoot(fullReal)) throw new Error("Resolved path escapes the configured read-only root.");
   return { full: fullReal, stat };
 }
 function textResult(value) {
@@ -61,7 +80,7 @@ function listDirectory(args) {
   if (!stat.isDirectory()) throw new Error("Path is not a directory.");
   const entries = [];
   for (const entry of fs.readdirSync(full, { withFileTypes: true })) {
-    if (SENSITIVE.test(entry.name) || entry.isSymbolicLink()) continue;
+    if (SENSITIVE.test(entry.name) || SKIP_DIRS.has(entry.name) || entry.isSymbolicLink()) continue;
     const fullEntry = path.join(full, entry.name);
     const info = fs.lstatSync(fullEntry);
     entries.push({
