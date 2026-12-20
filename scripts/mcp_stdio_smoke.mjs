@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
-const [mode, script, root] = process.argv.slice(2);
+const [mode, script, root, buddyRoot] = process.argv.slice(2);
 assert.ok(["bridge", "droidmcp"].includes(mode), "mode must be bridge or droidmcp");
 assert.ok(script && root, "script and root paths are required");
 
@@ -13,6 +13,7 @@ if (mode === "bridge") {
   env.BUDDY_ANDROID_PACKAGE = "app.buddy.assistant.internal";
 } else {
   env.DROIDMCP_ROOT = root;
+  if (buddyRoot) env.DROIDMCP_BUDDY_WORK_ROOT = buddyRoot;
 }
 
 const child = spawn(process.execPath, [script], { env, stdio: ["pipe", "pipe", "pipe"] });
@@ -101,7 +102,42 @@ try {
     assert.equal(searchSsh.ok, false, "DroidMCP searched inside .ssh");
     const infoSsh = textJson(await request(13, "tools/call", { name: "get_file_info", arguments: { path: ".ssh/notes.txt" } }));
     assert.equal(infoSsh.ok, false, "DroidMCP exposed metadata for a file inside .ssh");
-    console.log("DroidMCP MCP stdio smoke passed: 5 read-only tools, ordinary read/list, traversal, secret-file, direct .ssh, intermediate-symlink and tree-exclusion guards verified.");
+    for (const item of tools) {
+      assert.deepEqual(item.inputSchema.properties.root.enum, ["android", "buddy-work"], `Root selector missing or invalid on ${item.name}`);
+      assert.equal(item.inputSchema.required.includes("root"), false, `Root selector must remain optional on ${item.name}`);
+    }
+    const buddyListing = textJson(await request(14, "tools/call", { name: "list_directory", arguments: { path: ".", root: "buddy-work" } }));
+    assert.equal(buddyListing.rootName, "buddy-work");
+    assert.ok(buddyListing.entries.some(entry => entry.name === "buddy-work.txt"), "Buddy workspace fixture was not listed");
+    for (const blocked of ["chats", "incoming", "sub-agents", "team-012345abcdef"]) {
+      assert.equal(buddyListing.entries.some(entry => entry.name === blocked), false, `Buddy private directory leaked: ${blocked}`);
+    }
+    const buddyRead = textJson(await request(15, "tools/call", { name: "read_file", arguments: { path: "buddy-work.txt", root: "buddy-work" } }));
+    assert.equal(buddyRead.rootName, "buddy-work");
+    assert.ok(buddyRead.content.includes("buddy-work-fixture-ok"));
+    const buddySearch = textJson(await request(16, "tools/call", { name: "search_files", arguments: { query: "buddy-work-fixture-ok", root: "buddy-work" } }));
+    assert.ok(buddySearch.matches.some(match => match.path === "buddy-work.txt"));
+    const buddyTree = textJson(await request(17, "tools/call", { name: "directory_tree", arguments: { path: ".", root: "buddy-work" } }));
+    for (const entry of buddyTree.entries) assert.equal(["chats", "incoming", "sub-agents", "team-012345abcdef"].includes(entry.path.split("/")[0]), false, "Buddy private directory leaked into tree");
+    const buddyInfo = textJson(await request(18, "tools/call", { name: "get_file_info", arguments: { path: "buddy-work.txt", root: "buddy-work" } }));
+    assert.equal(buddyInfo.rootName, "buddy-work");
+    const privateCalls = await Promise.all([
+      request(19, "tools/call", { name: "list_directory", arguments: { path: "chats", root: "buddy-work" } }),
+      request(20, "tools/call", { name: "read_file", arguments: { path: "incoming/private.txt", root: "buddy-work" } }),
+      request(21, "tools/call", { name: "search_files", arguments: { query: "private", path: "sub-agents", root: "buddy-work" } }),
+      request(22, "tools/call", { name: "directory_tree", arguments: { path: "team-012345abcdef", root: "buddy-work" } }),
+      request(23, "tools/call", { name: "get_file_info", arguments: { path: "chats/private.txt", root: "buddy-work" } })
+    ]);
+    for (const response of privateCalls) assert.equal(textJson(response).ok, false, "A Buddy-private directory was accessible");
+    const [androidParallel, buddyParallel] = await Promise.all([
+      request(24, "tools/call", { name: "read_file", arguments: { path: "smoke.txt" } }),
+      request(25, "tools/call", { name: "read_file", arguments: { path: "buddy-work.txt", root: "buddy-work" } })
+    ]);
+    assert.ok(textJson(androidParallel).content.includes("buddy-smoke-ok"), "Parallel Android root request crossed roots");
+    assert.ok(textJson(buddyParallel).content.includes("buddy-work-fixture-ok"), "Parallel Buddy root request crossed roots");
+    const invalidRoot = textJson(await request(26, "tools/call", { name: "list_directory", arguments: { path: ".", root: "unexpected" } }));
+    assert.equal(invalidRoot.ok, false, "DroidMCP accepted an unknown root selector");
+    console.log("DroidMCP MCP stdio smoke passed: 5 read-only tools, backward-compatible Android default, both roots, private Buddy exclusions, parallel isolation and path-security guards verified.");
   }
 } catch (error) {
   child.kill("SIGKILL");
