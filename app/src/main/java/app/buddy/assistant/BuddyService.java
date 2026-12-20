@@ -948,6 +948,9 @@ public class BuddyService extends AccessibilityService implements McpServer.Hand
 
     /** Is an agent working on the user's real screen: a chat without background mode, or a session from outside? */
     private boolean anyOnRealScreen() {
+        // An explicit screen="user" tool call is a real-phone interaction even when its chat
+        // normally uses a hidden display. Keep AutoPause active if the user touches the phone.
+        if (control != null && control.recent(10_000)) return true;
         if (Background.outsideOnRealScreenWithin(10 * 60_000)) return true; // (one may think for minutes between taps)
         for (Sessions.Session s : ChatHub.get(this).sessions.all) {
             if (!s.running || Triggers.ruleRun(s.id)) continue;

@@ -320,38 +320,53 @@ final class ReaRuntimeInstaller {
                 45);
         if (verify.contains("REA_SOURCE_CHECKOUT_READY") && verify.trim().endsWith("[exit 0]")) return;
 
-        String repair = "set -eu; "
-                + "stage=\"$(mktemp -d /root/.buddy-rea-source-stage.XXXXXX)\"; "
-                + "preserve_stage=0; "
-                + "cleanup_source_stage() { rc=$?; trap - EXIT; "
-                + "if [ \"$rc\" -ne 0 ]; then failure=\"$(mktemp /root/.buddy-rea-source-stage-failure.XXXXXX 2>/dev/null || true)\"; "
-                + "if [ -n \"$failure\" ]; then echo \"exit=$rc stage=$stage\" > \"$failure\" || true; fi; fi; "
-                + "if [ \"$preserve_stage\" -eq 0 ]; then rm -rf \"$stage\" || true; fi; exit \"$rc\"; }; "
-                + "trap cleanup_source_stage EXIT; "
-                + "git clone --depth 1 --branch rea-agents-6.5.0 https://github.com/morluto/rea.git \"$stage/rea-source\" "
-                + "> /tmp/buddy-rea-source-recovery.log 2>&1 "
-                + "|| { tail -n 40 /tmp/buddy-rea-source-recovery.log; exit 1; }; "
-                + "test \"$(git -C \"$stage/rea-source\" rev-parse HEAD)\" = \"" + REA_SOURCE_COMMIT + "\"; "
-                + "git -C \"$stage/rea-source\" fsck --full >/tmp/buddy-rea-source-recovery-fsck.log 2>&1 "
-                + "|| { tail -n 40 /tmp/buddy-rea-source-recovery-fsck.log; exit 1; }; "
-                + "test -z \"$(git -C \"$stage/rea-source\" status --porcelain=v1 --untracked-files=all)\"; "
-                + "backup=\"\"; "
-                + "if [ -e /root/rea-source ]; then backup=\"$(mktemp -d /root/.buddy-rea-source-backup.XXXXXX)\"; mv /root/rea-source \"$backup/rea-source\"; fi; "
-                + "if ! mv \"$stage/rea-source\" /root/rea-source; then "
-                + "if [ -n \"$backup\" ] && [ -e \"$backup/rea-source\" ]; then "
-                + "if ! mv \"$backup/rea-source\" /root/rea-source; then preserve_stage=1; fi; fi; exit 1; fi; "
-                 + "if ! test \"$(git -C /root/rea-source rev-parse HEAD)\" = \"" + REA_SOURCE_COMMIT + "\" "
-                 + "|| ! git -C /root/rea-source fsck --full >/tmp/buddy-rea-source-installed-fsck.log 2>&1 "
-                 + "|| [ -n \"$(git -C /root/rea-source status --porcelain=v1 --untracked-files=all)\" ]; then "
-                 + "if [ -e /root/rea-source ]; then mv /root/rea-source \"$stage/failed-rea-source\" || preserve_stage=1; fi; "
-                 + "if [ -n \"$backup\" ] && [ -e \"$backup/rea-source\" ]; then "
-                 + "mv \"$backup/rea-source\" /root/rea-source || preserve_stage=1; fi; exit 1; fi; "
-                + "echo REA_SOURCE_RECOVERED=" + REA_SOURCE_COMMIT;
-        String output = Linux.exec(context, repair, 180);
+        String output = Linux.exec(context, buildSourceCheckoutRecoveryCommand(), 240);
         if (!output.contains("REA_SOURCE_RECOVERED=" + REA_SOURCE_COMMIT)
                 || !output.trim().endsWith("[exit 0]")) {
-            throw new IOException("Pinned REA source checkout recovery failed: " + tail(output));
+            throw new IOException("Pinned REA source checkout recovery failed: " + safeDiagnostic(tail(output)));
         }
+    }
+
+    /** Copies the pinned Git checkout through PRoot's link2symlink layer without moving linked pack files. */
+    static String buildSourceCheckoutRecoveryCommand() {
+        return "set -eu; "
+                + "stage=\"$(mktemp -d /root/.buddy-rea-source-stage.XXXXXX)\"; "
+                + "normalized=\"$stage/rea-source-normalized\"; backup=\"\"; preserve_stage=0; stage_name=prepare_stage; "
+                + "cleanup_source_stage() { rc=$?; trap - EXIT; "
+                + "if [ \"$rc\" -ne 0 ]; then printf 'REA_SOURCE_RECOVERY_FAILED stage=%s exit=%s\\n' \"$stage_name\" \"$rc\"; fi; "
+                + "if [ \"$preserve_stage\" -eq 0 ]; then rm -rf \"$stage\" || true; fi; exit \"$rc\"; }; "
+                + "trap cleanup_source_stage EXIT; "
+                + "stage_name=clone; "
+                + "git clone --depth 1 --branch rea-agents-6.5.0 https://github.com/morluto/rea.git \"$stage/rea-source\" "
+                + "> /tmp/buddy-rea-source-recovery.log 2>&1 || { tail -n 40 /tmp/buddy-rea-source-recovery.log; exit 1; }; "
+                + "stage_name=verify_staged_commit; "
+                + "test \"$(git -C \"$stage/rea-source\" rev-parse HEAD)\" = \"" + REA_SOURCE_COMMIT + "\"; "
+                + "stage_name=fsck_staged; "
+                + "git -C \"$stage/rea-source\" fsck --full >/tmp/buddy-rea-source-staged-fsck.log 2>&1 "
+                + "|| { tail -n 40 /tmp/buddy-rea-source-staged-fsck.log; exit 1; }; "
+                + "stage_name=normalize_copy; mkdir \"$normalized\"; "
+                + "cp -RL \"$stage/rea-source/.\" \"$normalized/\"; "
+                + "if find \"$normalized\" -type l -print -quit | grep -q .; then echo 'Normalized REA checkout still contains symlinks'; exit 1; fi; "
+                + "stage_name=verify_normalized_copy; "
+                + "test \"$(git -C \"$normalized\" rev-parse HEAD)\" = \"" + REA_SOURCE_COMMIT + "\"; "
+                + "git -C \"$normalized\" fsck --full >/tmp/buddy-rea-source-normalized-fsck.log 2>&1 "
+                + "|| { tail -n 40 /tmp/buddy-rea-source-normalized-fsck.log; exit 1; }; "
+                + "test -z \"$(git -C \"$normalized\" status --porcelain=v1 --untracked-files=all)\"; "
+                + "stage_name=backup_existing; "
+                + "if [ -e /root/rea-source ] || [ -L /root/rea-source ]; then "
+                + "backup=\"$(mktemp -d /root/.buddy-rea-source-backup.XXXXXX)\"; "
+                + "mv /root/rea-source \"$backup/rea-source\"; fi; "
+                + "stage_name=publish_normalized_copy; "
+                + "if ! mv \"$normalized\" /root/rea-source; then "
+                + "if [ -n \"$backup\" ] && [ -e \"$backup/rea-source\" ]; then mv \"$backup/rea-source\" /root/rea-source || preserve_stage=1; fi; exit 1; fi; "
+                + "stage_name=verify_installed_checkout; "
+                + "if ! test \"$(git -C /root/rea-source rev-parse HEAD)\" = \"" + REA_SOURCE_COMMIT + "\" "
+                + "|| ! git -C /root/rea-source fsck --full >/tmp/buddy-rea-source-installed-fsck.log 2>&1 "
+                + "|| [ -n \"$(git -C /root/rea-source status --porcelain=v1 --untracked-files=all)\" ]; then "
+                + "mv /root/rea-source \"$stage/failed-rea-source\" || preserve_stage=1; "
+                + "if [ -n \"$backup\" ] && [ -e \"$backup/rea-source\" ]; then "
+                + "mv \"$backup/rea-source\" /root/rea-source || preserve_stage=1; fi; exit 1; fi; "
+                + "echo REA_SOURCE_RECOVERED=" + REA_SOURCE_COMMIT;
     }
 
     /** Reinstalls a missing or altered helper payload without reinstalling REA or its dependencies. */
@@ -409,7 +424,7 @@ final class ReaRuntimeInstaller {
         copyVerifiedAsset(app.getAssets(), BRIDGE_ASSET, bridge, BRIDGE_SHA256);
         copyVerifiedAsset(app.getAssets(), DROIDMCP_ASSET, droid, DROIDMCP_SHA256);
         String command = "set -eu; "
-                + "mkdir -p /root/bridge/server /root/droidmcp/server; "
+                + "mkdir -p /root/bridge/server /root/droidmcp/server /root/droidmcp-root/buddy /root/droidmcp-root/shared; "
                 + "temps=\"\"; cleanup_helper_temps() { rc=$?; trap - EXIT; for f in $temps; do rm -f \"$f\" || true; done; exit \"$rc\"; }; trap cleanup_helper_temps EXIT; "
                 + "install_helper() { src=\"$1\"; dst=\"$2\"; expected=\"$3\"; backup=\"\"; "
                 + "if [ -L \"$dst\" ]; then echo 'Refusing helper symlink'; exit 1; fi; "
