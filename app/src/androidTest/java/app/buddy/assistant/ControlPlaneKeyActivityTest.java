@@ -1,6 +1,7 @@
 package app.buddy.assistant;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -26,7 +27,8 @@ public final class ControlPlaneKeyActivityTest {
     @Test
     public void savesCredentialToKeystoreAndClearsInput() {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        Secrets.remove(context, SECRET_NAME);
+        assertFalse("Refusing to overwrite an existing Control Plane credential",
+                Secrets.has(context, SECRET_NAME));
         try (ActivityScenario<ControlPlaneKeyActivity> scenario =
                      ActivityScenario.launch(ControlPlaneKeyActivity.class)) {
             scenario.onActivity(activity -> {
