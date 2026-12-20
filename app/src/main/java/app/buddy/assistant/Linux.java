@@ -145,7 +145,36 @@ final class Linux {
         return args;
     }
 
-    /** Exposes shared storage only to the read-only DroidMCP process. */
+    /**
+     * Exposes only the dedicated Buddy share and Android shared storage to read-only DroidMCP.
+     * The app-private share is deliberately narrower than filesDir so credentials/runtime state
+     * are never mounted into the filesystem MCP server.
+     */
+    static List<String> commandAtWithDroidMcpRoots(Context c, String workingDirectory,
+                                                   Map<String, String> extraEnvironment,
+                                                   File buddyShare, File sharedStorage,
+                                                   String... cmd) {
+        List<String> args = commandAt(c, workingDirectory, extraEnvironment, cmd);
+        addDroidMcpRootBinds(args, buddyShare, sharedStorage);
+        return args;
+    }
+
+    /** Pure argument builder, kept package-private for deterministic host-side regression tests. */
+    static void addDroidMcpRootBinds(List<String> args, File buddyShare, File sharedStorage) {
+        if (args == null || buddyShare == null || sharedStorage == null
+                || !buddyShare.isAbsolute() || !sharedStorage.isAbsolute()
+                || !buddyShare.isDirectory() || !sharedStorage.isDirectory()) {
+            throw new IllegalArgumentException("Both dedicated Buddy and shared-storage roots must exist as absolute directories");
+        }
+        int workingDirectoryFlag = args.indexOf("-w");
+        if (workingDirectoryFlag < 0) throw new IllegalStateException("PRoot working directory flag is missing");
+        args.add(workingDirectoryFlag, sharedStorage.getAbsolutePath() + ":/root/droidmcp-root/shared");
+        args.add(workingDirectoryFlag, "-b");
+        args.add(workingDirectoryFlag, buddyShare.getAbsolutePath() + ":/root/droidmcp-root/buddy");
+        args.add(workingDirectoryFlag, "-b");
+    }
+
+    /** Exposes shared storage only to the legacy read-only DroidMCP process. */
     static List<String> commandAtWithStorage(Context c, String workingDirectory,
                                              Map<String, String> extraEnvironment, String... cmd) {
         List<String> args = commandAt(c, workingDirectory, extraEnvironment, cmd);
