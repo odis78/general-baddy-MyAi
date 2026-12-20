@@ -278,14 +278,22 @@ jobs:
             git -C /root/rea-source fsck --full
             test -z "$(git -C /root/rea-source status --porcelain=v1 --untracked-files=all)"
             cmp -s /work/app/src/main/assets/runtime/rea-package-lock.json /root/rea-source/package-lock.json
-            mkdir -p /tmp/buddy-droidmcp-fixture/.ssh
+            mkdir -p /tmp/buddy-droidmcp-fixture/.ssh /tmp/buddy-droidmcp-buddy-work/.ssh
+            mkdir -p /tmp/buddy-droidmcp-buddy-work/chats /tmp/buddy-droidmcp-buddy-work/incoming /tmp/buddy-droidmcp-buddy-work/sub-agents /tmp/buddy-droidmcp-buddy-work/team-012345abcdef
             printf "buddy-smoke-ok\\n" > /tmp/buddy-droidmcp-fixture/smoke.txt
             printf "secret=must-not-leak\\n" > /tmp/buddy-droidmcp-fixture/.env
             printf "private-fixture-must-not-leak\\n" > /tmp/buddy-droidmcp-fixture/.ssh/notes.txt
             ln -s /tmp/buddy-droidmcp-fixture/.ssh /tmp/buddy-droidmcp-fixture/alias-to-ssh
             ln -s /etc/passwd /tmp/buddy-droidmcp-fixture/escape-to-etc
+            printf "buddy-work-fixture-ok\\n" > /tmp/buddy-droidmcp-buddy-work/buddy-work.txt
+            printf "must-not-be-readable\\n" > /tmp/buddy-droidmcp-buddy-work/chats/private.txt
+            printf "must-not-be-readable\\n" > /tmp/buddy-droidmcp-buddy-work/incoming/private.txt
+            printf "must-not-be-readable\\n" > /tmp/buddy-droidmcp-buddy-work/sub-agents/private.txt
+            printf "must-not-be-readable\\n" > /tmp/buddy-droidmcp-buddy-work/team-012345abcdef/private.txt
+            printf "private-fixture-must-not-leak\\n" > /tmp/buddy-droidmcp-buddy-work/.ssh/notes.txt
+            ln -s /tmp/buddy-droidmcp-buddy-work/.ssh /tmp/buddy-droidmcp-buddy-work/alias-to-ssh
             node /work/scripts/mcp_stdio_smoke.mjs bridge /work/app/src/main/assets/runtime/termux-bridge-0.1.3.mjs /root/rea-source
-            node /work/scripts/mcp_stdio_smoke.mjs droidmcp /work/app/src/main/assets/runtime/droidmcp-filesystem-0.4.0.mjs /tmp/buddy-droidmcp-fixture
+            node /work/scripts/mcp_stdio_smoke.mjs droidmcp /work/app/src/main/assets/runtime/droidmcp-filesystem-0.4.0.mjs /tmp/buddy-droidmcp-fixture /tmp/buddy-droidmcp-buddy-work
             cp "$PACKED_REA" /work/dist/rea-agents-6.5.0.tgz
           '
           echo '531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699  dist/rea-agents-6.5.0.tgz' | sha256sum --check
