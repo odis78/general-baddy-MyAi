@@ -294,7 +294,7 @@ jobs:
             printf "private-fixture-must-not-leak\\n" > /tmp/buddy-droidmcp-buddy-work/.ssh/notes.txt
             ln -s /tmp/buddy-droidmcp-buddy-work/.ssh /tmp/buddy-droidmcp-buddy-work/alias-to-ssh
             node /work/scripts/mcp_stdio_smoke.mjs bridge /work/app/src/main/assets/runtime/termux-bridge-0.1.3.mjs /root/rea-source
-            node /work/scripts/mcp_stdio_smoke.mjs droidmcp /work/app/src/main/assets/runtime/droidmcp-filesystem-0.4.0.mjs /tmp/buddy-droidmcp-fixture /tmp/buddy-droidmcp-buddy-work
+            node /work/scripts/mcp_stdio_smoke.mjs droidmcp /work/app/src/main/assets/runtime/droidmcp-filesystem-0.4.0.mjs /tmp/buddy-droidmcp-fixture /tmp/buddy-droidmcp-buddy-work\n            node /work/scripts/mcp_stdio_smoke.mjs droidmcp-missing-buddy /work/app/src/main/assets/runtime/droidmcp-filesystem-0.4.0.mjs /tmp/buddy-droidmcp-fixture /tmp/buddy-droidmcp-missing-workspace
             cp "$PACKED_REA" /work/dist/rea-agents-6.5.0.tgz
           '
           echo '531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699  dist/rea-agents-6.5.0.tgz' | sha256sum --check
