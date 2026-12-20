@@ -89,7 +89,19 @@ try {
     assert.equal(secret.ok, false, "DroidMCP exposed a dotenv secret file");
     const symlink = textJson(await request(7, "tools/call", { name: "read_file", arguments: { path: "escape-to-etc" } }));
     assert.equal(symlink.ok, false, "DroidMCP followed a symlink outside its root");
-    console.log("DroidMCP MCP stdio smoke passed: 5 read-only tools, read/list, traversal, secret-file and symlink guards verified.");
+    const directSsh = textJson(await request(8, "tools/call", { name: "read_file", arguments: { path: ".ssh/notes.txt" } }));
+    assert.equal(directSsh.ok, false, "DroidMCP exposed a file inside .ssh");
+    const intermediateSymlink = textJson(await request(9, "tools/call", { name: "read_file", arguments: { path: "alias-to-ssh/notes.txt" } }));
+    assert.equal(intermediateSymlink.ok, false, "DroidMCP followed an intermediate symlink into .ssh");
+    const sshDirectory = textJson(await request(10, "tools/call", { name: "list_directory", arguments: { path: ".ssh" } }));
+    assert.equal(sshDirectory.ok, false, "DroidMCP listed .ssh directly");
+    const tree = textJson(await request(11, "tools/call", { name: "directory_tree", arguments: { path: "." } }));
+    assert.equal(tree.entries.some(entry => entry.path === ".ssh"), false, "DroidMCP exposed the .ssh directory in its tree");
+    const searchSsh = textJson(await request(12, "tools/call", { name: "search_files", arguments: { query: "private-fixture", path: ".ssh" } }));
+    assert.equal(searchSsh.ok, false, "DroidMCP searched inside .ssh");
+    const infoSsh = textJson(await request(13, "tools/call", { name: "get_file_info", arguments: { path: ".ssh/notes.txt" } }));
+    assert.equal(infoSsh.ok, false, "DroidMCP exposed metadata for a file inside .ssh");
+    console.log("DroidMCP MCP stdio smoke passed: 5 read-only tools, ordinary read/list, traversal, secret-file, direct .ssh, intermediate-symlink and tree-exclusion guards verified.");
   }
 } catch (error) {
   child.kill("SIGKILL");
