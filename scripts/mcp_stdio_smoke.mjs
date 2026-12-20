@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
 const [mode, script, root, buddyRoot] = process.argv.slice(2);
-assert.ok(["bridge", "droidmcp"].includes(mode), "mode must be bridge or droidmcp");
+assert.ok(["bridge", "droidmcp", "droidmcp-missing-buddy"].includes(mode), "mode must be bridge, droidmcp or droidmcp-missing-buddy");
 assert.ok(script && root, "script and root paths are required");
 
 const env = { ...process.env };
@@ -13,7 +13,7 @@ if (mode === "bridge") {
   env.BUDDY_ANDROID_PACKAGE = "app.buddy.assistant.internal";
 } else {
   env.DROIDMCP_ROOT = root;
-  if (buddyRoot) env.DROIDMCP_BUDDY_WORK_ROOT = buddyRoot;
+  if (mode === "droidmcp-missing-buddy") env.DROIDMCP_BUDDY_WORK_ROOT = buddyRoot || "/tmp/buddy-droidmcp-missing-workspace";\n  else if (buddyRoot) env.DROIDMCP_BUDDY_WORK_ROOT = buddyRoot;
 }
 
 const child = spawn(process.execPath, [script], { env, stdio: ["pipe", "pipe", "pipe"] });
