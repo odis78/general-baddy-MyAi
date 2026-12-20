@@ -26,7 +26,7 @@ final class ReaRuntimeInstaller {
     static final String BRIDGE_ASSET = "runtime/termux-bridge-0.1.3.mjs";
     static final String BRIDGE_SHA256 = "de8b033446e82b3e54570d681151cae5a8df2ef16e22f5d9bcc2757ecd0bb292";
     static final String DROIDMCP_ASSET = "runtime/droidmcp-filesystem-0.4.0.mjs";
-    static final String DROIDMCP_SHA256 = "75156254216e1b524d9e5eaac03fe113b432529a9bd1009e8698558c8d03a265";
+    static final String DROIDMCP_SHA256 = "bde0e09de8a2d555d8fba737976b0e4221843d57a5f11bca55a9b977e7b9806c";
     static final String REA_PROBE_ASSET = "runtime/rea_tools_list_probe.mjs";
     static final String REA_PROBE_SHA256 = "f07c976c693e933a7c8b7e418fb609e1c4f7be231c0381bc81f31e5aa5368ec4";
     static final String REA_SOURCE_COMMIT = "3b79af28e80785afce9f5998d8f03289402a1847";
