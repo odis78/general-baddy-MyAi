@@ -44,6 +44,8 @@ public final class MonitorService extends Service {
     private PowerManager.WakeLock wakeLock;
     private boolean monitoring;
     private boolean inFlight;
+    private final MonitorSession monitorSession = new MonitorSession();
+    private long monitorSessionToken;
     private boolean pollRequested;
     private String notificationText = "Ожидание первой проверки";
 
@@ -87,6 +89,7 @@ public final class MonitorService extends Service {
                 stopSelf(startId);
                 return START_NOT_STICKY;
             }
+            monitorSessionToken = monitorSession.begin();
             monitoring = true;
             running = true;
             log("system", "MONITOR_STARTED", "User started embedded Buddy runtime monitoring");
@@ -147,21 +150,20 @@ public final class MonitorService extends Service {
             return;
         }
         inFlight = true;
+        final long callbackToken = monitorSessionToken;
         notificationText = "Проверка Buddy Runtime и JITI…";
         updateNotification();
         try {
             JitiRuntimeController controller = ((BuddyApp) getApplication()).jitiRuntimeController();
             controller.monitorNow(new JitiRuntimeController.Listener() {
                 @Override public void onProgress(String message) {
-                    handler.post(() -> {
-                        if (!monitoring) return;
+                    handler.post(() -> monitorSession.runIfCurrent(callbackToken, () -> {
                         notificationText = "Проверка: " + safeSummary(message, 90);
                         updateNotification();
-                    });
+                    }));
                 }
                 @Override public void onFinished(boolean allReady) {
-                    handler.post(() -> {
-                        if (!monitoring) return;
+                    handler.post(() -> monitorSession.runIfCurrent(callbackToken, () -> {
                         inFlight = false;
                         updateStatusNotification(allReady);
                         if (pollRequested) {
@@ -170,7 +172,7 @@ public final class MonitorService extends Service {
                         } else {
                             scheduleNext();
                         }
-                    });
+                    }));
                 }
             });
         } catch (Exception error) {
@@ -290,6 +292,7 @@ public final class MonitorService extends Service {
     }
 
     private void stopMonitoring(boolean userInitiated) {
+        monitorSession.invalidate();
         monitoring = false;
         running = false;
         inFlight = false;
@@ -309,6 +312,7 @@ public final class MonitorService extends Service {
     }
 
     @Override public void onDestroy() {
+        monitorSession.invalidate();
         if (monitoring) {
             log("system", "MONITOR_DESTROYED", "Foreground monitor was destroyed by Android");
             saveSnapshot("jiti-monitor-service", ComponentStatus.UNKNOWN,
