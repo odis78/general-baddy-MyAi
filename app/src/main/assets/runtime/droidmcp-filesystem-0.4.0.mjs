@@ -107,7 +107,7 @@ function directoryTree(args) {
   function walk(dir, depth) {
     if (entries.length >= MAX_TREE_ENTRIES || depth > maxDepth) return;
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entries.length >= MAX_TREE_ENTRIES || SENSITIVE.test(entry.name) || entry.isSymbolicLink()) continue;
+      if (entries.length >= MAX_TREE_ENTRIES || SENSITIVE.test(entry.name) || SKIP_DIRS.has(entry.name) || entry.isSymbolicLink()) continue;
       const fullEntry = path.join(dir, entry.name);
       const info = fs.lstatSync(fullEntry);
       const relative = path.relative(ROOT, fullEntry);
