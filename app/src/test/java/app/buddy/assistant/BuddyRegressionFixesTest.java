@@ -2,6 +2,7 @@ package app.buddy.assistant;
 
 import org.junit.Test;
 import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -72,9 +73,12 @@ public class BuddyRegressionFixesTest {
 
     private static String run(File directory, String... command) throws Exception {
         Process process = new ProcessBuilder(command).directory(directory).redirectErrorStream(true).start();
-        byte[] output = process.getInputStream().readAllBytes();
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[4096];
+        int count;
+        while ((count = process.getInputStream().read(buffer)) != -1) output.write(buffer, 0, count);
         int exit = process.waitFor();
-        String result = new String(output, StandardCharsets.UTF_8);
+        String result = new String(output.toByteArray(), StandardCharsets.UTF_8);
         assertEquals(result, 0, exit);
         return result;
     }
@@ -87,12 +91,12 @@ public class BuddyRegressionFixesTest {
             run(repo.toFile(),"git","init");
             run(repo.toFile(),"git","config","user.email","test@example.invalid");
             run(repo.toFile(),"git","config","user.name","Test");
-            Files.writeString(repo.resolve("payload.txt"),"packed repository payload");
+            Files.write(repo.resolve("payload.txt"),"packed repository payload".getBytes(StandardCharsets.UTF_8));
             run(repo.toFile(),"git","add","payload.txt"); run(repo.toFile(),"git","commit","-m","fixture");
             run(repo.toFile(),"git","gc","--aggressive","--prune=now");
             Path pack;
             try(Stream<Path> packFiles=Files.list(repo.resolve(".git/objects/pack"))) {
-                pack=packFiles.filter(p->p.toString().endsWith(".pack")).findFirst().orElseThrow();
+                pack=packFiles.filter(p->p.toString().endsWith(".pack")).findFirst().orElseThrow(() -> new AssertionError("git pack file not found"));
             }
             Files.move(pack,externalPack); Files.createSymbolicLink(pack,externalPack.toAbsolutePath());
             run(repo.toFile(),"git","fsck","--full"); Files.createDirectory(copied);
