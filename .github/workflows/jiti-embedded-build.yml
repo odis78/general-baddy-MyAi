@@ -430,7 +430,7 @@ jobs:
     name: Android ARM64 emulator UI and credential regression
     needs: [android-apk]
     runs-on: macos-15
-    timeout-minutes: 65
+    timeout-minutes: 80
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
@@ -486,7 +486,7 @@ jobs:
           PY
           test -d "$ANDROID_HOME/system-images/android-35/google_apis/arm64-v8a"
       - name: Create and boot ARM64 Android emulator (software CPU fallback)
-        timeout-minutes: 32
+        timeout-minutes: 42
         env:
           ANDROID_I_WANT_MY_TCG: yes
         run: |
@@ -515,7 +515,7 @@ jobs:
             exit 1
           fi
           BOOTED=0
-          for attempt in $(seq 1 120); do
+          for attempt in $(seq 1 240); do
             if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
               echo "::error::Android emulator exited during system boot"
               tail -n 100 dist/emulator.log || true
@@ -526,7 +526,7 @@ jobs:
             sleep 5
           done
           if [ "$BOOTED" -ne 1 ]; then
-            echo "::error::Android emulator did not finish booting within 10 minutes"
+            echo "::error::Android emulator did not finish booting within 20 minutes"
             tail -n 100 dist/emulator.log || true
             exit 1
           fi
