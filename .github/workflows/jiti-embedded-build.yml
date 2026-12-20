@@ -396,7 +396,7 @@ jobs:
           unzip -p "$APK" assets/runtime/rea-package-lock.json | sha256sum | grep -F '0482085372c563c99b32519f51339eb280adc2bd83efdba6a8efd7cd4a49e9f0'
           unzip -p "$APK" assets/runtime/rea_tools_list_probe.mjs | sha256sum | grep -F 'f07c976c693e933a7c8b7e418fb609e1c4f7be231c0381bc81f31e5aa5368ec4'
           unzip -p "$APK" assets/runtime/termux-bridge-0.1.3.mjs | sha256sum | grep -F 'de8b033446e82b3e54570d681151cae5a8df2ef16e22f5d9bcc2757ecd0bb292'
-          unzip -p "$APK" assets/runtime/droidmcp-filesystem-0.4.0.mjs | sha256sum | grep -F 'db0146ed24eeb285474b674eea939132c53f4553e9f09cb1e4a9ebb3a9f37f53'
+          unzip -p "$APK" assets/runtime/droidmcp-filesystem-0.4.0.mjs | sha256sum | grep -F '2ce9d8005f96ee9395cac478507ebb4c385582a3d9e3b2e011c1badd49781456'
           if unzip -Z1 "$APK" | grep -Eq 'lib/arm64-v8a/libcloudflared\.so'; then exit 1; fi
           mkdir -p dist
           cp "$APK" dist/buddy-control-center.apk
