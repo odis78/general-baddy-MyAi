@@ -107,8 +107,18 @@ final class RuntimeProcessLauncher {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
             throw new IllegalStateException("Grant all-files access to enable the read-only DroidMCP filesystem tunnel");
         }
-        guestEnvironment.put("DROIDMCP_ROOT", "/storage/emulated/0");
-        java.util.List<String> command = Linux.commandAtWithStorage(app, "/storage/emulated/0", guestEnvironment,
+        File buddyShare = new File(app.getFilesDir(), "droidmcp-share");
+        if (!buddyShare.isDirectory() && !buddyShare.mkdirs()) {
+            throw new IOException("Dedicated Buddy DroidMCP share directory could not be created");
+        }
+        chmod(buddyShare, 0700, "Dedicated Buddy DroidMCP share permissions could not be secured");
+        File sharedStorage = new File("/storage/emulated/0");
+        if (!sharedStorage.isDirectory()) {
+            throw new IOException("Android shared storage is unavailable for read-only DroidMCP");
+        }
+        guestEnvironment.put("DROIDMCP_ROOT", "/root/droidmcp-root");
+        java.util.List<String> command = Linux.commandAtWithDroidMcpRoots(app, "/root/droidmcp-root",
+                guestEnvironment, buddyShare, sharedStorage,
                 "/usr/bin/node", "/root/droidmcp/server/index.mjs");
         return startStdioConfigured(app, "droidmcp-tunnel", DROIDMCP_TUNNEL_ID, command);
     }

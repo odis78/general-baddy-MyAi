@@ -24,9 +24,9 @@ final class ReaRuntimeInstaller {
     static final String REA_LOCK_ASSET = "runtime/rea-package-lock.json";
     static final String REA_LOCK_SHA256 = "0482085372c563c99b32519f51339eb280adc2bd83efdba6a8efd7cd4a49e9f0";
     static final String BRIDGE_ASSET = "runtime/termux-bridge-0.1.3.mjs";
-    static final String BRIDGE_SHA256 = "de8b033446e82b3e54570d681151cae5a8df2ef16e22f5d9bcc2757ecd0bb292";
+    static final String BRIDGE_SHA256 = "f8566201fcc4eff3d679047152730cfa824d71a3828e4eb0608cfa7ee3a479c9";
     static final String DROIDMCP_ASSET = "runtime/droidmcp-filesystem-0.4.0.mjs";
-    static final String DROIDMCP_SHA256 = "75156254216e1b524d9e5eaac03fe113b432529a9bd1009e8698558c8d03a265";
+    static final String DROIDMCP_SHA256 = "72c167d3edeb34c3af567ec7c036dbe1caadba21060926b8c71b44918f5c410a";
     static final String REA_PROBE_ASSET = "runtime/rea_tools_list_probe.mjs";
     static final String REA_PROBE_SHA256 = "f07c976c693e933a7c8b7e418fb609e1c4f7be231c0381bc81f31e5aa5368ec4";
     static final String REA_SOURCE_COMMIT = "3b79af28e80785afce9f5998d8f03289402a1847";
@@ -320,38 +320,49 @@ final class ReaRuntimeInstaller {
                 45);
         if (verify.contains("REA_SOURCE_CHECKOUT_READY") && verify.trim().endsWith("[exit 0]")) return;
 
-        String repair = "set -eu; "
-                + "stage=\"$(mktemp -d /root/.buddy-rea-source-stage.XXXXXX)\"; "
-                + "preserve_stage=0; "
-                + "cleanup_source_stage() { rc=$?; trap - EXIT; "
-                + "if [ \"$rc\" -ne 0 ]; then failure=\"$(mktemp /root/.buddy-rea-source-stage-failure.XXXXXX 2>/dev/null || true)\"; "
-                + "if [ -n \"$failure\" ]; then echo \"exit=$rc stage=$stage\" > \"$failure\" || true; fi; fi; "
-                + "if [ \"$preserve_stage\" -eq 0 ]; then rm -rf \"$stage\" || true; fi; exit \"$rc\"; }; "
-                + "trap cleanup_source_stage EXIT; "
-                + "git clone --depth 1 --branch rea-agents-6.5.0 https://github.com/morluto/rea.git \"$stage/rea-source\" "
-                + "> /tmp/buddy-rea-source-recovery.log 2>&1 "
-                + "|| { tail -n 40 /tmp/buddy-rea-source-recovery.log; exit 1; }; "
-                + "test \"$(git -C \"$stage/rea-source\" rev-parse HEAD)\" = \"" + REA_SOURCE_COMMIT + "\"; "
-                + "git -C \"$stage/rea-source\" fsck --full >/tmp/buddy-rea-source-recovery-fsck.log 2>&1 "
-                + "|| { tail -n 40 /tmp/buddy-rea-source-recovery-fsck.log; exit 1; }; "
-                + "test -z \"$(git -C \"$stage/rea-source\" status --porcelain=v1 --untracked-files=all)\"; "
-                + "backup=\"\"; "
-                + "if [ -e /root/rea-source ]; then backup=\"$(mktemp -d /root/.buddy-rea-source-backup.XXXXXX)\"; mv /root/rea-source \"$backup/rea-source\"; fi; "
-                + "if ! mv \"$stage/rea-source\" /root/rea-source; then "
-                + "if [ -n \"$backup\" ] && [ -e \"$backup/rea-source\" ]; then "
-                + "if ! mv \"$backup/rea-source\" /root/rea-source; then preserve_stage=1; fi; fi; exit 1; fi; "
-                 + "if ! test \"$(git -C /root/rea-source rev-parse HEAD)\" = \"" + REA_SOURCE_COMMIT + "\" "
-                 + "|| ! git -C /root/rea-source fsck --full >/tmp/buddy-rea-source-installed-fsck.log 2>&1 "
-                 + "|| [ -n \"$(git -C /root/rea-source status --porcelain=v1 --untracked-files=all)\" ]; then "
-                 + "if [ -e /root/rea-source ]; then mv /root/rea-source \"$stage/failed-rea-source\" || preserve_stage=1; fi; "
-                 + "if [ -n \"$backup\" ] && [ -e \"$backup/rea-source\" ]; then "
-                 + "mv \"$backup/rea-source\" /root/rea-source || preserve_stage=1; fi; exit 1; fi; "
-                + "echo REA_SOURCE_RECOVERED=" + REA_SOURCE_COMMIT;
+        String repair = buildSourceCheckoutRecoveryCommand();
         String output = Linux.exec(context, repair, 180);
         if (!output.contains("REA_SOURCE_RECOVERED=" + REA_SOURCE_COMMIT)
                 || !output.trim().endsWith("[exit 0]")) {
-            throw new IOException("Pinned REA source checkout recovery failed: " + tail(output));
+            throw new IOException("Pinned REA source checkout recovery failed: " + safeDiagnostic(tail(output)));
         }
+    }
+
+
+    /** Builds a bounded, stage-labelled recovery command for the pinned REA source checkout. */
+    static String buildSourceCheckoutRecoveryCommand() {
+        return "set -eu; "
+                + "stage=\"$(mktemp -d /root/.buddy-rea-source-stage.XXXXXX)\"; "
+                + "stage_name=prepare_stage; preserve_stage=0; "
+                + "cleanup_source_stage() { rc=$?; trap - EXIT; "
+                + "if [ \"$rc\" -ne 0 ]; then printf 'REA_SOURCE_RECOVERY_FAILED stage=%s exit=%s\\n' \"$stage_name\" \"$rc\"; fi; "
+                + "if [ \"$preserve_stage\" -eq 0 ]; then rm -rf \"$stage\" || true; fi; exit \"$rc\"; }; "
+                + "trap cleanup_source_stage EXIT; "
+                + "stage_name=clone; "
+                + "git clone --depth 1 --branch rea-agents-6.5.0 https://github.com/morluto/rea.git \"$stage/rea-source\" "
+                + "> /tmp/buddy-rea-source-recovery.log 2>&1 "
+                + "|| { tail -n 40 /tmp/buddy-rea-source-recovery.log; exit 1; }; "
+                + "stage_name=verify_staged_commit; "
+                + "test \"$(git -C \"$stage/rea-source\" rev-parse HEAD)\" = \"" + REA_SOURCE_COMMIT + "\"; "
+                + "stage_name=fsck_staged; "
+                + "git -C \"$stage/rea-source\" fsck --full >/tmp/buddy-rea-source-recovery-fsck.log 2>&1 "
+                + "|| { tail -n 40 /tmp/buddy-rea-source-recovery-fsck.log; exit 1; }; "
+                + "stage_name=verify_staged_cleanliness; "
+                + "test -z \"$(git -C \"$stage/rea-source\" status --porcelain=v1 --untracked-files=all)\"; "
+                + "stage_name=backup_existing; backup=\"\"; "
+                + "if [ -e /root/rea-source ]; then backup=\"$(mktemp -d /root/.buddy-rea-source-backup.XXXXXX)\"; mv /root/rea-source \"$backup/rea-source\"; fi; "
+                + "stage_name=publish_staged; "
+                + "if ! mv \"$stage/rea-source\" /root/rea-source; then "
+                + "if [ -n \"$backup\" ] && [ -e \"$backup/rea-source\" ]; then "
+                + "if ! mv \"$backup/rea-source\" /root/rea-source; then stage_name=restore_backup; preserve_stage=1; fi; fi; exit 1; fi; "
+                + "stage_name=verify_installed_checkout; "
+                + "if ! test \"$(git -C /root/rea-source rev-parse HEAD)\" = \"" + REA_SOURCE_COMMIT + "\" "
+                + "|| ! git -C /root/rea-source fsck --full >/tmp/buddy-rea-source-installed-fsck.log 2>&1 "
+                + "|| [ -n \"$(git -C /root/rea-source status --porcelain=v1 --untracked-files=all)\" ]; then "
+                + "if [ -e /root/rea-source ]; then mv /root/rea-source \"$stage/failed-rea-source\" || preserve_stage=1; fi; "
+                + "if [ -n \"$backup\" ] && [ -e \"$backup/rea-source\" ]; then "
+                + "if ! mv \"$backup/rea-source\" /root/rea-source; then stage_name=restore_backup; preserve_stage=1; fi; fi; exit 1; fi; "
+                + "echo REA_SOURCE_RECOVERED=" + REA_SOURCE_COMMIT;
     }
 
     /** Reinstalls a missing or altered helper payload without reinstalling REA or its dependencies. */
@@ -409,7 +420,7 @@ final class ReaRuntimeInstaller {
         copyVerifiedAsset(app.getAssets(), BRIDGE_ASSET, bridge, BRIDGE_SHA256);
         copyVerifiedAsset(app.getAssets(), DROIDMCP_ASSET, droid, DROIDMCP_SHA256);
         String command = "set -eu; "
-                + "mkdir -p /root/bridge/server /root/droidmcp/server; "
+                + "mkdir -p /root/bridge/server /root/droidmcp/server /root/droidmcp-root/buddy /root/droidmcp-root/shared; "
                 + "temps=\"\"; cleanup_helper_temps() { rc=$?; trap - EXIT; for f in $temps; do rm -f \"$f\" || true; done; exit \"$rc\"; }; trap cleanup_helper_temps EXIT; "
                 + "install_helper() { src=\"$1\"; dst=\"$2\"; expected=\"$3\"; backup=\"\"; "
                 + "if [ -L \"$dst\" ]; then echo 'Refusing helper symlink'; exit 1; fi; "

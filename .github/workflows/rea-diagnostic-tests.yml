@@ -1,0 +1,41 @@
+name: Diagnostic unit tests
+
+on:
+  pull_request:
+    branches:
+      - feature/jiti-tunnels-recovery-20261214
+    paths:
+      - "app/src/main/java/app/buddy/assistant/ReaRuntimeInstaller.java"
+      - "app/src/test/java/app/buddy/assistant/ReaRuntimeInstallerShellSyntaxTest.java"
+      - ".github/workflows/rea-diagnostic-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source and pinned submodules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: true
+
+      - name: Set up Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+
+      # Gradle config requires release-signing variables even for debug unit tests.
+      # These placeholders are not used to sign or build an APK.
+      - name: Run Android debug unit tests
+        env:
+          BUDDY_KEYSTORE: /tmp/diagnostic-not-used.jks
+          BUDDY_KEYSTORE_PASSWORD: diagnostic-only
+          BUDDY_KEY_ALIAS: diagnostic-only
+          BUDDY_KEY_PASSWORD: diagnostic-only
+        run: ./gradlew --no-daemon testGithubDebugUnitTest
