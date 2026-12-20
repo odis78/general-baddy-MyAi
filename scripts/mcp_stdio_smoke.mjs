@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
@@ -14,6 +16,29 @@ if (mode === "bridge") {
 } else {
   env.DROIDMCP_ROOT = root;
 }
+
+const smokeFixture = fs.mkdtempSync(path.join(root, ".buddy-mcp-smoke-"));
+fs.mkdirSync(path.join(smokeFixture, "secrets"));
+fs.writeFileSync(path.join(smokeFixture, "secrets", "notes.txt"), "secret=must-not-leak\\n");
+fs.symlinkSync("secrets", path.join(smokeFixture, "safe-alias"), "dir");
+const parentSymlinkPath = path.relative(root, path.join(smokeFixture, "safe-alias", "notes.txt"));
+const sensitiveFixtures = [
+  [".ssh", "authorized_keys"],
+  [".git", "config"],
+  [".npmrc"],
+  [".netrc"],
+  [".git-credentials"],
+  ["credentials.json"],
+  ["private.pem"],
+  ["access-token.txt"]
+];
+const sensitivePaths = sensitiveFixtures.map(parts => {
+  const target = path.join(smokeFixture, ...parts);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, "must-not-leak\\n");
+  return path.relative(root, target);
+});
+const smokeFixturePath = path.relative(root, smokeFixture);
 
 const child = spawn(process.execPath, [script], { env, stdio: ["pipe", "pipe", "pipe"] });
 let stderr = "";
@@ -73,7 +98,15 @@ try {
     assert.equal(commandBlocked.blocked, true, "allowlisted command bypassed approval gate");
     const launchBlocked = textJson(await request(5, "tools/call", { name: "launch_android_app", arguments: {} }));
     assert.equal(launchBlocked.blocked, true, "Android launch bypassed approval gate");
-    console.log("Buddy Bridge MCP stdio smoke passed: 6 tools, root available, both action gates enforced.");
+    const parentSymlink = textJson(await request(6, "tools/call", { name: "read_project_file", arguments: { path: parentSymlinkPath } }));
+    assert.equal(parentSymlink.ok, false, "Bridge followed a parent symlink into a sensitive directory");
+    let sensitiveId = 7;
+    for (const sensitivePath of sensitivePaths) {
+      const result = textJson(await request(sensitiveId++, "tools/call", { name: "read_project_file", arguments: { path: sensitivePath } }));
+      assert.equal(result.ok, false, `Bridge exposed sensitive path: ${sensitivePath}`);
+      assert.equal(Object.hasOwn(result, "content"), false, `Bridge returned sensitive content: ${sensitivePath}`);
+    }
+    console.log("Buddy Bridge MCP stdio smoke passed: 6 tools, action gates, parent-symlink and sensitive metadata guards verified.");
   } else {
     for (const name of ["list_directory", "read_file", "search_files", "directory_tree", "get_file_info"]) {
       assert.ok(names.includes(name), `DroidMCP tool missing: ${name}`);
@@ -89,7 +122,22 @@ try {
     assert.equal(secret.ok, false, "DroidMCP exposed a dotenv secret file");
     const symlink = textJson(await request(7, "tools/call", { name: "read_file", arguments: { path: "escape-to-etc" } }));
     assert.equal(symlink.ok, false, "DroidMCP followed a symlink outside its root");
-    console.log("DroidMCP MCP stdio smoke passed: 5 read-only tools, read/list, traversal, secret-file and symlink guards verified.");
+    const parentSymlink = textJson(await request(8, "tools/call", { name: "read_file", arguments: { path: parentSymlinkPath } }));
+    assert.equal(parentSymlink.ok, false, "DroidMCP followed a parent symlink into a sensitive directory");
+    const hidden = textJson(await request(9, "tools/call", { name: "list_directory", arguments: { path: smokeFixturePath } }));
+    const hiddenNames = new Set((hidden.entries || []).map(entry => entry.name));
+    for (const parts of sensitiveFixtures) {
+      const name = parts[parts.length - 1];
+      assert.equal(hiddenNames.has(name), false, `DroidMCP listed sensitive entry: ${name}`);
+    }
+    let sensitiveId = 10;
+    for (const sensitivePath of sensitivePaths) {
+      const relativePath = path.relative(smokeFixturePath, sensitivePath);
+      const result = textJson(await request(sensitiveId++, "tools/call", { name: "read_file", arguments: { path: path.join(smokeFixturePath, relativePath) } }));
+      assert.equal(result.ok, false, `DroidMCP exposed sensitive path: ${sensitivePath}`);
+      assert.equal(Object.hasOwn(result, "content"), false, `DroidMCP returned sensitive content: ${sensitivePath}`);
+    }
+    console.log("DroidMCP MCP stdio smoke passed: 5 read-only tools, traversal, symlink, secret and sensitive metadata guards verified.");
   }
 } catch (error) {
   child.kill("SIGKILL");
@@ -100,4 +148,5 @@ try {
     const result = await Promise.race([exited, new Promise(resolve => setTimeout(() => resolve(null), 1500))]);
     if (result === null) child.kill("SIGKILL");
   }
+  fs.rmSync(smokeFixture, { recursive: true, force: true });
 }
