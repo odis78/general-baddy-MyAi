@@ -440,7 +440,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(uname -m)" = "arm64"
-          test -s dist/buddy-control-center.apk
+          test -s dist/buddy-control-center-debug.apk
           test -s dist/buddy-control-center-androidTest.apk
           echo "ARM64 runner: $(uname -m)"
           echo "Android SDK: $ANDROID_HOME"
@@ -537,7 +537,7 @@ jobs:
         run: |
           set -euo pipefail
           ADB="$ANDROID_HOME/platform-tools/adb"
-          "$ADB" install -r dist/buddy-control-center.apk
+          "$ADB" install -r dist/buddy-control-center-debug.apk
           "$ADB" install -r dist/buddy-control-center-androidTest.apk
           "$ADB" shell am instrument -w -r \
             app.buddy.assistant.internal.test/androidx.test.runner.AndroidJUnitRunner \
