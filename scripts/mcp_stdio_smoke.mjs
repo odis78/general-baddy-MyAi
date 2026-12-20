@@ -76,6 +76,15 @@ try {
     const launchBlocked = textJson(await request(5, "tools/call", { name: "launch_android_app", arguments: {} }));
     assert.equal(launchBlocked.blocked, true, "Android launch bypassed approval gate");
     console.log("Buddy Bridge MCP stdio smoke passed: 6 tools, root available, both action gates enforced.");
+  } else if (mode === "droidmcp-missing-buddy") {
+    assert.equal(tools.length, 5, "DroidMCP missing-workspace mode changed tool count");
+    const androidRead = textJson(await request(3, "tools/call", { name: "read_file", arguments: { path: "smoke.txt" } }));
+    assert.ok(androidRead.content.includes("buddy-smoke-ok"), "Missing Buddy workspace disrupted Android root");
+    const missingBuddy = textJson(await request(4, "tools/call", { name: "list_directory", arguments: { path: ".", root: "buddy-work" } }));
+    assert.equal(missingBuddy.ok, false, "DroidMCP accepted a missing Buddy workspace");
+    const androidAgain = textJson(await request(5, "tools/call", { name: "list_directory", arguments: { path: "." } }));
+    assert.ok(androidAgain.entries.some(entry => entry.name === "smoke.txt"), "Android root failed after missing Buddy workspace request");
+    console.log("DroidMCP missing-workspace smoke passed: Buddy root fails per-call while Android root remains available.");
   } else {
     for (const name of ["list_directory", "read_file", "search_files", "directory_tree", "get_file_info"]) {
       assert.ok(names.includes(name), `DroidMCP tool missing: ${name}`);
