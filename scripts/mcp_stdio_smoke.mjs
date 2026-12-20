@@ -13,7 +13,8 @@ if (mode === "bridge") {
   env.BUDDY_ANDROID_PACKAGE = "app.buddy.assistant.internal";
 } else {
   env.DROIDMCP_ROOT = root;
-  if (mode === "droidmcp-missing-buddy") env.DROIDMCP_BUDDY_WORK_ROOT = buddyRoot || "/tmp/buddy-droidmcp-missing-workspace";\n  else if (buddyRoot) env.DROIDMCP_BUDDY_WORK_ROOT = buddyRoot;
+  if (mode === "droidmcp-missing-buddy") env.DROIDMCP_BUDDY_WORK_ROOT = buddyRoot || "/tmp/buddy-droidmcp-missing-workspace";
+  else if (buddyRoot) env.DROIDMCP_BUDDY_WORK_ROOT = buddyRoot;
 }
 
 const child = spawn(process.execPath, [script], { env, stdio: ["pipe", "pipe", "pipe"] });
