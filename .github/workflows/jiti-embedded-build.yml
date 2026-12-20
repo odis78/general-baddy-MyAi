@@ -485,6 +485,7 @@ jobs:
           PY
           test -d "$ANDROID_HOME/system-images/android-35/google_apis/arm64-v8a"
       - name: Create and boot ARM64 Android emulator
+        timeout-minutes: 12
         run: |
           set -euo pipefail
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
@@ -492,17 +493,43 @@ jobs:
             --device pixel_6
           "$ANDROID_HOME/emulator/emulator" -avd buddy-ci-arm64 -no-window -no-audio \
             -no-boot-anim -no-snapshot -gpu swiftshader_indirect > dist/emulator.log 2>&1 &
-          echo $! > dist/emulator.pid
-          "$ANDROID_HOME/platform-tools/adb" wait-for-device
+          EMULATOR_PID=$!
+          echo "$EMULATOR_PID" > dist/emulator.pid
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          DEVICE_READY=0
           for attempt in $(seq 1 120); do
-            BOOTED=$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
-            if [ "$BOOTED" = "1" ]; then break; fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "::error::Android emulator exited before ADB became ready"
+              tail -n 100 dist/emulator.log || true
+              exit 1
+            fi
+            if "$ADB" get-state >/dev/null 2>&1; then DEVICE_READY=1; break; fi
             sleep 5
           done
-          test "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = "1"
-          "$ANDROID_HOME/platform-tools/adb" shell settings put global window_animation_scale 0
-          "$ANDROID_HOME/platform-tools/adb" shell settings put global transition_animation_scale 0
-          "$ANDROID_HOME/platform-tools/adb" shell settings put global animator_duration_scale 0
+          if [ "$DEVICE_READY" -ne 1 ]; then
+            echo "::error::Android emulator did not expose an ADB device within 10 minutes"
+            tail -n 100 dist/emulator.log || true
+            exit 1
+          fi
+          BOOTED=0
+          for attempt in $(seq 1 120); do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "::error::Android emulator exited during system boot"
+              tail -n 100 dist/emulator.log || true
+              exit 1
+            fi
+            VALUE=$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+            if [ "$VALUE" = "1" ]; then BOOTED=1; break; fi
+            sleep 5
+          done
+          if [ "$BOOTED" -ne 1 ]; then
+            echo "::error::Android emulator did not finish booting within 10 minutes"
+            tail -n 100 dist/emulator.log || true
+            exit 1
+          fi
+          "$ADB" shell settings put global window_animation_scale 0
+          "$ADB" shell settings put global transition_animation_scale 0
+          "$ADB" shell settings put global animator_duration_scale 0
       - name: Install Buddy and run Android instrumentation tests
         run: |
           set -euo pipefail
