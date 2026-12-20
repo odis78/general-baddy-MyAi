@@ -430,7 +430,7 @@ jobs:
     name: Android ARM64 emulator UI and credential regression
     needs: [android-apk]
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 65
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
@@ -485,14 +485,16 @@ jobs:
                               sys.exit(124)
           PY
           test -d "$ANDROID_HOME/system-images/android-35/google_apis/arm64-v8a"
-      - name: Create and boot ARM64 Android emulator
-        timeout-minutes: 12
+      - name: Create and boot ARM64 Android emulator (software CPU fallback)
+        timeout-minutes: 32
+        env:
+          ANDROID_I_WANT_MY_TCG: yes
         run: |
           set -euo pipefail
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             --force --name buddy-ci-arm64 --package "system-images;android-35;google_apis;arm64-v8a" \
             --device pixel_6
-          "$ANDROID_HOME/emulator/emulator" -avd buddy-ci-arm64 -no-window -no-audio \
+          "$ANDROID_HOME/emulator/emulator" -avd buddy-ci-arm64 -accel off -no-window -no-audio \
             -no-boot-anim -no-snapshot -gpu swiftshader_indirect > dist/emulator.log 2>&1 &
           EMULATOR_PID=$!
           echo "$EMULATOR_PID" > dist/emulator.pid
