@@ -176,6 +176,7 @@ jobs:
           file dist/tunnel-client-runtime
           readelf -h dist/tunnel-client-runtime | grep -E 'Class:.*ELF64|Machine:.*AArch64'
           ! readelf -l dist/tunnel-client-runtime | grep -q INTERP
+          sha256sum dist/tunnel-client-runtime
           echo 'f7c651958ffebf6e495d72f1406ee7603b6ebab3b77c211f9071e4b54904fb0e  dist/tunnel-client-runtime' | sha256sum --check
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -230,6 +231,7 @@ jobs:
           ! grep -E 'libc\.so\.6|libpthread\.so|ld-linux|/usr/lib/' dist/android-elf-dynamic.txt
           grep -E 'Shared library: \[libc\.so\]' dist/android-elf-dynamic.txt
           test -x dist/tunnel-client-android-arm64
+          sha256sum dist/tunnel-client-android-arm64
           echo '233d63e32c7af485fe7697715d98c4c035a8bf31a66ad42d2f9e74ad37ce7c3c  dist/tunnel-client-android-arm64' | sha256sum --check
           cp dist/tunnel-client-android-arm64 dist/tunnel-client-runtime
           chmod 755 dist/tunnel-client-runtime
