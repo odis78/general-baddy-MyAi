@@ -1,0 +1,432 @@
+package app.buddy.assistant;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileReader;
+import java.io.InputStream;
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.URI;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+
+/** Local-only Tunnel Client probes. Process, MCP discovery and remote delivery are separate signals. */
+final class RuntimeHealthProbe {
+    private static final int CONNECT_TIMEOUT_MS = 1200;
+    private static final int READ_TIMEOUT_MS = 1200;
+    private static final int MAX_HEALTH_BYTES = 1024 * 1024;
+    private static final long DELIVERY_FRESH_MS = 10L * 60L * 1000L;
+
+    private RuntimeHealthProbe() { }
+
+    /** Port-open alone is not identity: another installed Buddy test build can own the same port. */
+    static boolean isBuddyMcpAvailable(android.content.Context context) {
+        if (context == null) return false;
+        String token = Prefs.token(context.getApplicationContext());
+        if (token == null || token.trim().isEmpty()) return false;
+        try {
+            URL url = new URL("http://127.0.0.1:" + McpServer.PORT + "/mcp");
+            JSONObject initialize = postMcpRpc(url, token, new JSONObject()
+                    .put("jsonrpc", "2.0").put("id", 1).put("method", "initialize")
+                    .put("params", new JSONObject()
+                            .put("protocolVersion", "2025-06-18")
+                            .put("capabilities", new JSONObject())
+                            .put("clientInfo", new JSONObject().put("name", "buddy-runtime-probe").put("version", "1"))));
+            if (initialize.optInt("id", -1) != 1 || !isBuddyMcpIdentity(initialize)) return false;
+
+            JSONObject tools = postMcpRpc(url, token, new JSONObject()
+                    .put("jsonrpc", "2.0").put("id", 2).put("method", "tools/list")
+                    .put("params", new JSONObject()));
+            if (!hasBuddyControlTools(tools)) return false;
+
+            JSONObject ping = postMcpRpc(url, token, new JSONObject()
+                    .put("jsonrpc", "2.0").put("id", 3).put("method", "ping")
+                    .put("params", new JSONObject()));
+            return isMcpRpcSuccess(ping, 3);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static JSONObject postMcpRpc(URL url, String token, JSONObject request) throws Exception {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setConnectTimeout(700);
+            connection.setReadTimeout(1500);
+            connection.setRequestMethod("POST");
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+            connection.setRequestProperty("Content-Type", "application/json");
+            connection.setRequestProperty("Accept", "application/json");
+            byte[] body = request.toString().getBytes(StandardCharsets.UTF_8);
+            connection.setFixedLengthStreamingMode(body.length);
+            try (java.io.OutputStream output = connection.getOutputStream()) {
+                output.write(body);
+            }
+            if (connection.getResponseCode() != 200) throw new IOException("Buddy MCP returned HTTP " + connection.getResponseCode());
+            try (InputStream input = connection.getInputStream();
+                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    if (output.size() + count > 1024 * 1024) throw new IOException("Buddy MCP probe response exceeded 1 MiB");
+                    output.write(buffer, 0, count);
+                }
+                return new JSONObject(new String(output.toByteArray(), StandardCharsets.UTF_8));
+            }
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    static boolean hasBuddyControlTools(JSONObject response) {
+        if (!isMcpRpcSuccess(response, 2)) return false;
+        JSONObject result = response.optJSONObject("result");
+        JSONArray tools = result == null ? null : result.optJSONArray("tools");
+        if (tools == null || tools.length() == 0) return false;
+        boolean readScreen = false;
+        boolean tap = false;
+        boolean phoneShell = false;
+        for (int i = 0; i < tools.length(); i++) {
+            JSONObject tool = tools.optJSONObject(i);
+            if (tool == null) continue;
+            String name = tool.optString("name", "");
+            if ("read_screen".equals(name)) readScreen = true;
+            if ("tap".equals(name)) tap = true;
+            if ("phone_shell".equals(name)) phoneShell = true;
+        }
+        return readScreen && tap && phoneShell;
+    }
+
+    static boolean isMcpRpcSuccess(JSONObject response, int expectedId) {
+        return response != null
+                && "2.0".equals(response.optString("jsonrpc", ""))
+                && response.optInt("id", -1) == expectedId
+                && response.optJSONObject("result") != null
+                && !response.has("error");
+    }
+
+    static boolean isBuddyMcpIdentity(JSONObject response) {
+        if (response == null || !"2.0".equals(response.optString("jsonrpc", ""))) return false;
+        JSONObject result = response.optJSONObject("result");
+        JSONObject server = result == null ? null : result.optJSONObject("serverInfo");
+        return server != null
+                && "buddy-phone".equals(server.optString("name", ""))
+                && BuildInfo.VERSION.equals(server.optString("version", ""));
+    }
+
+    static boolean isLoopbackPortOpen(int port) {
+        if (port < 1 || port > 65535) return false;
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress("127.0.0.1", port), 700);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    /** Existing /readyz semantics: the process can accept work, not proof of MCP initialization. */
+    static boolean isReady(File urlFile) {
+        HttpURLConnection connection = null;
+        try {
+            connection = openLoopback(urlFile, "/readyz");
+            return connection.getResponseCode() == 200;
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    static boolean isReadyAtPort(int port) {
+        HttpURLConnection connection = null;
+        try {
+            connection = openLoopback(port, "/readyz");
+            return connection.getResponseCode() == 200;
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    /** Confirms same-child MCP initialize/server-discover and complete tools/list evidence. */
+    static boolean isMcpDiscovered(File urlFile, int expectedTools) {
+        if (expectedTools < 0) return false;
+        try {
+            return isMcpComponent(getHealthJson(urlFile, "/health/mcp"), expectedTools);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    static boolean isMcpDiscoveredAtPort(int port, int expectedTools) {
+        if (expectedTools < 0) return false;
+        try {
+            return isMcpComponent(getHealthJson(port, "/health/mcp"), expectedTools);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Confirms fresh control-plane polling and at least one accepted response upload recorded by
+     * the active Tunnel Client process, in addition to the complete MCP catalog. A live local
+     * process alone is not remote connectivity; idle time alone does not invalidate an accepted session.
+     */
+    static boolean isRemoteConnectedAtPort(int port, int expectedTools) {
+        if (expectedTools < 0) return false;
+        try {
+            return isRemoteSnapshotConnected(getHealthJson(port, "/health?details=true"), expectedTools);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    static boolean isRemoteConnected(File urlFile, int expectedTools) {
+        if (expectedTools < 0) return false;
+        try {
+            return isRemoteSnapshotConnected(getHealthJson(urlFile, "/health?details=true"), expectedTools);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    /** Compact diagnostics for the settings screen; reads only the local loopback health endpoint. */
+    static String diagnostics(File urlFile) {
+        int port = healthPort(urlFile);
+        String transport = "unknown";
+        int toolCount = -1;
+        String lastOk = "not yet";
+        String lastAccepted = "not yet";
+        String lastError = "none";
+        try {
+            JSONObject root = getHealthJson(urlFile, "/health?details=true");
+            JSONObject components = root.optJSONObject("components");
+            JSONObject mcp = components == null ? null : components.optJSONObject("mcp");
+            JSONObject mcpDetails = mcp == null ? null : mcp.optJSONObject("details");
+            JSONObject tools = mcpDetails == null ? null : mcpDetails.optJSONObject("tools_list");
+            if (mcpDetails != null) transport = mcpDetails.optString("transport", "unknown");
+            if (tools != null) toolCount = tools.optInt("retained_count", -1);
+
+            JSONObject control = components == null ? null : components.optJSONObject("control-plane");
+            JSONObject controlDetails = control == null ? null : control.optJSONObject("details");
+            if (controlDetails != null) {
+                lastOk = controlDetails.optString("last_success", "not yet");
+                lastError = controlDetails.optString("last_error", "");
+            }
+            JSONObject delivery = components == null ? null : components.optJSONObject("response-delivery");
+            JSONObject deliveryDetails = delivery == null ? null : delivery.optJSONObject("details");
+            if (deliveryDetails != null) {
+                lastAccepted = deliveryDetails.optString("last_accepted", "not yet");
+                if (lastError.isEmpty()) lastError = deliveryDetails.optString("last_error", "");
+            }
+            if (lastError == null || lastError.trim().isEmpty()) lastError = "none";
+        } catch (Exception e) {
+            lastError = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
+        }
+        if (lastError.length() > 140) lastError = lastError.substring(0, 140);
+        return "healthPort=" + (port > 0 ? port : "unknown")
+                + " · transport=" + transport
+                + " · tools=" + (toolCount >= 0 ? toolCount : "unknown")
+                + " · lastOK=" + lastOk
+                + " · lastAccepted=" + lastAccepted
+                + " · lastError=" + lastError;
+    }
+
+    private static int healthPort(File urlFile) {
+        if (urlFile == null || !urlFile.isFile()) return -1;
+        try (BufferedReader reader = new BufferedReader(new FileReader(urlFile))) {
+            String raw = reader.readLine();
+            if (raw == null || raw.trim().isEmpty()) return -1;
+            URI uri = URI.create(raw.trim());
+            if (!"http".equalsIgnoreCase(uri.getScheme())
+                    || !"127.0.0.1".equals(uri.getHost())
+                    || uri.getPort() < 1
+                    || (uri.getPath() != null && !uri.getPath().isEmpty() && !"/".equals(uri.getPath()))
+                    || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null) return -1;
+            return uri.getPort();
+        } catch (Exception ignored) {
+            return -1;
+        }
+    }
+
+    static boolean isControlPlanePolling(File urlFile, int expectedTools) {
+        if (expectedTools < 0) return false;
+        try {
+            return isControlPlaneSnapshotPolling(getHealthJson(urlFile, "/health?details=true"), expectedTools);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isControlPlaneSnapshotPolling(JSONObject root, int expectedTools) {
+        if (root.optInt("schema_version", -1) != 1
+                || !root.optBoolean("live", false)
+                || !root.optBoolean("ready", false)) return false;
+        JSONObject components = root.optJSONObject("components");
+        if (components == null) return false;
+        JSONObject mcp = components.optJSONObject("mcp");
+        JSONObject polling = components.optJSONObject("control-plane");
+        if (mcp == null || polling == null || !isMcpComponent(mcp, expectedTools)) return false;
+        JSONObject pollDetails = polling.optJSONObject("details");
+        if (pollDetails == null
+                || !"ok".equals(polling.optString("status", ""))
+                || pollDetails.optLong("consecutive_failures", -1) != 0) return false;
+        long pollAgeLimitSeconds = (long) Math.max(180,
+                pollDetails.optDouble("configured_wait_seconds", 0)
+                        + pollDetails.optDouble("deadline_seconds", 0) + 60);
+        pollAgeLimitSeconds = Math.min(pollAgeLimitSeconds, 1800);
+        return isRecent(pollDetails.optString("last_success", ""), pollAgeLimitSeconds * 1000L);
+    }
+
+    private static boolean isRemoteSnapshotConnected(JSONObject root, int expectedTools) {
+        if (!isControlPlaneSnapshotPolling(root, expectedTools)) return false;
+        JSONObject components = root.optJSONObject("components");
+        JSONObject delivery = components == null ? null : components.optJSONObject("response-delivery");
+        JSONObject deliveryDetails = delivery == null ? null : delivery.optJSONObject("details");
+        if (delivery == null || deliveryDetails == null
+                || !"ok".equals(delivery.optString("status", ""))
+                || deliveryDetails.optLong("accepted", 0) < 1) return false;
+        // A successful upload proves the remote path once per process. Do not disconnect an idle
+        // but healthy tunnel merely because the user has not sent another message recently.
+        return isValidTimestamp(deliveryDetails.optString("last_accepted", ""));
+    }
+
+    private static boolean isMcpComponent(JSONObject root, int expectedTools) {
+        JSONObject details = root.optJSONObject("details");
+        if (details == null) return false;
+        JSONObject initialize = details.optJSONObject("initialize");
+        JSONObject serverDiscover = details.optJSONObject("server_discover");
+        JSONObject tools = details.optJSONObject("tools_list");
+        if (tools == null) return false;
+        boolean legacyInitialized = initialize != null
+                && initialize.optBoolean("ok", false)
+                && initialize.optBoolean("identity_complete", false)
+                && !initialize.optBoolean("limited", true);
+        boolean modernDiscovered = serverDiscover != null
+                && serverDiscover.optBoolean("ok", false)
+                && !serverDiscover.optBoolean("limited", true);
+        JSONArray names = tools.optJSONArray("tool_names");
+        int retained = tools.optInt("retained_count", -1);
+
+        return root.optInt("schema_version", 1) == 1
+                && (!root.has("component") || "mcp".equals(root.optString("component", "")))
+                && "ok".equals(root.optString("status", ""))
+                && "discovered".equals(root.optString("state", ""))
+                && !root.optBoolean("limited", true)
+                && "stdio".equals(details.optString("transport", ""))
+                && "running".equals(details.optString("child_state", ""))
+                && "same_child".equals(details.optString("evidence", ""))
+                && !details.optString("child_generation", "").isEmpty()
+                && (legacyInitialized || modernDiscovered)
+                && tools.optBoolean("ok", false)
+                && tools.optBoolean("complete", false)
+                && !tools.optBoolean("partial", true)
+                && !tools.optBoolean("limited", true)
+                && retained > 0
+                && names != null
+                && names.length() == retained
+                && (expectedTools == 0 || retained == expectedTools);
+    }
+
+    private static JSONObject getHealthJson(File urlFile, String path) throws Exception {
+        HttpURLConnection connection = null;
+        try {
+            connection = openLoopback(urlFile, path);
+            if (connection.getResponseCode() != 200) throw new IllegalStateException("Health endpoint is not available");
+            try (InputStream input = connection.getInputStream();
+                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    if (output.size() + count > MAX_HEALTH_BYTES) throw new IllegalStateException("Health response exceeded the size limit");
+                    output.write(buffer, 0, count);
+                }
+                return new JSONObject(new String(output.toByteArray(), StandardCharsets.UTF_8));
+            }
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private static boolean isValidTimestamp(String timestamp) {
+        try {
+            Instant.parse(timestamp);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isRecent(String timestamp, long maxAgeMs) {
+        if (timestamp == null || timestamp.trim().isEmpty()) return false;
+        try {
+            long age = System.currentTimeMillis() - Instant.parse(timestamp).toEpochMilli();
+            return age >= -30000 && age <= maxAgeMs;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static HttpURLConnection openLoopback(File urlFile, String path) throws Exception {
+        if (urlFile == null || !urlFile.isFile()) throw new IllegalArgumentException("Health URL file is unavailable");
+        String raw;
+        try (BufferedReader reader = new BufferedReader(new FileReader(urlFile))) {
+            raw = reader.readLine();
+        }
+        if (raw == null || raw.trim().isEmpty()) throw new IllegalArgumentException("Health URL is empty");
+        URI base = URI.create(raw.trim());
+        if (!"http".equalsIgnoreCase(base.getScheme())
+                || !"127.0.0.1".equals(base.getHost())
+                || base.getPort() <= 0
+                || (base.getPath() != null && !base.getPath().isEmpty() && !"/".equals(base.getPath()))
+                || base.getUserInfo() != null
+                || base.getQuery() != null
+                || base.getFragment() != null) {
+            throw new IllegalArgumentException("Health URL must be a plain loopback HTTP address");
+        }
+        return openLoopback(base.getPort(), path);
+    }
+
+    private static JSONObject getHealthJson(int port, String path) throws Exception {
+        HttpURLConnection connection = null;
+        try {
+            connection = openLoopback(port, path);
+            if (connection.getResponseCode() != 200) throw new IllegalStateException("Health endpoint is not available");
+            try (InputStream input = connection.getInputStream();
+                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    if (output.size() + count > MAX_HEALTH_BYTES) throw new IllegalStateException("Health response exceeded the size limit");
+                    output.write(buffer, 0, count);
+                }
+                return new JSONObject(new String(output.toByteArray(), StandardCharsets.UTF_8));
+            }
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private static HttpURLConnection openLoopback(int port, String path) throws Exception {
+        if (port < 1 || port > 65535) throw new IllegalArgumentException("Invalid health port");
+        URL endpoint = new URL("http://127.0.0.1:" + port + path);
+        HttpURLConnection connection = (HttpURLConnection) endpoint.openConnection();
+        connection.setRequestMethod("GET");
+        connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        connection.setReadTimeout(READ_TIMEOUT_MS);
+        connection.setUseCaches(false);
+        connection.setInstanceFollowRedirects(false);
+        connection.setRequestProperty("Accept", "application/json");
+        return connection;
+    }
+}

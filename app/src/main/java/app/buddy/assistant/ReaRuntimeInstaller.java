@@ -1,0 +1,523 @@
+package app.buddy.assistant;
+
+import android.content.Context;
+import android.content.res.AssetManager;
+import android.os.StatFs;
+import android.util.Log;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.security.MessageDigest;
+
+/** First-run installer for the isolated REA 6.5.0 MCP runtime inside Buddy's Alpine rootfs. */
+final class ReaRuntimeInstaller {
+    private static final String TAG = "BuddyReaInstaller";
+    static final String VERSION = "6.5.0";
+    static final String NODE_VERSION = "v26.13.1";
+    static final int EXPECTED_TOOLS = 207;
+    static final int EXPECTED_PROMPTS = 6;
+    static final String PACKAGE_ASSET = "runtime/rea-agents-6.5.0.tgz";
+    static final String PACKAGE_SHA256 = "531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699";
+    static final String REA_LOCK_ASSET = "runtime/rea-package-lock.json";
+    static final String REA_LOCK_SHA256 = "0482085372c563c99b32519f51339eb280adc2bd83efdba6a8efd7cd4a49e9f0";
+    static final String BRIDGE_ASSET = "runtime/termux-bridge-0.1.3.mjs";
+    static final String BRIDGE_SHA256 = "de8b033446e82b3e54570d681151cae5a8df2ef16e22f5d9bcc2757ecd0bb292";
+    static final String DROIDMCP_ASSET = "runtime/droidmcp-filesystem-0.4.0.mjs";
+    static final String DROIDMCP_SHA256 = "75156254216e1b524d9e5eaac03fe113b432529a9bd1009e8698558c8d03a265";
+    static final String REA_PROBE_ASSET = "runtime/rea_tools_list_probe.mjs";
+    static final String REA_PROBE_SHA256 = "f07c976c693e933a7c8b7e418fb609e1c4f7be231c0381bc81f31e5aa5368ec4";
+    static final String REA_SOURCE_COMMIT = "3b79af28e80785afce9f5998d8f03289402a1847";
+    private static volatile String verifiedRuntimeMarker;
+    private static volatile String repairAttemptedForMarker;
+
+    interface ProgressListener {
+        void onProgress(String message);
+    }
+
+    private ReaRuntimeInstaller() { }
+
+    static synchronized void ensureReady(Context context, ProgressListener progress) throws Exception {
+        Context app = context.getApplicationContext();
+        Linux.install(app);
+        if (isInstalled(app)) {
+            ensureBundledSkill(app);
+            ensureReaProbeInstalled(app);
+            if (verifyReaMcpRuntime(app)) {
+                if (!runtimeMarkerContents().equals(readRuntimeMarker(app))) publishRuntimeMarker(app);
+                verifiedRuntimeMarker = readRuntimeMarker(app);
+                return;
+            }
+            String expectedMarker = runtimeMarkerContents();
+            if (expectedMarker.equals(repairAttemptedForMarker)) {
+                throw new IOException("REA MCP probe still fails after one staged repair; refusing repeated runtime backups");
+            }
+            repairAttemptedForMarker = expectedMarker;
+        }
+
+        File root = Linux.root(app);
+        StatFs stat = new StatFs(root.getAbsolutePath());
+        if (stat.getAvailableBytes() < 500L * 1024L * 1024L) {
+            throw new IOException("At least 500 MB of free app storage is required for the REA runtime");
+        }
+
+        if (progress != null) progress.onProgress("Preparing Alpine Node.js 26 runtime");
+        File packageFile = new File(root, "tmp/rea-agents-6.5.0.tgz");
+        File lockFile = new File(root, "tmp/rea-package-lock.json");
+        File probeFile = new File(root, "tmp/rea_tools_list_probe.mjs");
+        copyVerifiedAsset(app.getAssets(), PACKAGE_ASSET, packageFile, PACKAGE_SHA256);
+        copyVerifiedAsset(app.getAssets(), REA_LOCK_ASSET, lockFile, REA_LOCK_SHA256);
+        copyVerifiedAsset(app.getAssets(), REA_PROBE_ASSET, probeFile, REA_PROBE_SHA256);
+
+        if (progress != null) progress.onProgress("Installing the original REA 6.5.0 runtime");
+        String command = buildInstallCommand();
+        String output = Linux.exec(app, command, 600);
+        if (!output.trim().endsWith("[exit 0]") || !output.contains("REA_MCP_READY=207/207;6/6")
+                || !output.contains("REA_MCP_TOOLS_READY=207/207")
+                || !output.contains("REA_RUNTIME_INSTALL_COMMITTED=1")
+                || !output.contains("PREVIOUS_RUNTIME_BACKUP=")) {
+            throw new IOException("REA bootstrap failed: " + tail(output));
+        }
+
+        packageFile.delete();
+        lockFile.delete();
+        probeFile.delete();
+        ensureBundledSkill(app);
+        ensureReaProbeInstalled(app);
+        if (!verifyReaMcpRuntime(app)) {
+            throw new IOException("Installed REA MCP did not pass the live 207-tool startup probe");
+        }
+        publishRuntimeMarker(app);
+        verifiedRuntimeMarker = readRuntimeMarker(app);
+    }
+
+    /**
+     * Install the workflow shipped inside the pinned REA package into the
+     * standard user-level agent skills directory. Keep any previous copy as
+     * a rollback snapshot; publish the staged replacement with a directory
+     * rename so an interrupted copy is never visible as the active skill.
+     */
+    private static void ensureBundledSkill(Context context) throws Exception {
+        String command = "set -eu; "
+                + "src=/root/rea/skills/reverse-engineer-anything; "
+                + "dst=/root/.agents/skills/reverse-engineer-anything; "
+                + "test -s \"$src/SKILL.md\"; mkdir -p /root/.agents/skills; "
+                + "same=0; "
+                + "if [ -d \"$dst\" ]; then "
+                + "src_hash=\"$(cd \"$src\" && find . -type f -exec sha256sum {} \\; | sort | sha256sum)\"; "
+                + "dst_hash=\"$(cd \"$dst\" && find . -type f -exec sha256sum {} \\; | sort | sha256sum)\"; "
+                + "if [ \"$src_hash\" = \"$dst_hash\" ]; then same=1; fi; fi; "
+                + "backup=\"\"; "
+                + "if [ \"$same\" -ne 1 ]; then "
+                + "stage=\"\"; backup=\"\"; preserve_stage=0; "
+                + "cleanup_skill_stage() { rc=$?; trap - EXIT; "
+                + "if [ \"$rc\" -ne 0 ]; then failure=\"$(mktemp /root/.buddy-rea-skill-stage-failure.XXXXXX 2>/dev/null || true)\"; "
+                + "if [ -n \"$failure\" ]; then echo \"exit=$rc stage=$stage backup=$backup\" > \"$failure\" || true; fi; fi; "
+                + ":; "
+                + "if [ -n \"$stage\" ] && [ \"$preserve_stage\" -eq 0 ]; then rm -rf \"$stage\" || true; fi; exit \"$rc\"; }; "
+                + "trap cleanup_skill_stage EXIT; "
+                + "stage=\"$(mktemp -d /root/.buddy-rea-skill-stage.XXXXXX)\"; "
+                + "cp -R \"$src\" \"$stage/reverse-engineer-anything\"; "
+                + "if [ -e \"$dst\" ]; then backup=\"$(mktemp -d /root/.buddy-rea-skill-backup.XXXXXX)\"; "
+                + "mv \"$dst\" \"$backup/reverse-engineer-anything\"; fi; "
+                + "if ! mv \"$stage/reverse-engineer-anything\" \"$dst\"; then "
+                + "rollback_failed=0; "
+                + "if [ -n \"$backup\" ] && [ -e \"$backup/reverse-engineer-anything\" ]; then "
+                + "if ! mv \"$backup/reverse-engineer-anything\" \"$dst\"; then rollback_failed=1; fi; fi; "
+                + "if [ \"$rollback_failed\" -ne 0 ]; then preserve_stage=1; fi; exit 1; fi; "
+                + "src_hash=\"$(cd \"$src\" && find . -type f -exec sha256sum {} \\; | sort | sha256sum)\"; "
+                + "dst_hash=\"$(cd \"$dst\" && find . -type f -exec sha256sum {} \\; | sort | sha256sum)\"; "
+                + "if [ \"$src_hash\" != \"$dst_hash\" ]; then "
+                + "rollback_failed=0; if [ -e \"$dst\" ] && ! mv \"$dst\" \"$stage/failed-skill\"; then rollback_failed=1; fi; "
+                + "if [ -n \"$backup\" ] && [ -e \"$backup/reverse-engineer-anything\" ] "
+                + "&& ! mv \"$backup/reverse-engineer-anything\" \"$dst\"; then rollback_failed=1; fi; "
+                + "if [ \"$rollback_failed\" -ne 0 ]; then preserve_stage=1; fi; exit 1; fi; fi; "
+                + "src_hash=\"$(cd \"$src\" && find . -type f -exec sha256sum {} \\; | sort | sha256sum)\"; "
+                + "dst_hash=\"$(cd \"$dst\" && find . -type f -exec sha256sum {} \\; | sort | sha256sum)\"; "
+                + "test \"$src_hash\" = \"$dst_hash\"; "
+                + "printf '%s\\n' 'REA_SKILL_READY=reverse-engineer-anything'";
+        String output = Linux.exec(context, command, 45);
+        if (!output.contains("REA_SKILL_READY=reverse-engineer-anything")
+                || !output.trim().endsWith("[exit 0]")) {
+            throw new IOException("REA bundled workflow installation failed: " + tail(output));
+        }
+    }
+
+    static boolean isInstalled(Context context) {
+        File root = Linux.root(context);
+        File marker = new File(root, "root/.buddy-rea-runtime-version");
+        if (!marker.isFile()) {
+            Log.w(TAG, "isInstalled=false: runtime marker missing at " + marker.getAbsolutePath());
+            return false;
+        }
+        try {
+            // Accept the previous six-line marker for in-place upgrades; helper/source revisions are repaired separately.
+            String[] lines = new String(java.nio.file.Files.readAllBytes(marker.toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8).split("\\n");
+            boolean markerShape = lines.length == 3 || lines.length == 4 || lines.length == 6;
+            boolean markerVersion = markerShape && VERSION.equals(lines[0]);
+            boolean markerNode = markerShape && NODE_VERSION.equals(lines[1]);
+            boolean markerPackage = markerShape && PACKAGE_SHA256.equals(lines[2]);
+            if (!markerShape || !markerVersion || !markerNode || !markerPackage) {
+                Log.w(TAG, "isInstalled=false: marker validation failed; lines=" + lines.length
+                        + " shape=" + markerShape + " version=" + markerVersion
+                        + " node=" + markerNode + " packageHash=" + markerPackage);
+                return false;
+            }
+            // Core readiness must not depend on Android storage grants or an attached ADB device.
+            // The original REA workflow requires the adb client binary, not a live device connection.
+            String output = Linux.exec(context,
+                    "node --version && test -f /root/rea/scripts/rea.mjs && node --check /root/rea/scripts/rea.mjs "
+                            + "&& node -e 'const p=require(\"/root/rea/package.json\"); if(p.version!==\"" + VERSION + "\") process.exit(1)' "
+                            + "&& test -d /root/rea/node_modules "
+                            + "&& test -s /root/rea/skills/reverse-engineer-anything/SKILL.md "
+                            + "&& command -v adb >/dev/null "
+                            + "&& test \"$(sha256sum /root/rea/package-lock.json | cut -d ' ' -f1)\" = \"" + REA_LOCK_SHA256 + "\"",
+                    30);
+            boolean nodeOk = output.contains(NODE_VERSION);
+            boolean commandOk = output.trim().endsWith("[exit 0]");
+            if (!nodeOk || !commandOk) {
+                Log.w(TAG, "isInstalled=false: runtime file probe failed; nodeVersionMatch="
+                        + nodeOk + " commandExitZero=" + commandOk + " outputChars=" + output.length()
+                        + " tail=" + diagnosticTail(output));
+                return false;
+            }
+            Log.i(TAG, "isInstalled=true: marker and pinned runtime file checks passed");
+            return true;
+        } catch (Exception error) {
+            Log.w(TAG, "isInstalled=false: probe threw " + error.getClass().getSimpleName()
+                    + ": " + safeDiagnostic(error.getMessage()));
+            return false;
+        }
+    }
+
+    /** Cheap in-process check used by the supervisor monitor after a successful live probe. */
+    static boolean isVerified(Context context) {
+        if (verifiedRuntimeMarker == null) return false;
+        String markerValue = readRuntimeMarker(context);
+        return markerValue != null && markerValue.equals(verifiedRuntimeMarker);
+    }
+
+    /** True only when the pinned runtime files exist and this process has passed the live public MCP probe. */
+    static boolean isReady(Context context) {
+        return isVerified(context) && isInstalled(context);
+    }
+
+    private static String readRuntimeMarker(Context context) {
+        File marker = new File(Linux.root(context), "root/.buddy-rea-runtime-version");
+        try {
+            return new String(java.nio.file.Files.readAllBytes(marker.toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static String runtimeMarkerContents() {
+        return VERSION + "\n" + NODE_VERSION + "\n" + PACKAGE_SHA256 + "\n" + REA_LOCK_SHA256 + "\n";
+    }
+
+    private static void publishRuntimeMarker(Context context) throws IOException {
+        File root = Linux.root(context);
+        File marker = new File(root, "root/.buddy-rea-runtime-version");
+        File markerTemp = new File(root, "root/.buddy-rea-runtime-version.installing");
+        try (FileOutputStream out = new FileOutputStream(markerTemp, false)) {
+            out.write(runtimeMarkerContents().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.getFD().sync();
+        }
+        File markerBackup = null;
+        if (marker.exists()) {
+            markerBackup = new File(marker.getParentFile(),
+                    marker.getName() + ".backup." + System.currentTimeMillis());
+            if (!marker.renameTo(markerBackup)) {
+                throw new IOException("Could not preserve the previous REA runtime marker");
+            }
+        }
+        if (!markerTemp.renameTo(marker)) {
+            if (markerBackup != null) markerBackup.renameTo(marker);
+            throw new IOException("Could not atomically publish the REA runtime marker");
+        }
+        verifiedRuntimeMarker = null;
+        repairAttemptedForMarker = readRuntimeMarker(context);
+    }
+
+    static synchronized boolean verifyReaMcpRuntime(Context context) {
+        Context app = context.getApplicationContext();
+        File marker = new File(Linux.root(app), "root/.buddy-rea-runtime-version");
+        String markerValue;
+        try {
+            markerValue = new String(java.nio.file.Files.readAllBytes(marker.toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception error) {
+            verifiedRuntimeMarker = null;
+            Log.w(TAG, "REA live probe skipped: runtime marker unreadable: "
+                    + error.getClass().getSimpleName());
+            return false;
+        }
+        if (markerValue.equals(verifiedRuntimeMarker)) {
+            Log.i(TAG, "REA live probe accepted cached verification for unchanged marker");
+            return true;
+        }
+        long startedNanos = System.nanoTime();
+        try {
+            String output = Linux.exec(app,
+                    "cd /root/rea && REA_ROOT=/root/rea "
+                            + "REA_MCP_INPUT_SCHEMA_PROFILE=compact REA_MCP_OUTPUT_SCHEMA_PROFILE=off "
+                            + "REA_MCP_MAX_RESPONSE_BYTES=10485760 "
+                            + "node scripts/rea_tools_list_probe.mjs scripts/rea.mjs "
+                            + "> /tmp/buddy-rea-startup-probe.json "
+                            + "&& test -s /tmp/buddy-rea-startup-probe.json "
+                            + "&& echo REA_MCP_RUNTIME_READY=207/207",
+                    90);
+            long elapsedMs = (System.nanoTime() - startedNanos) / 1_000_000L;
+            boolean readyMarker = output.contains("REA_MCP_RUNTIME_READY=207/207");
+            boolean exitZero = output.trim().endsWith("[exit 0]");
+            if (readyMarker && exitZero) {
+                verifiedRuntimeMarker = markerValue;
+                Log.i(TAG, "REA live probe passed: elapsedMs=" + elapsedMs
+                        + " outputChars=" + output.length());
+                return true;
+            }
+            Log.w(TAG, "REA live probe failed: elapsedMs=" + elapsedMs
+                    + " readyMarker=" + readyMarker + " exitZero=" + exitZero
+                    + " outputChars=" + output.length() + " tail=" + diagnosticTail(output));
+        } catch (Exception error) {
+            long elapsedMs = (System.nanoTime() - startedNanos) / 1_000_000L;
+            Log.w(TAG, "REA live probe threw: elapsedMs=" + elapsedMs + " type="
+                    + error.getClass().getSimpleName() + " message=" + safeDiagnostic(error.getMessage()));
+        }
+        verifiedRuntimeMarker = null;
+        return false;
+    }
+
+    private static String diagnosticTail(String output) {
+        if (output == null) return "<null>";
+        String value = output.trim();
+        if (value.length() > 600) value = value.substring(value.length() - 600);
+        return safeDiagnostic(value).replace('\n', ' ');
+    }
+
+    private static String safeDiagnostic(String value) {
+        if (value == null) return "<none>";
+        return value.replaceAll("(?i)(authorization|api[_-]?key|token)(\\s*[:=]\\s*)[^\\s,;]+",
+                "$1$2<redacted>");
+    }
+
+    /** Repairs only the pinned source checkout; it never replaces the installed REA runtime. */
+    static synchronized void ensureSourceCheckout(Context context) throws Exception {
+        String verify = Linux.exec(context,
+                "set -eu; test -d /root/rea-source/.git; "
+                        + "test \"$(git -C /root/rea-source rev-parse HEAD)\" = \"" + REA_SOURCE_COMMIT + "\"; "
+                        + "git -C /root/rea-source fsck --full; "
+                        + "test -z \"$(git -C /root/rea-source status --porcelain=v1 --untracked-files=all)\"; "
+                        + "echo REA_SOURCE_CHECKOUT_READY",
+                45);
+        if (verify.contains("REA_SOURCE_CHECKOUT_READY") && verify.trim().endsWith("[exit 0]")) return;
+
+        String repair = "set -eu; "
+                + "stage=\"$(mktemp -d /root/.buddy-rea-source-stage.XXXXXX)\"; "
+                + "preserve_stage=0; "
+                + "cleanup_source_stage() { rc=$?; trap - EXIT; "
+                + "if [ \"$rc\" -ne 0 ]; then failure=\"$(mktemp /root/.buddy-rea-source-stage-failure.XXXXXX 2>/dev/null || true)\"; "
+                + "if [ -n \"$failure\" ]; then echo \"exit=$rc stage=$stage\" > \"$failure\" || true; fi; fi; "
+                + "if [ \"$preserve_stage\" -eq 0 ]; then rm -rf \"$stage\" || true; fi; exit \"$rc\"; }; "
+                + "trap cleanup_source_stage EXIT; "
+                + "git clone --depth 1 --branch rea-agents-6.5.0 https://github.com/morluto/rea.git \"$stage/rea-source\" "
+                + "> /tmp/buddy-rea-source-recovery.log 2>&1 "
+                + "|| { tail -n 40 /tmp/buddy-rea-source-recovery.log; exit 1; }; "
+                + "test \"$(git -C \"$stage/rea-source\" rev-parse HEAD)\" = \"" + REA_SOURCE_COMMIT + "\"; "
+                + "git -C \"$stage/rea-source\" fsck --full >/tmp/buddy-rea-source-recovery-fsck.log 2>&1 "
+                + "|| { tail -n 40 /tmp/buddy-rea-source-recovery-fsck.log; exit 1; }; "
+                + "test -z \"$(git -C \"$stage/rea-source\" status --porcelain=v1 --untracked-files=all)\"; "
+                + "backup=\"\"; "
+                + "if [ -e /root/rea-source ]; then backup=\"$(mktemp -d /root/.buddy-rea-source-backup.XXXXXX)\"; mv /root/rea-source \"$backup/rea-source\"; fi; "
+                + "if ! mv \"$stage/rea-source\" /root/rea-source; then "
+                + "if [ -n \"$backup\" ] && [ -e \"$backup/rea-source\" ]; then "
+                + "if ! mv \"$backup/rea-source\" /root/rea-source; then preserve_stage=1; fi; fi; exit 1; fi; "
+                 + "if ! test \"$(git -C /root/rea-source rev-parse HEAD)\" = \"" + REA_SOURCE_COMMIT + "\" "
+                 + "|| ! git -C /root/rea-source fsck --full >/tmp/buddy-rea-source-installed-fsck.log 2>&1 "
+                 + "|| [ -n \"$(git -C /root/rea-source status --porcelain=v1 --untracked-files=all)\" ]; then "
+                 + "if [ -e /root/rea-source ]; then mv /root/rea-source \"$stage/failed-rea-source\" || preserve_stage=1; fi; "
+                 + "if [ -n \"$backup\" ] && [ -e \"$backup/rea-source\" ]; then "
+                 + "mv \"$backup/rea-source\" /root/rea-source || preserve_stage=1; fi; exit 1; fi; "
+                + "echo REA_SOURCE_RECOVERED=" + REA_SOURCE_COMMIT;
+        String output = Linux.exec(context, repair, 180);
+        if (!output.contains("REA_SOURCE_RECOVERED=" + REA_SOURCE_COMMIT)
+                || !output.trim().endsWith("[exit 0]")) {
+            throw new IOException("Pinned REA source checkout recovery failed: " + tail(output));
+        }
+    }
+
+    /** Reinstalls a missing or altered helper payload without reinstalling REA or its dependencies. */
+    static synchronized void ensureReaProbeInstalled(Context context) throws Exception {
+        Context app = context.getApplicationContext();
+        File root = Linux.root(app);
+        File probe = new File(root, "root/tmp/rea_tools_list_probe.mjs");
+        copyVerifiedAsset(app.getAssets(), REA_PROBE_ASSET, probe, REA_PROBE_SHA256);
+        String command = buildProbeInstallCommand(REA_PROBE_SHA256);
+        String output;
+        try {
+            output = Linux.exec(app, command, 30);
+        } finally {
+            probe.delete();
+        }
+        if (!output.contains("REA_PROBE_READY=1") || !output.trim().endsWith("[exit 0]")) {
+            throw new IOException("Original REA MCP probe installation failed: " + tail(output));
+        }
+    }
+
+    /** Package-private so the exact generated POSIX shell is covered by a host-side sh -n regression test. */
+    static String buildProbeInstallCommand(String expectedSha256) {
+        if (expectedSha256 == null || !expectedSha256.matches("[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("Expected SHA-256 must be 64 lowercase hexadecimal characters");
+        }
+        return "set -eu; mkdir -p /root/rea/scripts; "
+                + "src=/root/tmp/rea_tools_list_probe.mjs; dst=/root/rea/scripts/rea_tools_list_probe.mjs; "
+                + "expected=" + expectedSha256 + "; "
+                + "tmp=\"\"; backup=\"\"; published=0; "
+                + "cleanup_probe_install() { rc=$?; trap - EXIT; "
+                + "if [ \"$rc\" -ne 0 ]; then if [ \"$published\" -eq 1 ]; then "
+                + "if [ -n \"$backup\" ] && [ -f \"$backup\" ]; then cp -p \"$backup\" \"$dst\" || true; "
+                + "else rm -f \"$dst\" || true; fi; fi; fi; "
+                + "if [ -n \"$tmp\" ]; then rm -f \"$tmp\" || true; fi; exit \"$rc\"; }; "
+                + "trap cleanup_probe_install EXIT; "
+                + "if [ -L \"$dst\" ]; then echo 'Refusing REA probe symlink'; exit 1; fi; "
+                + "if [ -f \"$dst\" ] && [ \"$(sha256sum \"$dst\" | cut -d ' ' -f1)\" = \"$expected\" ]; then "
+                + "echo REA_PROBE_READY=1; exit 0; fi; "
+                + "tmp=\"$(mktemp \"$dst.installing.XXXXXX\")\"; "
+                + "mv \"$tmp\" \"$tmp.mjs\"; tmp=\"$tmp.mjs\"; "
+                + "cp \"$src\" \"$tmp\"; node --check \"$tmp\"; "
+                + "echo \"$expected  $tmp\" | sha256sum -c >/dev/null; "
+                + "if [ -e \"$dst\" ]; then backup=\"$(mktemp \"$dst.backup.XXXXXX\")\"; cp -p \"$dst\" \"$backup\"; fi; "
+                + "mv -f \"$tmp\" \"$dst\"; tmp=\"\"; published=1; "
+                + "node --check \"$dst\"; "
+                + "test \"$(sha256sum \"$dst\" | cut -d ' ' -f1)\" = \"$expected\"; "
+                + "echo REA_PROBE_READY=1";
+    }
+
+    static synchronized void ensureHelperServers(Context context) throws Exception {
+        Context app = context.getApplicationContext();
+        File root = Linux.root(app);
+        File bridge = new File(root, "root/tmp/termux-bridge-0.1.3.mjs");
+        File droid = new File(root, "root/tmp/droidmcp-filesystem-0.4.0.mjs");
+        copyVerifiedAsset(app.getAssets(), BRIDGE_ASSET, bridge, BRIDGE_SHA256);
+        copyVerifiedAsset(app.getAssets(), DROIDMCP_ASSET, droid, DROIDMCP_SHA256);
+        String command = "set -eu; "
+                + "mkdir -p /root/bridge/server /root/droidmcp/server; "
+                + "temps=\"\"; cleanup_helper_temps() { rc=$?; trap - EXIT; for f in $temps; do rm -f \"$f\" || true; done; exit \"$rc\"; }; trap cleanup_helper_temps EXIT; "
+                + "install_helper() { src=\"$1\"; dst=\"$2\"; expected=\"$3\"; backup=\"\"; "
+                + "if [ -L \"$dst\" ]; then echo 'Refusing helper symlink'; exit 1; fi; "
+                + "if [ -f \"$dst\" ] && [ \"$(sha256sum \"$dst\" | cut -d ' ' -f1)\" = \"$expected\" ]; then return; fi; "
+                + "tmp=\"$(mktemp \"$dst.installing.XXXXXX\")\"; temps=\"$temps $tmp\"; "
+                + "mv \"$tmp\" \"$tmp.mjs\"; temps=\"$temps $tmp.mjs\"; tmp=\"$tmp.mjs\"; "
+                + "cp \"$src\" \"$tmp\"; node --check \"$tmp\"; "
+                + "echo \"$expected  $tmp\" | sha256sum -c >/dev/null; "
+                + "if [ -e \"$dst\" ]; then backup=\"$(mktemp \"$dst.backup.XXXXXX\")\"; cp -p \"$dst\" \"$backup\"; fi; "
+                + "if ! mv -f \"$tmp\" \"$dst\"; then if [ -n \"$backup\" ]; then cp -p \"$backup\" \"$dst\" || true; fi; exit 1; fi; "
+                + "if ! node --check \"$dst\" || [ \"$(sha256sum \"$dst\" | cut -d ' ' -f1)\" != \"$expected\" ]; then "
+                + "if [ -n \"$backup\" ]; then cp -p \"$backup\" \"$dst\" || true; else rm -f \"$dst\" || true; fi; exit 1; fi; "
+                + "}; "
+                + "install_helper /root/tmp/termux-bridge-0.1.3.mjs /root/bridge/server/index.mjs " + BRIDGE_SHA256 + "; "
+                + "install_helper /root/tmp/droidmcp-filesystem-0.4.0.mjs /root/droidmcp/server/index.mjs " + DROIDMCP_SHA256 + "; "
+                + "printf '%s\\n' 'HELPER_SERVERS_READY=bridge-0.1.3;droidmcp-0.4.0'";
+        String output;
+        try {
+            output = Linux.exec(app, command, 45);
+        } finally {
+            bridge.delete();
+            droid.delete();
+        }
+        if (!output.contains("HELPER_SERVERS_READY=bridge-0.1.3;droidmcp-0.4.0")
+                || !output.trim().endsWith("[exit 0]")) {
+            throw new IOException("Internal MCP helper repair failed: " + tail(output));
+        }
+    }
+
+    private static void copyVerifiedAsset(AssetManager assets, String assetName, File target,
+                                          String expectedSha256) throws Exception {
+        File parent = target.getParentFile();
+        if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) {
+            throw new IOException("Runtime asset staging directory is unavailable");
+        }
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = assets.open(assetName);
+             FileOutputStream out = new FileOutputStream(target, false)) {
+            byte[] buffer = new byte[65536];
+            int count;
+            while ((count = in.read(buffer)) != -1) {
+                digest.update(buffer, 0, count);
+                out.write(buffer, 0, count);
+            }
+            out.getFD().sync();
+        }
+        String actual = hex(digest.digest());
+        if (!expectedSha256.equals(actual)) {
+            target.delete();
+            throw new IOException("Bundled runtime asset failed SHA-256 verification: " + assetName);
+        }
+    }
+
+    private static String buildInstallCommand() {
+        return "set -eu; "
+                + "stage=\"$(mktemp -d /root/.buddy-runtime-stage.XXXXXX)\"; "
+                + "backup=\"\"; "
+                + "preserve_stage=0; "
+                + "cleanup_stage() { rc=$?; trap - EXIT; "
+                + "if [ \"$rc\" -ne 0 ]; then failure=\"$(mktemp /root/.buddy-runtime-stage-failure.XXXXXX 2>/dev/null || true)\"; "
+                + "if [ -n \"$failure\" ]; then echo \"exit=$rc stage=$stage backup=$backup\" > \"$failure\" || true; fi; fi; "
+                + "if [ \"$rc\" -ne 0 ] && [ -n \"$backup\" ] && [ -d \"$backup\" ] && [ -z \"$(ls -A \"$backup\" 2>/dev/null)\" ]; then rmdir \"$backup\" || true; fi; "
+                + "if [ \"$preserve_stage\" -eq 0 ]; then rm -rf \"$stage\" || true; fi; exit \"$rc\"; }; "
+                + "trap cleanup_stage EXIT; "
+                + "backup=\"$(mktemp -d /root/.buddy-runtime-backup.XXXXXX)\"; "
+                + "mkdir -p \"$stage/new/rea\"; "
+                + "apk update >/tmp/buddy-apk-update.log 2>&1 || { tail -n 30 /tmp/buddy-apk-update.log; exit 1; }; "
+                + "apk add --no-cache nodejs-current npm python3 make g++ linux-headers git android-tools "
+                + ">/tmp/buddy-apk-install.log 2>&1 || { tail -n 40 /tmp/buddy-apk-install.log; exit 1; }; "
+                + "node --version | grep -F '" + NODE_VERSION + "' >/dev/null; "
+                + "tar -xzf /tmp/rea-agents-6.5.0.tgz -C \"$stage/new/rea\" --strip-components=1; "
+                + "cp /tmp/rea-package-lock.json \"$stage/new/rea/package-lock.json\"; "
+                + "cp /tmp/rea_tools_list_probe.mjs \"$stage/new/rea/scripts/rea_tools_list_probe.mjs\"; "
+                + "cd \"$stage/new/rea\"; "
+                + "node -e 'const p=require(\"./package.json\"); const l=require(\"./package-lock.json\"); "
+                + "if(p.name!==\"rea-agents\" || p.version!==\"" + VERSION + "\" || l.name!==\"rea-agents\" "
+                + "|| l.version!==\"" + VERSION + "\" || l.lockfileVersion!==3) process.exit(2);'; "
+                + "npm ci --omit=dev --no-audit --no-fund >/tmp/buddy-rea-npm.log 2>&1 "
+                + "|| { tail -n 50 /tmp/buddy-rea-npm.log; exit 1; }; "
+                + "REA_MCP_INPUT_SCHEMA_PROFILE=compact REA_MCP_OUTPUT_SCHEMA_PROFILE=off "
+                + "REA_MCP_MAX_RESPONSE_BYTES=10485760 node scripts/rea.mjs mcp doctor --format json "
+                + "> .buddy-mcp-doctor.json; "
+                + "node -e 'const fs=require(\"fs\"); const r=JSON.parse(fs.readFileSync(\".buddy-mcp-doctor.json\",\"utf8\")); "
+                + "if(!r.healthy || r.inventory.tools.expected!==" + EXPECTED_TOOLS
+                + " || r.inventory.tools.observed!==" + EXPECTED_TOOLS
+                + " || r.inventory.prompts.expected!==" + EXPECTED_PROMPTS
+                + " || r.inventory.prompts.observed!==" + EXPECTED_PROMPTS
+                + ") process.exit(2); console.log(\"REA_MCP_READY=207/207;6/6\");'; "
+                + "REA_ROOT=\"$stage/new/rea\" node scripts/rea_tools_list_probe.mjs scripts/rea.mjs > .buddy-rea-tools-probe.json; "
+                + "test -s .buddy-rea-tools-probe.json; "
+                + "printf '%s\\n' 'REA_MCP_TOOLS_READY=207/207'; "
+                + "node --version; npm --version; adb version; "
+                + "if [ -e /root/rea ]; then "
+                + "if ! mv /root/rea \"$backup/rea\"; then exit 1; fi; fi; "
+                + "if ! mv \"$stage/new/rea\" /root/rea; then "
+                + "rollback_failed=0; "
+                + "if [ -e /root/rea ] && ! mv /root/rea \"$stage/failed-rea\"; then rollback_failed=1; fi; "
+                + "if [ -e \"$backup/rea\" ] && ! mv \"$backup/rea\" /root/rea; then rollback_failed=1; fi; "
+                + "if [ \"$rollback_failed\" -ne 0 ]; then preserve_stage=1; fi; exit 1; fi; "
+                + "if [ -z \"$(ls -A \"$backup\" 2>/dev/null)\" ]; then rmdir \"$backup\" || true; backup=none; fi; "
+                + "printf '%s\\n' 'REA_RUNTIME_INSTALL_COMMITTED=1' "
+                + "'PREVIOUS_RUNTIME_BACKUP='\"$backup\"";
+    }
+
+    private static String tail(String value) {
+        if (value == null) return "unknown error";
+        String trimmed = value.trim();
+        return trimmed.length() <= 1200 ? trimmed : trimmed.substring(trimmed.length() - 1200);
+    }
+
+    private static String hex(byte[] bytes) {
+        StringBuilder out = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) out.append(String.format(java.util.Locale.US, "%02x", value & 0xff));
+        return out.toString();
+    }
+}
