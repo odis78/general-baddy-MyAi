@@ -67,6 +67,12 @@ install_exact(bundle / "rea_channel_observation.go", root / "pkg/mcpclient" / "r
 install_exact(bundle / "rea_channel_observation_test.go", root / "pkg/mcpclient" / "rea_channel_observation_test.go")
 
 replace_once(
+    root / "pkg/mcpclient/protocol_observation.go",
+    "// ProtocolObservation owns bounded passive discovery evidence for the main\n// channel. It is shared by the actual child owner, forwarding path, and health\n// provider; reading it never creates a connection or sends a protocol message.\n",
+    "// ProtocolObservation owns bounded passive discovery evidence for one\n// configured channel. Each channel uses an independent observer instance; it is\n// shared by that channel's child owner, forwarding path, and health provider.\n// Reading it never creates a connection or sends a protocol message.\n",
+)
+
+replace_once(
     root / "pkg/healthstate/mcp.go",
     "// MCPDetails reports observations of the configured main MCP channel. Discovery\n// is historical evidence from forwarded traffic, not an active health probe.\n",
     "// MCPDetails reports bounded observations for one configured MCP channel.\n// The main channel remains the `mcp` component; optional channels use distinct\n// component names. Discovery is historical evidence from forwarded traffic,\n// not an active health probe.\n",

@@ -63,23 +63,52 @@ func TestREAChannelObservationRejectsNonStdioReadinessEvidence(t *testing.T) {
 	}
 }
 
+
+func TestREAHealthSnapshotDoesNotExposeRawToolNames(t *testing.T) {
+	observation := NewREAChannelObservation(&runtimeconfig.MCPConfig{ChannelBindings: []runtimeconfig.MCPChannelBinding{{
+		Channel: types.Channel("rea"), TransportKind: runtimeconfig.MCPTransportStdio,
+	}}})
+	observation.ProtocolObservation.mu.Lock()
+	observation.ProtocolObservation.details.ToolsList.ToolNames = []string{"private_tool_name"}
+	observation.ProtocolObservation.details.ToolsList.RetainedCount = 1
+	observation.ProtocolObservation.mu.Unlock()
+
+	snapshot := observation.Snapshot(time.Now())
+	details, ok := snapshot.Details.(healthstate.MCPDetails)
+	if !ok {
+		t.Fatalf("details type = %T, want healthstate.MCPDetails", snapshot.Details)
+	}
+	if len(details.ToolsList.ToolNames) != 0 {
+		t.Fatalf("REA health exposed raw tool names: %v", details.ToolsList.ToolNames)
+	}
+	if details.ToolsList.RetainedCount != 1 {
+		t.Fatalf("bounded retained count = %d, want 1", details.ToolsList.RetainedCount)
+	}
+}
+
 func TestStdioFactoryAssignsREAObserverOnlyToREAChild(t *testing.T) {
 	observation := NewREAChannelObservation(&runtimeconfig.MCPConfig{ChannelBindings: []runtimeconfig.MCPChannelBinding{{
 		Channel: types.Channel("rea"), TransportKind: runtimeconfig.MCPTransportStdio,
 	}}})
+	mainObservation := NewProtocolObservation(&runtimeconfig.MCPConfig{ChannelBindings: []runtimeconfig.MCPChannelBinding{{
+		Channel: types.DefaultChannel, TransportKind: runtimeconfig.MCPTransportStdio,
+	}}}, nil)
 	factory := newStdioCommandTransportFactory(nil, nil, nil)
-	factory.reaObservation = observation
+	factory.observation = mainObservation
+factory.reaObservation = observation
 
 	reaChild := factory.transportForChannel(types.Channel("rea"))
 	if reaChild.observation != observation.ProtocolObservation {
 		t.Fatal("REA child does not share the REA observer instance")
 	}
 	mainChild := factory.transportForChannel(types.DefaultChannel)
-	if mainChild.observation != nil {
-		t.Fatal("main child unexpectedly received the REA observer")
+	if mainChild.observation != mainObservation {
+		t.Fatal("main child no longer receives its original main-channel observer")
 	}
-
-if reaChild == mainChild {
+	if mainChild.observation == reaChild.observation {
+		t.Fatal("main and REA unexpectedly share one observer instance")
+	}
+	if reaChild == mainChild {
 		t.Fatal("main and REA unexpectedly share one stdio child")
 	}
 }

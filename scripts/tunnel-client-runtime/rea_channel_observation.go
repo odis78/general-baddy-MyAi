@@ -69,6 +69,18 @@ func (o *REAChannelObservation) Snapshot(now time.Time) healthstate.ComponentSna
 		}
 	}
 	snapshot := o.ProtocolObservation.Snapshot(now)
+	// REA health is a diagnostic projection, not a catalog export. Keep the
+	// bounded count/completeness metadata but never expose raw tool names.
+	if details, ok := snapshot.Details.(healthstate.MCPDetails); ok {
+		details.ToolsList.ToolNames = nil
+		snapshot.Details = details
+	} else {
+		snapshot.Status = healthstate.StatusUnknown
+		snapshot.State = "unavailable"
+		snapshot.ReasonCode = "rea_health_details_unavailable"
+		snapshot.Limited = true
+		return snapshot
+	}
 	switch snapshot.State {
 	case "disabled":
 		return snapshot
