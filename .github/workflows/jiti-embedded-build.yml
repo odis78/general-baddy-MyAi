@@ -168,7 +168,7 @@ jobs:
             -v "$PWD/tunnel-client:/src" -v "$PWD/dist:/out" -w /src \
             golang:1.27.3-alpine sh -c '
               set -eux
-              go test -mod=readonly ./pkg/runtimeconfig ./pkg/runtimehealth ./pkg/mcpclient ./pkg/mcpserverinfo ./cmd/client-runtime
+              go test -mod=readonly ./pkg/runtimeconfig ./pkg/runtimehealth ./pkg/mcpclient ./pkg/mcpserverinfo ./pkg/controlplane/... ./pkg/dispatcher/... ./cmd/client-runtime
               CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -buildvcs=false \
                 -ldflags "-X github.com/openai/tunnel-client/pkg/version.Flavor=runtime -X github.com/openai/tunnel-client/pkg/version.GitSHA=01d67bb4da0d8359b808b4761f8db171ab682cd7 -X github.com/openai/tunnel-client/pkg/version.BuildFlags=-trimpath,-buildvcs=false" \
                 -o /out/tunnel-client-runtime ./cmd/client-runtime
