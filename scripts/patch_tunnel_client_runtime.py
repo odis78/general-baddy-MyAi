@@ -119,4 +119,92 @@ replace_once(
     "\t\t\t\tif canonical == types.DefaultChannel {\n\t\t\t\t\ttransport = mcpclient.ObserveStdioForwardingTransport(transport, p.ProtocolObservation)\n\t\t\t\t} else if canonical == types.Channel(\"rea\") && p.REAObservation != nil {\n\t\t\t\t\ttransport = mcpclient.ObserveStdioForwardingTransport(transport, p.REAObservation.ProtocolObservation)\n\t\t\t\t}\n",
 )
 
+
+# P1-5B: expose explicit Control Plane delivery disposition without changing
+# the long-standing Responder interface or issuing a second HTTP POST.
+responder_path = root / "pkg/controlplane" / "responder.go"
+replace_once(
+    responder_path,
+    """\tPostResponse(ctx context.Context, requestID types.RequestID, response *types.TunnelResponse) (types.TunnelServiceRequestID, error)
+}
+""",
+    """\tPostResponse(ctx context.Context, requestID types.RequestID, response *types.TunnelResponse) (types.TunnelServiceRequestID, error)
+}
+
+// DeliveryDisposition describes what the Control Plane HTTP endpoint confirmed.
+// It is deliberately separate from Responder to preserve existing implementations.
+type DeliveryDisposition uint8
+
+const (
+\tDeliveryDispositionUnknown DeliveryDisposition = iota
+\tDeliveryDispositionAccepted
+\tDeliveryDispositionAlreadyFulfilledOrUnknown
+)
+
+// DeliveryDispositionResponder optionally reports the HTTP delivery disposition.
+// Implementations must perform exactly one logical PostResponse operation.
+type DeliveryDispositionResponder interface {
+\tPostResponseWithDisposition(ctx context.Context, requestID types.RequestID, response *types.TunnelResponse) (types.TunnelServiceRequestID, DeliveryDisposition, error)
+}
+""",
+)
+
+client_path = root / "pkg/controlplane/internal" / "tunnel_service_client.go"
+client_source = client_path.read_text(encoding="utf-8")
+if "PostResponseWithDisposition(" not in client_source:
+    old_signature = "func (c *TunnelServiceClient) PostResponse(ctx context.Context, requestID types.RequestID, response *types.TunnelResponse) (serviceRequestID types.TunnelServiceRequestID, returnErr error) {"
+    new_signature = "func (c *TunnelServiceClient) PostResponseWithDisposition(ctx context.Context, requestID types.RequestID, response *types.TunnelResponse) (serviceRequestID types.TunnelServiceRequestID, deliveryDisposition controlplane.DeliveryDisposition, returnErr error) {"
+    if client_source.count(old_signature) != 1:
+        raise SystemExit("unexpected TunnelServiceClient.PostResponse signature; refusing to patch")
+    start = client_source.index(old_signature)
+    end = client_source.find("\nfunc ", start + len(old_signature))
+    if end < 0:
+        end = len(client_source)
+    method = client_source[start:end].replace(old_signature, new_signature, 1)
+    replacements = {
+        'return "", errors.New("controlplane responder: requestID is required")': 'return "", controlplane.DeliveryDispositionUnknown, errors.New("controlplane responder: requestID is required")',
+        'return "", errors.New("controlplane responder: response is required")': 'return "", controlplane.DeliveryDispositionUnknown, errors.New("controlplane responder: response is required")',
+        'return "", fmt.Errorf("controlplane responder: %w", err)': 'return "", controlplane.DeliveryDispositionUnknown, fmt.Errorf("controlplane responder: %w", err)',
+        'return "", errors.New("controlplane responder: channel is required")': 'return "", controlplane.DeliveryDispositionUnknown, errors.New("controlplane responder: channel is required")',
+        'return "", fmt.Errorf("controlplane responder: marshal payload: %w", err)': 'return "", controlplane.DeliveryDispositionUnknown, fmt.Errorf("controlplane responder: marshal payload: %w", err)',
+        'return "", fmt.Errorf("controlplane responder: build request: %w", err)': 'return "", controlplane.DeliveryDispositionUnknown, fmt.Errorf("controlplane responder: build request: %w", err)',
+        'return "", errors.New("controlplane responder: shard token is required")': 'return "", controlplane.DeliveryDispositionUnknown, errors.New("controlplane responder: shard token is required")',
+        'return tunnelServiceRequestID, fmt.Errorf("controlplane responder: replay request body: %w", err)': 'return tunnelServiceRequestID, controlplane.DeliveryDispositionUnknown, fmt.Errorf("controlplane responder: replay request body: %w", err)',
+        'return tunnelServiceRequestID, fmt.Errorf("controlplane responder: post response: %w", err)': 'return tunnelServiceRequestID, controlplane.DeliveryDispositionUnknown, fmt.Errorf("controlplane responder: post response: %w", err)',
+        'return tunnelServiceRequestID, retryWaitError(ctx)': 'return tunnelServiceRequestID, controlplane.DeliveryDispositionUnknown, retryWaitError(ctx)',
+        'return tunnelServiceRequestID, statusErr': 'return tunnelServiceRequestID, controlplane.DeliveryDispositionUnknown, statusErr',
+        'return tunnelServiceRequestID, errors.New("controlplane responder: exhausted response retries")': 'return tunnelServiceRequestID, controlplane.DeliveryDispositionUnknown, errors.New("controlplane responder: exhausted response retries")',
+    }
+    for old, new in replacements.items():
+        count = method.count(old)
+        if count == 0:
+            raise SystemExit("missing expected PostResponse return anchor: " + old)
+        method = method.replace(old, new)
+    success_return = "return tunnelServiceRequestID, nil"
+    if method.count(success_return) != 2:
+        raise SystemExit("expected exactly two successful HTTP disposition returns")
+    method = method.replace(
+        success_return,
+        "return tunnelServiceRequestID, controlplane.DeliveryDispositionAccepted, nil",
+        1,
+    )
+    method = method.replace(
+        success_return,
+        "return tunnelServiceRequestID, controlplane.DeliveryDispositionAlreadyFulfilledOrUnknown, nil",
+        1,
+    )
+    wrapper = """func (c *TunnelServiceClient) PostResponse(ctx context.Context, requestID types.RequestID, response *types.TunnelResponse) (types.TunnelServiceRequestID, error) {
+\tid, _, err := c.PostResponseWithDisposition(ctx, requestID, response)
+\treturn id, err
+}
+
+"""
+    client_source = client_source[:start] + wrapper + method + client_source[end:]
+    client_path.write_text(client_source, encoding="utf-8")
+
+install_exact(
+    bundle / "delivery_disposition_test.go",
+    root / "pkg/controlplane/internal" / "buddy_delivery_disposition_test.go",
+)
+
 print("Applied PR_SET_DUMPABLE hardening and isolated passive REA observer wiring")
