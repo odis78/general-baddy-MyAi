@@ -257,7 +257,7 @@ func (r responsePostResult) errorAttrs() []any {
 replace_once(
     processor_path,
     """\t\ttunnelResponse = withResponseTiming(tunnelResponse, transportKind, startedAt, completedAt)
-\n
+
 \t\tpost := p.postTunnelResponse(ttlCtx, cmd.RequestID(), tunnelResponse)
 \t\tif post.err != nil {
 """,
