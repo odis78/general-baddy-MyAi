@@ -256,10 +256,14 @@ func (r responsePostResult) errorAttrs() []any {
 )
 replace_once(
     processor_path,
-    """\t\tpost := p.postTunnelResponse(ttlCtx, cmd.RequestID(), tunnelResponse)
+    """\t\ttunnelResponse = withResponseTiming(tunnelResponse, transportKind, startedAt, completedAt)
+\n
+\t\tpost := p.postTunnelResponse(ttlCtx, cmd.RequestID(), tunnelResponse)
 \t\tif post.err != nil {
 """,
-    """\t\tpost := p.postTunnelResponseWithDisposition(ttlCtx, cmd.RequestID(), tunnelResponse)
+    """\t\ttunnelResponse = withResponseTiming(tunnelResponse, transportKind, startedAt, completedAt)
+\n
+\t\tpost := p.postTunnelResponseWithDisposition(ttlCtx, cmd.RequestID(), tunnelResponse)
 \t\tif post.err != nil {
 """,
 )
