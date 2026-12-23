@@ -440,7 +440,7 @@ jobs:
   android-emulator-regression:
     name: Android ARM64 emulator UI and credential regression
     needs: [android-apk]
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 80
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
@@ -456,23 +456,21 @@ jobs:
           echo "ARM64 runner: $(uname -m)"
           echo "Android SDK: $ANDROID_HOME"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version
-      - name: Install Android 15 ARM64 emulator image
+      - name: Install Android Emulator Next Generation preview
         timeout-minutes: 25
         run: |
           set -euo pipefail
           mkdir -p dist
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           python3 - <<'PY'
-          import subprocess, sys
+          import os, subprocess, sys
           from pathlib import Path
 
-          import os
           sdkmanager = os.path.join(os.environ["ANDROID_HOME"], "cmdline-tools/latest/bin/sdkmanager")
           log = Path("dist/sdkmanager-install.log")
           commands = [
               [sdkmanager, "--licenses"],
-              [sdkmanager, "--verbose", "--install", "platform-tools", "emulator",
-               "system-images;android-35;google_apis;arm64-v8a"],
+              [sdkmanager, "--channel=3", "--verbose", "--install", "platform-tools",
+               "emulators;latest", "system-images;android-37.0;default;arm64-v8a"],
           ]
           with log.open("w", encoding="utf-8") as output:
               for command in commands:
@@ -483,112 +481,86 @@ jobs:
                           result = subprocess.run(command, input=("y\n" * 2000),
                               text=True, stdout=output, stderr=subprocess.STDOUT,
                               timeout=420, check=False)
-                          output.write(f"\nEXIT_CODE={result.returncode} ATTEMPT={attempt}\\n")
+                          output.write(f"\nEXIT_CODE={result.returncode} ATTEMPT={attempt}\n")
                           output.flush()
                           if result.returncode == 0:
                               break
                           if attempt == 3:
                               sys.exit(result.returncode or 1)
                       except subprocess.TimeoutExpired:
-                          output.write(f"\nTIMEOUT after 420s ATTEMPT={attempt}\\n")
+                          output.write(f"\nTIMEOUT after 420s ATTEMPT={attempt}\n")
                           output.flush()
                           if attempt == 3:
                               sys.exit(124)
           PY
-          test -d "$ANDROID_HOME/system-images/android-35/google_apis/arm64-v8a"
-      - name: Create and boot ARM64 Android emulator (software CPU fallback)
-        timeout-minutes: 42
-        env:
-          ANDROID_I_WANT_MY_TCG: yes
+          test -x "$ANDROID_HOME/emulators/latest/emulator"
+          test -d "$ANDROID_HOME/system-images/android-37.0/default/arm64-v8a"
+          mkdir -p "$HOME/.android/avd"
+          "$ANDROID_HOME/emulators/latest/emulator" -version | tee dist/emulator-version.txt
+          sysctl -n kern.hv_support | tee dist/emulator-accel-check.txt
+          if [ "$(cat dist/emulator-accel-check.txt)" = "1" ]; then
+            echo "on" > dist/emulator-accel-mode.txt
+            echo "Apple Hypervisor.framework reported available; actual emulator boot remains the final proof." | tee -a dist/emulator-accel-check.txt
+          else
+            echo "off" > dist/emulator-accel-mode.txt
+            echo "Nested Hypervisor.framework unavailable; retain ARM64 emulator tests using QEMU software translation." | tee -a dist/emulator-accel-check.txt
+          fi
+      - name: Create and boot ARM64 Android API 37 emulator with hardware acceleration when available
+        timeout-minutes: 45
         run: |
           set -euo pipefail
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
-            --force --name buddy-ci-arm64 --package "system-images;android-35;google_apis;arm64-v8a" \
-            --device pixel_6
-          # ANDROID_I_WANT_MY_TCG does not select the emulator accelerator; force TCG because this runner fails while auto-selecting HVF.
-          "${ANDROID_HOME}/emulator/emulator" -avd buddy-ci-arm64 -accel off -no-window -no-audio \
-            -no-boot-anim -no-snapshot -gpu swiftshader_indirect > dist/emulator.log 2>&1 &
+          AVD_HOME="$RUNNER_TEMP/buddy-avd"
+          mkdir -p "$AVD_HOME/buddy-ci-arm64.avd"
+          cat > "$AVD_HOME/buddy-ci-arm64.ini" <<EOF
+          avd.ini.encoding=UTF-8
+          path=$AVD_HOME/buddy-ci-arm64.avd
+          target=android-37.0
+          EOF
+          cat > "$AVD_HOME/buddy-ci-arm64.avd/config.ini" <<'EOF'
+          AvdId=buddy-ci-arm64
+          avd.ini.displayname=Buddy CI ARM64 API 37
+          abi.type=arm64-v8a
+          image.sysdir.1=system-images/android-37.0/default/arm64-v8a/
+          target=android-37.0
+          tag.id=default
+          hw.cpu.arch=arm64
+          hw.cpu.ncore=4
+          hw.ramSize=4096
+          disk.dataPartition.size=8G
+          hw.lcd.width=1080
+          hw.lcd.height=2400
+          hw.lcd.density=480
+          hw.gpu.enabled=yes
+          hw.gpu.mode=lavapipe
+          hw.keyboard=yes
+          hw.mainKeys=no
+          EOF
+          export ANDROID_AVD_HOME="$AVD_HOME"
+          export ANDROID_I_WANT_MY_TCG=yes
+          EMULATOR="$ANDROID_HOME/emulators/latest/emulator"
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          ACCEL_MODE="$(cat dist/emulator-accel-mode.txt)"
+          "$EMULATOR" -avd buddy-ci-arm64 -accel "$ACCEL_MODE" -gpu auto -no-window -no-audio \
+            -no-boot-anim -no-snapshot -wipe-data -cores 4 -memory 4096 -verbose > dist/emulator.log 2>&1 &
           EMULATOR_PID=$!
           echo "$EMULATOR_PID" > dist/emulator.pid
-          ADB="$ANDROID_HOME/platform-tools/adb"
           DEVICE_READY=0
-          for attempt in $(seq 1 120); do
-            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
-              echo "::error::Android emulator exited before ADB became ready"
-              tail -n 100 dist/emulator.log || true
-              exit 1
-            fi
-            if "$ADB" get-state >/dev/null 2>&1; then DEVICE_READY=1; break; fi
-            sleep 5
+          # TCG software translation on nested ARM runners is slow; allow up to 10 minutes for ADB registration.
+          for attempt in $(seq 1 600); do
+            if "$ADB" devices | grep -Eq '^emulator-[0-9]+[[:space:]]+device$'; then DEVICE_READY=1; break; fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then tail -n 160 dist/emulator.log; exit 1; fi
+            sleep 2
           done
-          if [ "$DEVICE_READY" -ne 1 ]; then
-            echo "::error::Android emulator did not expose an ADB device within 10 minutes"
-            tail -n 100 dist/emulator.log || true
-            exit 1
-          fi
+          test "$DEVICE_READY" = "1" || { tail -n 160 dist/emulator.log; exit 1; }
+          "$ADB" wait-for-device
           BOOTED=0
-          for attempt in $(seq 1 240); do
-            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
-              echo "::error::Android emulator exited during system boot"
-              tail -n 100 dist/emulator.log || true
-              exit 1
-            fi
-            VALUE=$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
-            if [ "$VALUE" = "1" ]; then BOOTED=1; break; fi
-            sleep 5
+          for attempt in $(seq 1 900); do
+            if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then BOOTED=1; break; fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then tail -n 160 dist/emulator.log; exit 1; fi
+            sleep 1
           done
-          if [ "$BOOTED" -ne 1 ]; then
-            echo "::error::Android emulator did not finish booting within 20 minutes"
-            tail -n 100 dist/emulator.log || true
-            exit 1
-          fi
-          # sys.boot_completed alone is insufficient: wait for Package Manager
-          # and Settings Binder services before attempting APK installation.
-          python3 - <<'PY'
-          import os, subprocess, sys, time
-          from pathlib import Path
-
-          adb = os.path.join(os.environ["ANDROID_HOME"], "platform-tools/adb")
-          report = Path("dist/android-readiness.txt")
-          deadline = time.monotonic() + 300
-          ready = False
-          last = "readiness probes have not run"
-          with report.open("w", encoding="utf-8") as output:
-              while time.monotonic() < deadline:
-                  try:
-                      state = subprocess.run([adb, "get-state"], capture_output=True,
-                                             text=True, timeout=5, check=False)
-                      services = subprocess.run(
-                          [adb, "shell", "sh", "-c",
-                           "cmd package list packages >/dev/null 2>&1 && "
-                           "settings get global window_animation_scale >/dev/null 2>&1"],
-                          capture_output=True, text=True, timeout=10, check=False)
-                      last = (f"adb_state={state.stdout.strip()!r} "
-                              f"state_rc={state.returncode}; "
-                              f"service_probe_rc={services.returncode}; "
-                              f"service_stdout={services.stdout[-500:]!r}; "
-                              f"service_stderr={services.stderr[-500:]!r}")
-                      output.write(last + "\\n")
-                      output.flush()
-                      if state.returncode == 0 and state.stdout.strip() == "device" and services.returncode == 0:
-                          ready = True
-                          output.write("ANDROID_SERVICES_READY=1\\n")
-                          break
-                  except subprocess.TimeoutExpired as exc:
-                      last = f"probe timeout: {exc}"
-                      output.write(last + "\\n")
-                      output.flush()
-                  try:
-                      subprocess.run([adb, "reconnect", "device"], capture_output=True,
-                                     text=True, timeout=5, check=False)
-                  except subprocess.TimeoutExpired:
-                      pass
-                  time.sleep(5)
-          if not ready:
-              print("::error::Android Package Manager/Settings services did not become ready within 5 minutes")
-              print(last)
-              sys.exit(1)
-          PY
+          test "$BOOTED" = "1" || { tail -n 160 dist/emulator.log; exit 1; }
+          "$ADB" shell getprop ro.build.version.sdk | tr -d '\r' | grep -Fx "37"
           "$ADB" shell settings put global window_animation_scale 0
           "$ADB" shell settings put global transition_animation_scale 0
           "$ADB" shell settings put global animator_duration_scale 0
