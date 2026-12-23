@@ -505,7 +505,8 @@ jobs:
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             --force --name buddy-ci-arm64 --package "system-images;android-35;google_apis;arm64-v8a" \
             --device pixel_6
-          # ANDROID_I_WANT_MY_TCG does not select the emulator accelerator; force TCG because this runner fails while auto-selecting HVF.\n          "${ANDROID_HOME}/emulator/emulator" -avd buddy-ci-arm64 -accel off -no-window -no-audio \
+          # ANDROID_I_WANT_MY_TCG does not select the emulator accelerator; force TCG because this runner fails while auto-selecting HVF.
+          "${ANDROID_HOME}/emulator/emulator" -avd buddy-ci-arm64 -accel off -no-window -no-audio \
             -no-boot-anim -no-snapshot -gpu swiftshader_indirect > dist/emulator.log 2>&1 &
           EMULATOR_PID=$!
           echo "$EMULATOR_PID" > dist/emulator.pid
