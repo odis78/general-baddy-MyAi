@@ -561,6 +561,53 @@ jobs:
           done
           test "$BOOTED" = "1" || { tail -n 160 dist/emulator.log; exit 1; }
           "$ADB" shell getprop ro.build.version.sdk | tr -d '\r' | grep -Fx "37"
+          # sys.boot_completed alone is insufficient: wait for Package Manager
+          # and Settings Binder services before attempting APK installation.
+          python3 - <<'PY'
+          import os, subprocess, sys, time
+          from pathlib import Path
+
+          adb = os.path.join(os.environ["ANDROID_HOME"], "platform-tools/adb")
+          report = Path("dist/android-readiness.txt")
+          deadline = time.monotonic() + 300
+          ready = False
+          last = "readiness probes have not run"
+          with report.open("w", encoding="utf-8") as output:
+              while time.monotonic() < deadline:
+                  try:
+                      state = subprocess.run([adb, "get-state"], capture_output=True,
+                                             text=True, timeout=5, check=False)
+                      services = subprocess.run(
+                          [adb, "shell", "sh", "-c",
+                           "cmd package list packages >/dev/null 2>&1 && "
+                           "settings get global window_animation_scale >/dev/null 2>&1"],
+                          capture_output=True, text=True, timeout=10, check=False)
+                      last = (f"adb_state={state.stdout.strip()!r} "
+                              f"state_rc={state.returncode}; "
+                              f"service_probe_rc={services.returncode}; "
+                              f"service_stdout={services.stdout[-500:]!r}; "
+                              f"service_stderr={services.stderr[-500:]!r}")
+                      output.write(last + "\\n")
+                      output.flush()
+                      if state.returncode == 0 and state.stdout.strip() == "device" and services.returncode == 0:
+                          ready = True
+                          output.write("ANDROID_SERVICES_READY=1\\n")
+                          break
+                  except subprocess.TimeoutExpired as exc:
+                      last = f"probe timeout: {exc}"
+                      output.write(last + "\\n")
+                      output.flush()
+                  try:
+                      subprocess.run([adb, "reconnect", "device"], capture_output=True,
+                                     text=True, timeout=5, check=False)
+                  except subprocess.TimeoutExpired:
+                      pass
+                  time.sleep(5)
+          if not ready:
+              print("::error::Android Package Manager/Settings services did not become ready within 5 minutes")
+              print(last)
+              sys.exit(1)
+          PY
           "$ADB" shell settings put global window_animation_scale 0
           "$ADB" shell settings put global transition_animation_scale 0
           "$ADB" shell settings put global animator_duration_scale 0
