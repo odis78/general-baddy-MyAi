@@ -603,4 +603,23 @@ public class RuntimeHealthProbeTest {
         responder.start();
         return responder;
     }
+
+    @Test public void requiresFreshCompleteIndependentReaChannelEvidence() throws Exception {
+        assertTrue(RuntimeHealthProbe.isReaChannelReadySnapshot(reaHealthSnapshot(207, true, true, Instant.now().toString()), 207));
+        assertFalse(RuntimeHealthProbe.isReaChannelReadySnapshot(reaHealthSnapshot(206, true, true, Instant.now().toString()), 207));
+        assertFalse(RuntimeHealthProbe.isReaChannelReadySnapshot(reaHealthSnapshot(207, false, true, Instant.now().toString()), 207));
+        assertFalse(RuntimeHealthProbe.isReaChannelReadySnapshot(reaHealthSnapshot(207, true, false, Instant.now().toString()), 207));
+        assertFalse(RuntimeHealthProbe.isReaChannelReadySnapshot(reaHealthSnapshot(207, true, true, Instant.now().minusSeconds(601).toString()), 207));
+    }
+    private JSONObject reaHealthSnapshot(int count, boolean accepted, boolean sameGeneration, String acceptedAt) throws Exception {
+        String generation = "rea-generation-1";
+        JSONObject initialize = new JSONObject().put("ok", true).put("identity_complete", true).put("limited", false);
+        JSONObject tools = new JSONObject().put("ok", true).put("complete", true).put("partial", false).put("limited", false).put("retained_count", count);
+        JSONObject response = new JSONObject().put("accepted", accepted).put("method", "tools/call")
+                .put("child_generation", sameGeneration ? generation : "stale-generation").put("accepted_at", acceptedAt);
+        JSONObject details = new JSONObject().put("channel", "rea").put("transport", "stdio").put("child_state", "running")
+                .put("child_generation", generation).put("initialize", initialize).put("tools_list", tools).put("request_response", response);
+        JSONObject component = new JSONObject().put("status", "ok").put("state", "ready").put("limited", false).put("details", details);
+        return new JSONObject().put("schema_version", 1).put("live", true).put("components", new JSONObject().put("mcp-rea", component));
+    }
 }

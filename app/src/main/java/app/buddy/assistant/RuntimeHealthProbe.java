@@ -298,6 +298,33 @@ final class RuntimeHealthProbe {
         }
     }
 
+    static boolean isReaChannelReady(File urlFile, int expectedTools) {
+        if (expectedTools != 207) return false;
+        try { return isReaChannelReadySnapshot(getHealthJson(urlFile, "/health?details=true"), expectedTools); }
+        catch (Exception ignored) { return false; }
+    }
+    static boolean isReaChannelReadySnapshot(JSONObject root, int expectedTools) {
+        if (root == null || expectedTools != 207 || root.optInt("schema_version", -1) != 1 || !root.optBoolean("live", false)) return false;
+        JSONObject components = root.optJSONObject("components");
+        JSONObject rea = components == null ? null : components.optJSONObject("mcp-rea");
+        JSONObject details = rea == null ? null : rea.optJSONObject("details");
+        if (rea == null || details == null || !"ok".equals(rea.optString("status", ""))
+                || !"ready".equals(rea.optString("state", "")) || rea.optBoolean("limited", true)
+                || !"rea".equals(details.optString("channel", "")) || !"stdio".equals(details.optString("transport", ""))
+                || !"running".equals(details.optString("child_state", ""))) return false;
+        String generation = details.optString("child_generation", "");
+        JSONObject initialize = details.optJSONObject("initialize");
+        JSONObject tools = details.optJSONObject("tools_list");
+        JSONObject response = details.optJSONObject("request_response");
+        if (generation.isEmpty() || initialize == null || tools == null || response == null
+                || !initialize.optBoolean("ok", false) || !initialize.optBoolean("identity_complete", false)
+                || initialize.optBoolean("limited", true) || !tools.optBoolean("ok", false)
+                || !tools.optBoolean("complete", false) || tools.optBoolean("partial", true)
+                || tools.optBoolean("limited", true) || tools.optInt("retained_count", -1) != expectedTools
+                || !response.optBoolean("accepted", false) || !"tools/call".equals(response.optString("method", ""))
+                || !generation.equals(response.optString("child_generation", ""))) return false;
+        return isRecent(response.optString("accepted_at", ""), DELIVERY_FRESH_MS);
+    }
     static boolean isRemoteConnected(File urlFile, int expectedTools) {
         if (expectedTools < 0) return false;
         try {

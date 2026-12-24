@@ -663,11 +663,14 @@ public final class JitiRuntimeController {
                         "REA channel is still active although disabled; a controlled Buddy tunnel restart is pending");
             } else if (ReaRuntimeInstaller.isReady(app)
                     && buddy != null && buddy.status == ComponentStatus.READY) {
-                // The pinned runtime health API reports only channel main. The local REA
-                // 207-tool/6-prompt probe plus YAML configuration cannot prove that the
-                // Tunnel Client spawned and connected the separate rea stdio child.
-                record("rea-android", ComponentStatus.AVAILABLE, 0,
-                        "Pinned REA 207-tool/6-prompt local probe passed and channel rea is configured; remote rea channel connection is not independently verified by this Tunnel Client runtime");
+                File buddyHealth = new File(app.getFilesDir(), "runtime/tunnel-client/health.url");
+                if (RuntimeHealthProbe.isReaChannelReady(buddyHealth, 207)) {
+                    record("rea-android", ComponentStatus.READY, 0,
+                            "Pinned REA 6.5.0 local 207-tool/6-prompt probe passed; current REA stdio generation completed initialize, full tools/list and an accepted tools/call response");
+                } else {
+                    record("rea-android", ComponentStatus.AVAILABLE, 0,
+                            "Pinned REA 6.5.0 local 207-tool/6-prompt probe passed; independent current-generation REA tools/call delivery proof is not yet complete or fresh");
+                }
             } else {
                 record("rea-android", ComponentStatus.NOT_READY, 0,
                         "REA channel is configured but its own live 207-tool/6-prompt proof or main tunnel readiness is not confirmed");

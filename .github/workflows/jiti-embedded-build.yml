@@ -97,8 +97,8 @@ jobs:
           assert 'private boolean startAllInline(Listener listener) throws Exception' in source
           assert 'return startAllSequence(listener);' in source, "start and restart must share one lifecycle sequence"
           assert 'Pinned REA 207-tool/6-prompt local probe passed' in source
-          assert 'remote rea channel connection is not independently verified' in source
-          assert 'record("rea-android", ComponentStatus.READY' not in source, "main-channel health must never promote optional REA to READY"
+          assert 'RuntimeHealthProbe.isReaChannelReady' in source, "REA READY must require channel-specific remote evidence"
+          assert 'record("rea-android", ComponentStatus.READY' in source, "REA READY writer must be guarded by independent channel evidence"
           assert 'reaSnapshot.status != ComponentStatus.READY' in source, "start result must not report full success while REA channel is only locally available"
           installer = Path("app/src/main/java/app/buddy/assistant/ReaRuntimeInstaller.java").read_text()
           assert 'ReaRuntimeInstaller.ensureHelperNodeRuntime(app);' in source, "Bridge/DroidMCP must verify their pinned Node.js prerequisite independently of REA"

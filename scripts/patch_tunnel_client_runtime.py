@@ -115,11 +115,66 @@ replace_once(
 )
 replace_once(
     root / "pkg/dispatcher/fxmodule.go",
-    "\t\t\t\tif canonical == types.DefaultChannel {\n\t\t\t\t\ttransport = mcpclient.ObserveStdioForwardingTransport(transport, p.ProtocolObservation)\n\t\t\t\t}\n",
+    "\t\t\t\tif canonical == types.DefaultChannel {\n\t\t\t\t\ttransport = mcpclient.ObserveStdioForwardingTransport(transport, p.ProtocolObservation)\n\t\t\t\t} else if canonical == types.Channel(\"rea\") && p.REAObservation != nil {\n\t\t\t\t\ttransport = mcpclient.ObserveREAStdioForwardingTransport(transport, p.REAObservation)\n\t\t\t\t}\n",
     "\t\t\t\tif canonical == types.DefaultChannel {\n\t\t\t\t\ttransport = mcpclient.ObserveStdioForwardingTransport(transport, p.ProtocolObservation)\n\t\t\t\t} else if canonical == types.Channel(\"rea\") && p.REAObservation != nil {\n\t\t\t\t\ttransport = mcpclient.ObserveStdioForwardingTransport(transport, p.REAObservation.ProtocolObservation)\n\t\t\t\t}\n",
 )
 
 
+replace_once(
+    root / "pkg/mcpclient/serialized_forwarding_transport.go",
+    "\tobservation     *ProtocolObservation\n",
+    "\tobservation     *ProtocolObservation\n\treaObservation  *REAChannelObservation\n",
+)
+replace_once(
+    root / "pkg/mcpclient/serialized_forwarding_transport.go",
+    "func newSerializedForwardingTransport(base ForwardingTransport, retireOnDeadline, ensureInitialized, aliasRetiredResponseIDs bool) ForwardingTransport {",
+    """// ObserveREAStdioForwardingTransport binds accepted-delivery evidence to the exact REA child generation.
+func ObserveREAStdioForwardingTransport(transport ForwardingTransport, observation *REAChannelObservation) ForwardingTransport {
+    if stdio, ok := transport.(*serializedForwardingTransport); ok && stdio.aliasRetiredIDs && observation != nil {
+        stdio.observation = observation.ProtocolObservation
+        stdio.reaObservation = observation
+    }
+    return transport
+}
+
+func newSerializedForwardingTransport(base ForwardingTransport, retireOnDeadline, ensureInitialized, aliasRetiredResponseIDs bool) ForwardingTransport {""",
+)
+replace_once(
+    root / "pkg/mcpclient/serialized_forwarding_transport.go",
+    "func (c *serializedForwardingConnection) observeRead(msg jsonrpc.Message) {",
+    """// RecordAcceptedControlPlaneResponse ties a validated tools/call response and its accepted upload to this physical child.
+func (c *serializedForwardingConnection) RecordAcceptedControlPlaneResponse(method string, requestID, responseID jsonrpc.ID, accepted bool) {
+    if c == nil || c.transport == nil || c.transport.reaObservation == nil || !c.currentGeneration() {
+        return
+    }
+    if method != "tools/call" || !requestID.IsValid() || !responseID.IsValid() || requestID != responseID {
+        return
+    }
+    c.transport.reaObservation.RecordAcceptedResponse(c.observationGeneration, method, accepted)
+}
+
+func (c *serializedForwardingConnection) observeRead(msg jsonrpc.Message) {""",
+)
+replace_once(
+    root / "pkg/healthstate/mcp.go",
+    "type MCPDetails struct {",
+    """type MCPDetails struct {
+	RequestResponse *MCPRequestResponse `json:"request_response,omitempty"`""",
+)
+replace_once(
+    root / "pkg/healthstate/mcp.go",
+    "// MCPInitialize contains only the bounded identity and recognized capabilities",
+    """// MCPRequestResponse records a successful terminal tools/call response accepted
+// by the Control Plane for the same stdio child generation.
+type MCPRequestResponse struct {
+	Accepted bool `json:"accepted"`
+	Method string `json:"method,omitempty"`
+	ChildGeneration string `json:"child_generation,omitempty"`
+	AcceptedAt *time.Time `json:"accepted_at,omitempty"`
+}
+
+// MCPInitialize contains only the bounded identity and recognized capabilities""",
+)
 # P1-5B: expose explicit Control Plane delivery disposition without changing
 # the long-standing Responder interface or issuing a second HTTP POST.
 responder_path = root / "pkg/controlplane" / "responder.go"
@@ -264,6 +319,12 @@ replace_once(
     """\t\ttunnelResponse = withResponseTiming(tunnelResponse, transportKind, startedAt, completedAt)
 \n
 \t\tpost := p.postTunnelResponseWithDisposition(ttlCtx, cmd.RequestID(), tunnelResponse)
+\t\tif channel == types.Channel("rea") {
+\t\t\tif recorder, ok := conn.(interface { RecordAcceptedControlPlaneResponse(string, jsonrpc.ID, jsonrpc.ID, bool) }); ok {
+\t\t\t\taccepted := req.Method == "tools/call" && response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusBadRequest && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted
+\t\t\t\trecorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)
+\t\t\t}
+\t\t}
 \t\tif post.err != nil {
 """,
 )
@@ -272,4 +333,4 @@ install_exact(
     root / "pkg/dispatcher/internal" / "buddy_delivery_disposition_test.go",
 )
 
-print("Applied PR_SET_DUMPABLE hardening and isolated passive REA observer wiring")
+print("Applied process hardening and generation-bound REA channel readiness evidence")
