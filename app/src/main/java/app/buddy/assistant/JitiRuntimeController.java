@@ -270,11 +270,15 @@ public final class JitiRuntimeController {
 
         if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
         if (helpersReady) {
-            progress(listener, "Запуск REA Bridge и проверка 6 MCP-инструментов");
-            allReady &= startProfile("rea-bridge", listener);
-            if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
-            progress(listener, "Запуск DroidMCP и проверка 7 MCP-инструментов / двух корневых каталогов");
-            allReady &= startProfile("droidmcp", listener);
+            for (String id : unifiedHelperLaunchOrder()) {
+                if ("rea-bridge".equals(id)) {
+                    progress(listener, "Запуск REA Bridge и проверка 6 MCP-инструментов");
+                } else {
+                    progress(listener, "Запуск DroidMCP и проверка 7 MCP-инструментов / двух корневых каталогов");
+                }
+                allReady &= startProfile(id, listener);
+                if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
+            }
         }
 
         if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
@@ -339,6 +343,11 @@ public final class JitiRuntimeController {
             }
         }
         return allReady;
+    }
+
+    /** Fixed dependency order for the two helper MCP services in unified startup. */
+    static List<String> unifiedHelperLaunchOrder() {
+        return Arrays.asList("rea-bridge", "droidmcp");
     }
 
     private void stopAllInternal(Listener listener, boolean userConfirmed) {
