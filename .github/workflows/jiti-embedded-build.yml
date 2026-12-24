@@ -90,8 +90,9 @@ jobs:
           source = Path("app/src/main/java/app/buddy/assistant/JitiRuntimeController.java").read_text()
           main_start = source.index('boolean allReady = startProfile("buddy-tunnel", listener);')
           rea_install = source.index('ReaRuntimeInstaller.ensureReady(app, message -> progress(listener, message));')
+          helper_node = source.index('ReaRuntimeInstaller.ensureHelperNodeRuntime(app);')
           helper_install = source.index('ReaRuntimeInstaller.ensureHelperServers(app);')
-          assert main_start < rea_install < helper_install, "pinned Node.js preparation must precede Bridge/DroidMCP helper validation, without delaying the primary Buddy tunnel"
+          assert main_start < rea_install < helper_node < helper_install, "the main tunnel must start first; the pinned helper Node.js prerequisite must be verified before Bridge/DroidMCP installation"
           assert 'RecoveryPolicy.ErrorClass.PROCESS_MISSING' in source, "missing profiles must be eligible for bounded recovery"
           assert 'private boolean startAllInline(Listener listener) throws Exception' in source
           assert 'return startAllSequence(listener);' in source, "start and restart must share one lifecycle sequence"
