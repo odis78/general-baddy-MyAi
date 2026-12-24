@@ -625,16 +625,19 @@ public final class JitiRuntimeController {
     }
 
     static boolean shouldAttachReaChannel(boolean enabled, boolean legacyConflict,
-                                          boolean currentlyAttached, boolean runtimeReady) {
-        return enabled && !legacyConflict && (currentlyAttached || runtimeReady);
+                                          boolean currentlyAttached, boolean runtimeReady,
+                                          boolean channelReady) {
+        return enabled && !legacyConflict && (runtimeReady || (currentlyAttached && channelReady));
     }
 
     private boolean reaChannelShouldBeAttached(boolean currentlyAttached) {
         boolean enabled = app.getSharedPreferences("runtime", Context.MODE_PRIVATE)
                 .getBoolean("rea_enabled", true);
         boolean legacyConflict = LegacyRuntimeConflictDetector.hasLegacyReaConflict();
-        boolean runtimeReady = currentlyAttached || ReaRuntimeInstaller.isReady(app);
-        return shouldAttachReaChannel(enabled, legacyConflict, currentlyAttached, runtimeReady);
+        boolean channelReady = currentlyAttached && RuntimeHealthProbe.isReaChannelReady(
+                new File(app.getFilesDir(), "runtime/tunnel-client/health.url"), 207);
+        boolean runtimeReady = !channelReady && ReaRuntimeInstaller.isReady(app);
+        return shouldAttachReaChannel(enabled, legacyConflict, currentlyAttached, runtimeReady, channelReady);
     }
 
     private boolean profileHasReaChannel(File config) {
