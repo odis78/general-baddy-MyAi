@@ -457,115 +457,85 @@ jobs:
           if-no-files-found: error
 
   android-emulator-regression:
-    name: Android ARM64 emulator UI and credential regression
+    name: Linux x86_64 KVM emulator UI and credential regression
     needs: [android-apk]
-    runs-on: macos-26
-    timeout-minutes: 80
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: buddy-control-center-apk
           path: dist
-      - name: Verify Apple Silicon Android emulator environment
-        run: |
-          set -euo pipefail
-          test "$(uname -m)" = "arm64"
-          test -s dist/buddy-control-center-debug.apk
-          test -s dist/buddy-control-center-androidTest.apk
-          echo "ARM64 runner: $(uname -m)"
-          echo "Android SDK: $ANDROID_HOME"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version
-      - name: Install Android Emulator Next Generation preview
-        timeout-minutes: 25
+      - name: Verify Linux x86_64 runner and usable KVM
+        shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist
-          python3 - <<'PY'
-          import os, subprocess, sys
-          from pathlib import Path
-
-          sdkmanager = os.path.join(os.environ["ANDROID_HOME"], "cmdline-tools/latest/bin/sdkmanager")
-          log = Path("dist/sdkmanager-install.log")
-          commands = [
-              [sdkmanager, "--licenses"],
-              [sdkmanager, "--channel=3", "--verbose", "--install", "platform-tools",
-               "emulators;latest", "system-images;android-37.0;default;arm64-v8a"],
-          ]
-          with log.open("w", encoding="utf-8") as output:
-              for command in commands:
-                  output.write("$ " + " ".join(command) + "\n")
-                  output.flush()
-                  for attempt in range(1, 4):
-                      try:
-                          result = subprocess.run(command, input=("y\n" * 2000),
-                              text=True, stdout=output, stderr=subprocess.STDOUT,
-                              timeout=420, check=False)
-                          output.write(f"\nEXIT_CODE={result.returncode} ATTEMPT={attempt}\n")
-                          output.flush()
-                          if result.returncode == 0:
-                              break
-                          if attempt == 3:
-                              sys.exit(result.returncode or 1)
-                      except subprocess.TimeoutExpired:
-                          output.write(f"\nTIMEOUT after 420s ATTEMPT={attempt}\n")
-                          output.flush()
-                          if attempt == 3:
-                              sys.exit(124)
-          PY
-          test -x "$ANDROID_HOME/emulators/latest/emulator"
-          test -d "$ANDROID_HOME/system-images/android-37.0/default/arm64-v8a"
-          mkdir -p "$HOME/.android/avd"
-          "$ANDROID_HOME/emulators/latest/emulator" -version | tee dist/emulator-version.txt
-          sysctl -n kern.hv_support | tee dist/emulator-accel-check.txt
-          if [ "$(cat dist/emulator-accel-check.txt)" = "1" ]; then
-            echo "on" > dist/emulator-accel-mode.txt
-            echo "Apple Hypervisor.framework reported available; actual emulator boot remains the final proof." | tee -a dist/emulator-accel-check.txt
-          else
-            echo "off" > dist/emulator-accel-mode.txt
-            echo "Nested Hypervisor.framework unavailable; retain ARM64 emulator tests using QEMU software translation." | tee -a dist/emulator-accel-check.txt
-          fi
-      - name: Create and boot ARM64 Android API 37 emulator with hardware acceleration when available
-        timeout-minutes: 45
+          test "$(uname -m)" = "x86_64"
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          {
+            uname -a
+            uname -m
+            id
+            ls -l /dev/kvm
+            test -r /dev/kvm
+            test -w /dev/kvm
+          } | tee dist/runner-kvm.txt
+          test -s dist/buddy-control-center-debug.apk
+          test -s dist/buddy-control-center-androidTest.apk
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Set up official Android SDK tools and Linux emulator
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: "platform-tools emulator"
+      - name: Install Linux emulator dependency and API 37 x86_64 image
+        timeout-minutes: 15
+        shell: bash
         run: |
           set -euo pipefail
-          AVD_HOME="$RUNNER_TEMP/buddy-avd"
-          mkdir -p "$AVD_HOME/buddy-ci-arm64.avd"
-          cat > "$AVD_HOME/buddy-ci-arm64.ini" <<EOF
-          avd.ini.encoding=UTF-8
-          path=$AVD_HOME/buddy-ci-arm64.avd
-          target=android-37.0
-          EOF
-          cat > "$AVD_HOME/buddy-ci-arm64.avd/config.ini" <<'EOF'
-          AvdId=buddy-ci-arm64
-          avd.ini.displayname=Buddy CI ARM64 API 37
-          abi.type=arm64-v8a
-          image.sysdir.1=system-images/android-37.0/default/arm64-v8a/
-          target=android-37.0
-          tag.id=default
-          hw.cpu.arch=arm64
-          hw.cpu.ncore=4
-          hw.ramSize=4096
-          disk.dataPartition.size=8G
-          hw.lcd.width=1080
-          hw.lcd.height=2400
-          hw.lcd.density=480
-          hw.gpu.enabled=yes
-          hw.gpu.mode=lavapipe
-          hw.keyboard=yes
-          hw.mainKeys=no
-          EOF
-          export ANDROID_AVD_HOME="$AVD_HOME"
-          export ANDROID_I_WANT_MY_TCG=yes
-          EMULATOR="$ANDROID_HOME/emulators/latest/emulator"
-          ADB="$ANDROID_HOME/platform-tools/adb"
-          ACCEL_MODE="$(cat dist/emulator-accel-mode.txt)"
-          "$EMULATOR" -avd buddy-ci-arm64 -accel "$ACCEL_MODE" -gpu auto -no-window -no-audio \
-            -no-boot-anim -no-snapshot -wipe-data -cores 4 -memory 4096 -verbose > dist/emulator.log 2>&1 &
+          sudo apt-get update
+          sudo apt-get install -y libpulse0
+          SDK_ROOT="\${ANDROID_SDK_ROOT:-\${ANDROID_HOME:-$HOME/.android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/22.0/bin/sdkmanager"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --install \
+            "system-images;android-37.0;default;x86_64" \
+            "build-tools;36.0.0"
+          "$SDK_ROOT/emulator/emulator" -version | tee dist/emulator-version.txt
+          "$SDK_ROOT/emulator/emulator" -accel-check 2>&1 | tee dist/emulator-accel-check.txt
+      - name: Create and boot accelerated Android API 37 x86_64 emulator
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="\${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          ADB="$SDK_ROOT/platform-tools/adb"
+          EMULATOR="$SDK_ROOT/emulator/emulator"
+          export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/emulator:$SDK_ROOT/cmdline-tools/22.0/bin:$PATH"
+          mkdir -p "$HOME/.android/avd" dist
+          echo no | avdmanager create avd --force --name buddy-ci-x86_64 \
+            --package "system-images;android-37.0;default;x86_64" --device pixel_6
+          "$EMULATOR" -avd buddy-ci-x86_64 -accel on -gpu swiftshader_indirect \
+            -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data \
+            -cores 4 -memory 4096 > dist/emulator.log 2>&1 &
           EMULATOR_PID=$!
           echo "$EMULATOR_PID" > dist/emulator.pid
+          cleanup() {
+            "$ADB" devices -l > dist/adb-devices.txt 2>&1 || true
+            "$ADB" shell getprop ro.build.version.sdk > dist/android-api.txt 2>&1 || true
+            "$ADB" shell getprop ro.product.cpu.abilist > dist/android-abilist.txt 2>&1 || true
+            kill "$EMULATOR_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
           DEVICE_READY=0
-          # TCG software translation on nested ARM runners is slow; allow up to 10 minutes for ADB registration.
-          for attempt in $(seq 1 600); do
+          for attempt in $(seq 1 180); do
             if "$ADB" devices | grep -Eq '^emulator-[0-9]+[[:space:]]+device$'; then DEVICE_READY=1; break; fi
             if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then tail -n 160 dist/emulator.log; exit 1; fi
             sleep 2
@@ -573,22 +543,23 @@ jobs:
           test "$DEVICE_READY" = "1" || { tail -n 160 dist/emulator.log; exit 1; }
           "$ADB" wait-for-device
           BOOTED=0
-          for attempt in $(seq 1 900); do
+          for attempt in $(seq 1 180); do
             if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then BOOTED=1; break; fi
             if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then tail -n 160 dist/emulator.log; exit 1; fi
-            sleep 1
+            sleep 2
           done
           test "$BOOTED" = "1" || { tail -n 160 dist/emulator.log; exit 1; }
-          "$ADB" shell getprop ro.build.version.sdk | tr -d '\r' | grep -Fx "37"
-          # sys.boot_completed alone is insufficient: wait for Package Manager
-          # and Settings Binder services before attempting APK installation.
+          "$ADB" shell getprop ro.build.version.sdk | tr -d '\r' | tee dist/android-api.txt | grep -Fx "37"
+          "$ADB" shell getprop ro.product.cpu.abi | tr -d '\r' | tee dist/android-abi.txt | grep -Fx "x86_64"
+          "$ADB" shell getprop ro.product.cpu.abilist | tr -d '\r' | tee dist/android-abilist.txt
+          "$ADB" shell getprop sys.boot_completed | tr -d '\r' | grep -Fx "1"
+          # Require Package Manager and Settings Binder readiness, not only sys.boot_completed.
           python3 - <<'PY'
           import os, subprocess, sys, time
           from pathlib import Path
-
           adb = os.path.join(os.environ["ANDROID_HOME"], "platform-tools/adb")
           report = Path("dist/android-readiness.txt")
-          deadline = time.monotonic() + 300
+          deadline = time.monotonic() + 180
           ready = False
           last = "readiness probes have not run"
           with report.open("w", encoding="utf-8") as output:
@@ -605,54 +576,86 @@ jobs:
                           try:
                               result = subprocess.run([adb, *command], capture_output=True,
                                                       text=True, timeout=10, check=False)
-                              probes[name] = {
-                                  "rc": result.returncode,
-                                  "stdout": result.stdout[-500:],
-                                  "stderr": result.stderr[-500:],
-                              }
+                              probes[name] = {"rc": result.returncode,
+                                              "stdout": result.stdout[-400:],
+                                              "stderr": result.stderr[-400:]}
                           except subprocess.TimeoutExpired as exc:
-                              probes[name] = {
-                                  "rc": "timeout",
-                                  "stdout": str(exc.stdout or "")[-500:],
-                                  "stderr": str(exc.stderr or "")[-500:],
-                              }
-                      package_ok = probes["package_list"]["rc"] == 0
-                      settings_ok = probes["settings"]["rc"] == 0
-                      last = (f"adb_state={state.stdout.strip()!r} "
-                              f"state_rc={state.returncode}; "
+                              probes[name] = {"rc": "timeout",
+                                              "stdout": str(exc.stdout or "")[-400:],
+                                              "stderr": str(exc.stderr or "")[-400:]}
+                      last = (f"adb_state={state.stdout.strip()!r} state_rc={state.returncode}; "
                               f"package_list={probes['package_list']!r}; "
                               f"settings={probes['settings']!r}; "
                               f"android_pm_path={probes['android_pm_path']!r}")
-                      output.write(last + "\\n")
+                      output.write(last + "\n")
                       output.flush()
-                      if state.returncode == 0 and state.stdout.strip() == "device" and package_ok and settings_ok:
+                      if (state.returncode == 0 and state.stdout.strip() == "device"
+                              and probes["package_list"]["rc"] == 0
+                              and probes["settings"]["rc"] == 0):
                           ready = True
-                          output.write("ANDROID_SERVICES_READY=1\\n")
+                          output.write("ANDROID_SERVICES_READY=1\n")
                           break
                   except subprocess.TimeoutExpired as exc:
                       last = f"probe timeout: {exc}"
-                      output.write(last + "\\n")
+                      output.write(last + "\n")
                       output.flush()
-                  try:
-                      subprocess.run([adb, "reconnect", "device"], capture_output=True,
-                                     text=True, timeout=5, check=False)
-                  except subprocess.TimeoutExpired:
-                      pass
-                  time.sleep(5)
+                  time.sleep(3)
           if not ready:
-              print("::error::Android Package Manager/Settings services did not become ready within 5 minutes")
+              print("::error::Android Package Manager/Settings services did not become ready")
               print(last)
               sys.exit(1)
           PY
           "$ADB" shell settings put global window_animation_scale 0
           "$ADB" shell settings put global transition_animation_scale 0
           "$ADB" shell settings put global animator_duration_scale 0
-      - name: Install Buddy and run Android instrumentation tests
+      - name: Prepare emulator-only UI APKs without ARM64 native payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="\${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          TOOLS="$SDK_ROOT/build-tools/36.0.0"
+          test -x "$TOOLS/zipalign"
+          test -x "$TOOLS/apksigner"
+          mkdir -p dist/emulator-test/app dist/emulator-test/androidTest
+          unzip -q dist/buddy-control-center-debug.apk -d dist/emulator-test/app
+          unzip -q dist/buddy-control-center-androidTest.apk -d dist/emulator-test/androidTest
+          # The app ships ARM64-only PRoot/Tunnel Client binaries. These suites exercise
+          # UI and Android Keystore only; they never start Linux, PRoot, Tunnel Client,
+          # REA, Bridge, or DroidMCP. Strip native payload only from temporary test copies.
+          # The production ARM64 release APK and original debug/test artifacts stay intact.
+          rm -rf dist/emulator-test/app/lib dist/emulator-test/androidTest/lib
+          (cd dist/emulator-test/app && zip -q -r "$RUNNER_TEMP/buddy-emulator-unaligned.apk" .)
+          (cd dist/emulator-test/androidTest && zip -q -r "$RUNNER_TEMP/buddy-androidTest-unaligned.apk" .)
+          keytool -genkeypair -noprompt -keystore dist/emulator-test.keystore \
+            -storepass android -keypass android -alias buddy-emulator-test \
+            -dname "CN=Buddy Emulator Test,O=Buddy CI,C=US" \
+            -keyalg RSA -keysize 2048 -validity 10000
+          "$TOOLS/zipalign" -f 4 "$RUNNER_TEMP/buddy-emulator-unaligned.apk" "$RUNNER_TEMP/buddy-emulator-aligned.apk"
+          "$TOOLS/zipalign" -f 4 "$RUNNER_TEMP/buddy-androidTest-unaligned.apk" "$RUNNER_TEMP/buddy-androidTest-aligned.apk"
+          "$TOOLS/apksigner" sign --ks dist/emulator-test.keystore --ks-key-alias buddy-emulator-test \
+            --ks-pass pass:android --key-pass pass:android --out dist/buddy-control-center-emulator.apk \
+            "$RUNNER_TEMP/buddy-emulator-aligned.apk"
+          "$TOOLS/apksigner" sign --ks dist/emulator-test.keystore --ks-key-alias buddy-emulator-test \
+            --ks-pass pass:android --key-pass pass:android --out dist/buddy-control-center-emulator-androidTest.apk \
+            "$RUNNER_TEMP/buddy-androidTest-aligned.apk"
+          "$TOOLS/apksigner" verify --verbose dist/buddy-control-center-emulator.apk
+          "$TOOLS/apksigner" verify --verbose dist/buddy-control-center-emulator-androidTest.apk
+          ! unzip -Z1 dist/buddy-control-center-emulator.apk | grep -q '^lib/'
+          ! unzip -Z1 dist/buddy-control-center-emulator-androidTest.apk | grep -q '^lib/'
+          APP_CERT="$("$TOOLS/apksigner" verify --print-certs dist/buddy-control-center-emulator.apk | sed -nE 's/^.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\1/p' | head -n 1 | tr -d ':')"
+          TEST_CERT="$("$TOOLS/apksigner" verify --print-certs dist/buddy-control-center-emulator-androidTest.apk | sed -nE 's/^.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\1/p' | head -n 1 | tr -d ':')"
+          test -n "$APP_CERT" && test "$APP_CERT" = "$TEST_CERT"
+          echo "EMULATOR_TEST_CERT_SHA256=$APP_CERT" | tee dist/emulator-test-signature.txt
+          echo "EMULATOR_TEST_APKS_NATIVE_PAYLOAD=EXCLUDED"
+      - name: Install emulator-only APKs and run existing UI/credential instrumentation
+        shell: bash
         run: |
           set -euo pipefail
           ADB="$ANDROID_HOME/platform-tools/adb"
-          "$ADB" install -r dist/buddy-control-center-debug.apk
-          "$ADB" install -r dist/buddy-control-center-androidTest.apk
+          "$ADB" install -r dist/buddy-control-center-emulator.apk | tee dist/emulator-app-install.txt
+          "$ADB" install -r dist/buddy-control-center-emulator-androidTest.apk | tee dist/emulator-test-install.txt
+          "$ADB" shell pm path app.buddy.assistant.internal | tee dist/emulator-app-package-path.txt
+          "$ADB" shell pm path app.buddy.assistant.internal.test | tee dist/emulator-test-package-path.txt
           "$ADB" shell am instrument -w -r \
             app.buddy.assistant.internal.test/androidx.test.runner.AndroidJUnitRunner \
             | tee dist/instrumentation-results.txt
@@ -661,27 +664,31 @@ jobs:
       - name: Capture emulator diagnostics
         if: always()
         timeout-minutes: 2
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p dist
-          python3 - <<'PY'
-          import os, subprocess
-          from pathlib import Path
-          adb = os.path.join(os.environ["ANDROID_HOME"], "platform-tools/adb")
-          try:
-              with Path("dist/emulator-logcat.txt").open("w") as output:
-                  subprocess.run([adb, "logcat", "-d"], stdout=output,
-                                 stderr=subprocess.STDOUT, timeout=30, check=False)
-          except subprocess.TimeoutExpired:
-              Path("dist/emulator-logcat.txt").write_text("adb logcat timed out after 30 seconds\\n")
-          PY
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" devices -l > dist/adb-devices-final.txt 2>&1 || true
+          "$ADB" shell getprop sys.boot_completed > dist/android-boot-completed.txt 2>&1 || true
+          "$ADB" logcat -d > dist/emulator-logcat.txt 2>&1 || true
           if [ -f dist/emulator.pid ]; then kill "$(cat dist/emulator.pid)" 2>/dev/null || true; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: buddy-android-emulator-diagnostics
           path: |
+            dist/runner-kvm.txt
+            dist/emulator-version.txt
+            dist/emulator-accel-check.txt
             dist/emulator.log
+            dist/android-api.txt
+            dist/android-abi.txt
+            dist/android-abilist.txt
             dist/android-readiness.txt
-            dist/emulator-logcat.txt
+            dist/emulator-test-signature.txt
+            dist/emulator-app-install.txt
+            dist/emulator-test-install.txt
             dist/instrumentation-results.txt
+            dist/emulator-logcat.txt
           if-no-files-found: ignore
