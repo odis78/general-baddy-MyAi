@@ -864,12 +864,19 @@ public final class JitiRuntimeController {
     }
 
     private void requireBuddyMcp() throws Exception {
+        // The unified launch may be requested while Buddy's AccessibilityService was
+        // dropped by Android. Reuse Buddy's existing guarded recovery path: it restores
+        // access only when the user previously enabled it and the configured background
+        // mode permits restoration. It never turns on a service the user switched off.
+        if (BuddyService.get() == null) {
+            BuddyService.restoreAccess(app);
+        }
         long deadline = System.currentTimeMillis() + 10_000L;
         while (System.currentTimeMillis() < deadline) {
             if (BuddyService.get() != null && RuntimeHealthProbe.isBuddyMcpAvailable(app)) return;
             Thread.sleep(250);
         }
-        throw new IllegalStateException("Buddy Accessibility/MCP host is not ready on 127.0.0.1:8766");
+        throw new IllegalStateException("Buddy Accessibility/MCP host is not ready on 127.0.0.1:8766; enable Buddy Accessibility in Android Settings if automatic recovery was not permitted");
     }
 
     private void requireControlPlaneKey() {
