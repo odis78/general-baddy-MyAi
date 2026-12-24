@@ -254,6 +254,7 @@ public final class JitiRuntimeController {
         } else if (LegacyRuntimeConflictDetector.hasLegacyReaConflict()) {
             record("rea-android", ComponentStatus.BLOCKED, 0,
                     "Legacy REA-Termux-Android health port is occupied; separate legacy tunnel is not touched and rea channel is withheld");
+            allReady = false;
         } else {
             try {
                 record("rea-android", ComponentStatus.STARTING, 0,
@@ -302,6 +303,7 @@ public final class JitiRuntimeController {
         // Attach the verified optional REA channel before the helper MCP profiles.
         // startProfile retains the existing identity-checked, single-process reconciliation.
         if (reaReady) {
+            progress(listener, "Подключение проверенного REA 6.5.0 к основному Buddy tunnel");
             allReady &= startProfile("buddy-tunnel", listener);
         } else if (reaEnabled) {
             event("rea-android", "OPTIONAL_CHANNEL",
