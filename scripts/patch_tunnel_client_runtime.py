@@ -115,7 +115,7 @@ replace_once(
 )
 replace_once(
     root / "pkg/dispatcher/fxmodule.go",
-    "\t\t\t\tif canonical == types.DefaultChannel {\n\t\t\t\t\ttransport = mcpclient.ObserveStdioForwardingTransport(transport, p.ProtocolObservation)\n\t\t\t\t} else if canonical == types.Channel(\"rea\") && p.REAObservation != nil {\n\t\t\t\t\ttransport = mcpclient.ObserveStdioForwardingTransport(transport, p.REAObservation.ProtocolObservation)\n\t\t\t\t}\n",
+    "\t\t\t\tif canonical == types.DefaultChannel {\n\t\t\t\t\ttransport = mcpclient.ObserveStdioForwardingTransport(transport, p.ProtocolObservation)\n\t\t\t\t}\n",
     "\t\t\t\tif canonical == types.DefaultChannel {\n\t\t\t\t\ttransport = mcpclient.ObserveStdioForwardingTransport(transport, p.ProtocolObservation)\n\t\t\t\t} else if canonical == types.Channel(\"rea\") && p.REAObservation != nil {\n\t\t\t\t\ttransport = mcpclient.ObserveREAStdioForwardingTransport(transport, p.REAObservation)\n\t\t\t\t}\n",
 )
 
