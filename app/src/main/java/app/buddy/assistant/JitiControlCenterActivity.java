@@ -60,6 +60,7 @@ public final class JitiControlCenterActivity extends Screen {
     private EventStore eventStore;
     private LinearLayout page;
     private TextView summary;
+    private TextView launchProgressView;
     private TextView runtimeStatusView;
     private TextView buddyControlStatusView;
     private TextView diagnostics;
@@ -86,7 +87,8 @@ public final class JitiControlCenterActivity extends Screen {
             refreshEventLog();
             refreshRuntimeControls();
             refreshRegistry();
-            uiHandler.postDelayed(this, UI_REFRESH_MS);
+            refreshLaunchProgress();
+            uiHandler.postDelayed(this, buddyOperationInFlight ? 1_000L : UI_REFRESH_MS);
         }
     };
 
@@ -158,6 +160,10 @@ public final class JitiControlCenterActivity extends Screen {
         addCard(page, controls, 8);
         summary = text("Контроллер JITI принадлежит процессу Buddy, а не циклу подключения AccessibilityService.", 12, MUTED, false);
         addCard(page, summary, 8);
+
+        addSection(page, "Ход единого запуска");
+        launchProgressView = text("Единый запуск ещё не выполнялся.", 12, MUTED, false);
+        addCard(page, launchProgressView, 8);
 
         addSection(page, "Подключение Buddy Runtime");
         runtimeStatusView = text("Состояние ещё не проверено.", 12, MUTED, false);
@@ -674,6 +680,7 @@ public final class JitiControlCenterActivity extends Screen {
         refreshRuntimeControls();
         refreshRegistry();
         refreshEventLog();
+        refreshLaunchProgress();
         if (autoRecoverySwitch != null) autoRecoverySwitch.setChecked(currentController().isAutoRecoveryEnabled());
     }
 
@@ -798,6 +805,81 @@ public final class JitiControlCenterActivity extends Screen {
 
     private void refreshEventLog() {
         if (eventLogView != null) eventLogView.setText(buildEventLog());
+    }
+
+    private void refreshLaunchProgress() {
+        if (launchProgressView == null || eventStore == null) return;
+        java.util.List<DiagnosticEvent> events = eventStore.recent(100);
+        DiagnosticEvent begin = null;
+        for (DiagnosticEvent event : events) {
+            if ("system".equals(event.componentId) && "START_SEQUENCE_BEGIN".equals(event.eventType)) {
+                begin = event;
+                break;
+            }
+        }
+        if (begin == null) {
+            launchProgressView.setText("Единый запуск ещё не выполнялся.");
+            launchProgressView.setTextColor(MUTED);
+            return;
+        }
+
+        DiagnosticEvent currentStage = null;
+        DiagnosticEvent finished = null;
+        DiagnosticEvent lastFailure = null;
+        for (DiagnosticEvent event : events) {
+            if (event.timestampEpochMillis < begin.timestampEpochMillis) continue;
+            if (currentStage == null && "START_STAGE".equals(event.eventType)) currentStage = event;
+            if (finished == null && ("START_SEQUENCE_FINISHED".equals(event.eventType)
+                    || "START_SEQUENCE_FAILED".equals(event.eventType))) finished = event;
+            if (lastFailure == null && ("ERROR".equals(event.eventType)
+                    || "BLOCKED".equals(event.eventType) || "NOT_READY".equals(event.eventType)
+                    || "UNAVAILABLE".equals(event.eventType) || "READINESS_TIMEOUT".equals(event.eventType))) {
+                lastFailure = event;
+            }
+        }
+
+        long now = System.currentTimeMillis();
+        long elapsed = Math.max(0L, now - begin.timestampEpochMillis) / 1000L;
+        StringBuilder value = new StringBuilder();
+        value.append(finished == null ? "ВЫПОЛНЯЕТСЯ" :
+                ("START_SEQUENCE_FINISHED".equals(finished.eventType) ? "ЗАВЕРШЁН" : "НЕ ЗАВЕРШЁН"))
+                .append(" • общее время ").append(String.format(Locale.ROOT, "%02d:%02d", elapsed / 60L, elapsed % 60L));
+        if (currentStage != null) {
+            value.append("\nТекущий этап: ").append(currentStage.componentId)
+                    .append("\n").append(SecretRedactor.redact(currentStage.message));
+            long stageSeconds = Math.max(0L, now - currentStage.timestampEpochMillis) / 1000L;
+            value.append("\nОжидание этапа: ")
+                    .append(String.format(Locale.ROOT, "%02d:%02d", stageSeconds / 60L, stageSeconds % 60L));
+            RuntimeSnapshot snapshot = eventStore.snapshot(currentStage.componentId);
+            if (snapshot != null) {
+                value.append("\nСостояние: ").append(statusLabel(snapshot.status))
+                        .append(" • проверено ")
+                        .append(new SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+                                .format(new Date(snapshot.checkedAtEpochMillis)));
+                if (snapshot.pid > 0) value.append(" • PID ").append(snapshot.pid);
+                if (snapshot.errorCount > 0) value.append(" • errors=").append(snapshot.errorCount);
+                if (snapshot.retryCount > 0) value.append(" • retries=").append(snapshot.retryCount);
+                if (snapshot.detail != null && !snapshot.detail.trim().isEmpty()) {
+                    value.append("\nДоказательство: ").append(SecretRedactor.redact(snapshot.detail));
+                }
+            } else {
+                value.append("\nСостояние: этап подготовки, отдельный процесс не запускается.");
+            }
+            if (isRuntimeProfile(currentStage.componentId)) {
+                value.append("\nЛимит ожидания готовности профиля: 120 секунд.");
+            }
+        } else {
+            value.append("\nЭтап запуска пока не записан.");
+        }
+        if (finished != null) value.append("\nРезультат: ").append(SecretRedactor.redact(finished.message));
+        if (lastFailure != null) {
+            value.append("\nПоследняя ошибка/блокировка: ")
+                    .append(lastFailure.componentId).append(" / ").append(lastFailure.eventType)
+                    .append(" • ").append(SecretRedactor.redact(lastFailure.message));
+        }
+        launchProgressView.setText(value.toString());
+        launchProgressView.setTextColor(finished == null ? AMBER :
+                ("START_SEQUENCE_FINISHED".equals(finished.eventType) ? GREEN : AMBER));
     }
 
     private void saveProbeSnapshot(String id, ComponentStatus status, String detail) {
