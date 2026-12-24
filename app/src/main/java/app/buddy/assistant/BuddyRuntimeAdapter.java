@@ -348,6 +348,10 @@ final class BuddyRuntimeAdapter {
         found += appendArtifactFiles(output, tmp, "buddy-rea-source-recovery-fsck.log");
         found += appendArtifactFiles(output, tmp, "buddy-rea-source-installed-fsck.log");
         found += appendArtifactFiles(output, tmp, "buddy-rea-startup-probe.json");
+        found += appendArtifactFiles(output, tmp, "buddy-rea-mcp-doctor-failure.json");
+        found += appendArtifactFiles(output, tmp, "buddy-rea-doctor-stderr-failure.log");
+        found += appendArtifactFiles(output, tmp, "buddy-rea-tools-probe-failure.json");
+        found += appendArtifactFiles(output, tmp, "buddy-rea-tools-probe-stderr-failure.log");
         found += appendArtifactFiles(output, tmp, "buddy-rea-npm.log");
         found += appendArtifactFiles(output, tmp, "buddy-apk-update.log");
         found += appendArtifactFiles(output, tmp, "buddy-apk-install.log");

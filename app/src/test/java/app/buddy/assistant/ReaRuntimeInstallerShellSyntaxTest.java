@@ -42,6 +42,11 @@ public class ReaRuntimeInstallerShellSyntaxTest {
         int exitCode = process.waitFor();
         assertEquals("Generated REA installer must be valid POSIX shell", 0, exitCode);
         assertTrue(command.contains("REA_RUNTIME_INSTALL_COMMITTED=1"));
+        assertTrue(command.contains("stage_name=$stage_name"));
+        assertTrue(command.contains("stage_name=mcp_doctor"));
+        assertTrue(command.contains("stage_name=npm_ci"));
+        assertTrue(command.contains("buddy-rea-mcp-doctor-failure.json"));
+        assertTrue(command.contains("buddy-rea-tools-probe-failure.json"));
     }
 
     @Test public void probeInstallerRejectsMalformedExpectedDigest() {
