@@ -628,14 +628,24 @@ jobs:
           # REA, Bridge, or DroidMCP. Strip native payload only from temporary test copies.
           # The production ARM64 release APK and original debug/test artifacts stay intact.
           rm -rf dist/emulator-test/app/lib dist/emulator-test/androidTest/lib
-          (cd dist/emulator-test/app && zip -q -r "$RUNNER_TEMP/buddy-emulator-unaligned.apk" .)
-          (cd dist/emulator-test/androidTest && zip -q -r "$RUNNER_TEMP/buddy-androidTest-unaligned.apk" .)
+          (cd dist/emulator-test/app && zip -q -r -0 "$RUNNER_TEMP/buddy-emulator-unaligned.apk" .)
+          (cd dist/emulator-test/androidTest && zip -q -r -0 "$RUNNER_TEMP/buddy-androidTest-unaligned.apk" .)
           keytool -genkeypair -noprompt -keystore dist/emulator-test.keystore \
             -storepass android -keypass android -alias buddy-emulator-test \
             -dname "CN=Buddy Emulator Test,O=Buddy CI,C=US" \
             -keyalg RSA -keysize 2048 -validity 10000
           "$TOOLS/zipalign" -f 4 "$RUNNER_TEMP/buddy-emulator-unaligned.apk" "$RUNNER_TEMP/buddy-emulator-aligned.apk"
           "$TOOLS/zipalign" -f 4 "$RUNNER_TEMP/buddy-androidTest-unaligned.apk" "$RUNNER_TEMP/buddy-androidTest-aligned.apk"
+          "$TOOLS/zipalign" -c -v 4 "$RUNNER_TEMP/buddy-emulator-aligned.apk"
+          "$TOOLS/zipalign" -c -v 4 "$RUNNER_TEMP/buddy-androidTest-aligned.apk"
+          python3 - <<'PY'
+          from zipfile import ZipFile, ZIP_STORED
+          for path in ("$RUNNER_TEMP/buddy-emulator-aligned.apk", "$RUNNER_TEMP/buddy-androidTest-aligned.apk"):
+              with ZipFile(path) as apk:
+                  entry = apk.getinfo("resources.arsc")
+                  assert entry.compress_type == ZIP_STORED, f"{path}: resources.arsc must be stored uncompressed"
+                  print(f"{path}: resources.arsc=STORED size={entry.file_size}")
+          PY
           "$TOOLS/apksigner" sign --ks dist/emulator-test.keystore --ks-key-alias buddy-emulator-test \
             --ks-pass pass:android --key-pass pass:android --out dist/buddy-control-center-emulator.apk \
             "$RUNNER_TEMP/buddy-emulator-aligned.apk"
