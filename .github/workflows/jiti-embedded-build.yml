@@ -67,7 +67,7 @@ jobs:
           workflow = Path(".github/workflows/jiti-embedded-build.yml").read_text()
           pinned = re.search(r'EXPECTED_SHA256 = "([0-9a-f]{64})"', locator)
           android_build = re.search(r"echo '([0-9a-f]{64})  dist/tunnel-client-android-arm64' [|] sha256sum --check", workflow)
-          apk_stage = workflow.split("\\n  android-apk:", 1)[1]
+          apk_stage = workflow.split("\n  android-apk:", 1)[1]
           staged = re.search(r"echo '([0-9a-f]{64})  dist/tunnel-client-runtime' [|] sha256sum --check", apk_stage)
           embedded = re.search(r"sha256sum dist/apk-tunnel-client [|] grep -F '([0-9a-f]{64})'", workflow)
           values = [match.group(1) if match else None for match in (pinned, android_build, staged, embedded)]
