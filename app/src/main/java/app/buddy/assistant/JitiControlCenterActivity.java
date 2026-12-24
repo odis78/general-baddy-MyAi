@@ -335,6 +335,9 @@ public final class JitiControlCenterActivity extends Screen {
         setMainButtons(false);
         refreshRuntimeControls();
         diagnostics.setText("Выполняется: " + action);
+        refreshLaunchProgress();
+        uiHandler.removeCallbacks(refreshRunnable);
+        uiHandler.postDelayed(refreshRunnable, 1_000L);
         operation.run(controller, new JitiRuntimeController.Listener() {
             @Override public void onProgress(String message) {
                 runOnUiThread(() -> { if (isFinishing() || isDestroyed()) return; diagnostics.setText(SecretRedactor.redact(message)); });
