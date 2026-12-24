@@ -141,30 +141,50 @@ function readFile(args) {
   if (offset > stat.size) throw new Error("Byte offset is beyond end of file.");
   const byteCount = length === 0 ? stat.size - offset : Math.min(length, stat.size - offset);
   if (byteCount > MAX_READ_BYTES) throw new Error("Read range exceeds " + MAX_READ_BYTES + " byte limit.");
-  const buffer = fs.readFileSync(full);
-  const content = buffer.subarray(offset, offset + byteCount);
-  return {
-    root: ctx.path,
-    rootName: ctx.name,
-    path: path.relative(ctx.path, full),
-    offset,
-    bytes: content.length,
-    totalBytes: stat.size,
-    content: content.toString("utf8")
-  };
+  const fd = fs.openSync(full, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  try {
+    const openedStat = fs.fstatSync(fd);
+    if (!openedStat.isFile()) throw new Error("Only regular files can be read.");
+    if (offset > openedStat.size) throw new Error("Byte offset is beyond end of file.");
+    const boundedBytes = length === 0 ? openedStat.size - offset : Math.min(length, openedStat.size - offset);
+    if (boundedBytes > MAX_READ_BYTES) throw new Error("Read range exceeds " + MAX_READ_BYTES + " byte limit.");
+    const buffer = Buffer.alloc(boundedBytes);
+    let bytesRead = 0;
+    while (bytesRead < boundedBytes) {
+      const count = fs.readSync(fd, buffer, bytesRead, boundedBytes - bytesRead, offset + bytesRead);
+      if (count === 0) break;
+      bytesRead += count;
+    }
+    const content = buffer.subarray(0, bytesRead);
+    return {
+      root: ctx.path,
+      rootName: ctx.name,
+      path: path.relative(ctx.path, full),
+      offset,
+      bytes: content.length,
+      totalBytes: openedStat.size,
+      content: content.toString("utf8")
+    };
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 function readFileLines(args) {
   const ctx = rootContext(args);
   const { full, stat } = resolvePath(args.path, ctx, false);
   if (!stat.isFile()) throw new Error("Only regular files can be read.");
-  if (stat.size > MAX_READ_BYTES) throw new Error("File exceeds " + MAX_READ_BYTES + " byte read limit.");
+  const fd = fs.openSync(full, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  try {
+  const openedStat = fs.fstatSync(fd);
+  if (!openedStat.isFile()) throw new Error("Only regular files can be read.");
+  if (openedStat.size > MAX_READ_BYTES) throw new Error("File exceeds " + MAX_READ_BYTES + " byte read limit.");
   const start = args.start;
   const end = args.end === undefined ? 0 : args.end;
   if (!Number.isSafeInteger(start) || start < 1
       || !Number.isSafeInteger(end) || end < 0) {
     throw new Error("Line range must use a start of at least 1 and a non-negative end.");
   }
-  const lines = fs.readFileSync(full, "utf8").split(/\r?\n/);
+  const lines = fs.readFileSync(fd, "utf8").split(/\r?\n/);
   const first = start - 1;
   if (first >= lines.length) throw new Error("Start line is beyond end of file.");
   const last = end === 0 ? lines.length : Math.min(end, lines.length);
@@ -178,6 +198,9 @@ function readFileLines(args) {
     totalLines: lines.length,
     content: lines.slice(first, last).join("\n")
   };
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 function directoryTree(args) {
   const ctx = rootContext(args);
