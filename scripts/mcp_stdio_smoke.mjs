@@ -53,6 +53,19 @@ function textJson(response) {
 }
 
 try {
+  // The pinned Tunnel Client first attempts modern self-contained discovery.
+  // Exercise that exact path before the legacy initialize compatibility path.
+  const discovered = await request(100, "server/discover");
+  assert.equal(discovered.jsonrpc, "2.0");
+  assert.equal(discovered.result?.resultType, "complete");
+  assert.ok(discovered.result?.supportedVersions?.includes("2026-07-28"), "modern MCP version was not advertised");
+  assert.deepEqual(discovered.result?.capabilities, { tools: {} });
+  const modernInfo = discovered.result?._meta?.["io.modelcontextprotocol/serverInfo"];
+  assert.ok(modernInfo?.name, "modern server identity missing");
+  assert.equal(modernInfo?.version, mode === "bridge" ? "0.1.3" : "0.4.0");
+  const modernListed = await request(101, "tools/list");
+  assert.ok((modernListed?.result?.tools ?? []).length > 0, "modern discovery was not followed by a usable tools/list");
+
   const initialized = await request(1, "initialize", {
     protocolVersion: "2025-11-25",
     capabilities: {},
