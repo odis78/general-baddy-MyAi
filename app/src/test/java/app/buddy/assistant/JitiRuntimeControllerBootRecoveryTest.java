@@ -19,4 +19,15 @@ public class JitiRuntimeControllerBootRecoveryTest {
         assertTrue(JitiRuntimeController.shouldResumeAfterBoot(true, false, true, false));
         assertTrue(JitiRuntimeController.shouldResumeAfterBoot(true, false, false, true));
     }
+
+    @Test public void existingOptionalReaChannelSurvivesTemporaryInstallerProbeFailure() {
+        assertTrue(JitiRuntimeController.shouldAttachReaChannel(true, false, true, false));
+    }
+
+    @Test public void optionalReaChannelIsAddedOnlyWhenReadyAndEnabled() {
+        assertFalse(JitiRuntimeController.shouldAttachReaChannel(true, false, false, false));
+        assertTrue(JitiRuntimeController.shouldAttachReaChannel(true, false, false, true));
+        assertFalse(JitiRuntimeController.shouldAttachReaChannel(false, false, true, true));
+        assertFalse(JitiRuntimeController.shouldAttachReaChannel(true, true, true, true));
+    }
 }

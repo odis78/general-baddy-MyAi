@@ -33,6 +33,15 @@ final class RuntimeProcessLauncher {
 
     static Process startConfigured(Context context) throws Exception {
         Context app = context.getApplicationContext();
+        boolean includeReaChannel = app.getSharedPreferences("runtime", Context.MODE_PRIVATE)
+                .getBoolean("rea_enabled", true)
+                && !LegacyRuntimeConflictDetector.hasLegacyReaConflict()
+                && ReaRuntimeInstaller.isReady(app);
+        return startConfigured(app, includeReaChannel);
+    }
+
+    static Process startConfigured(Context context, boolean includeReaChannel) throws Exception {
+        Context app = context.getApplicationContext();
         String apiKey = Secrets.get(app, API_KEY_SECRET);
         String buddyToken = Prefs.token(app);
         if (apiKey == null || apiKey.trim().isEmpty()) {
@@ -61,9 +70,9 @@ final class RuntimeProcessLauncher {
             createSecretFifo(authHeaderFifo);
             createSecretFifo(discoveryHeaderFifo);
             java.util.List<String> reaCommand = null;
-            if (app.getSharedPreferences("runtime", Context.MODE_PRIVATE).getBoolean("rea_enabled", true)
-                    && !LegacyRuntimeConflictDetector.hasLegacyReaConflict()
-                    && ReaRuntimeInstaller.isReady(app)) {
+            if (includeReaChannel
+                    && app.getSharedPreferences("runtime", Context.MODE_PRIVATE).getBoolean("rea_enabled", true)
+                    && !LegacyRuntimeConflictDetector.hasLegacyReaConflict()) {
                 Map<String, String> guestEnvironment = new java.util.LinkedHashMap<>();
                 guestEnvironment.put("REA_ROOT", "/root/rea");
                 guestEnvironment.put("REA_MCP_INPUT_SCHEMA_PROFILE", "compact");

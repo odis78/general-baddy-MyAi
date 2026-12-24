@@ -353,10 +353,12 @@ public final class JitiRuntimeController {
 
         File runtimeDir = new File(app.getFilesDir(), "runtime/" + directory);
         File config = new File(runtimeDir, configName);
-        if ("buddy-tunnel".equals(id) && config.isFile()) {
-            boolean configuredRea = profileHasReaChannel(config);
-            boolean desiredRea = reaChannelShouldBeAttached();
-            if (configuredRea != desiredRea && readOwnedIdentity(runtimeDir, config) != null) {
+        boolean includeReaChannel = false;
+        if ("buddy-tunnel".equals(id)) {
+            boolean configuredRea = config.isFile() && profileHasReaChannel(config);
+            includeReaChannel = reaChannelShouldBeAttached(configuredRea);
+            if (config.isFile() && configuredRea != includeReaChannel
+                    && readOwnedIdentity(runtimeDir, config) != null) {
                 stopProfile(id, listener, false);
                 if (readPid(runtimeDir) > 0 || readOwnedIdentity(runtimeDir, config) != null) {
                     record(id, ComponentStatus.BLOCKED, readPid(runtimeDir),
@@ -425,7 +427,7 @@ public final class JitiRuntimeController {
             Process process;
             if ("rea-bridge".equals(id)) process = RuntimeProcessLauncher.startBridgeConfigured(app);
             else if ("droidmcp".equals(id)) process = RuntimeProcessLauncher.startDroidMcpConfigured(app);
-            else process = RuntimeProcessLauncher.startConfigured(app);
+            else process = RuntimeProcessLauncher.startConfigured(app, includeReaChannel);
             ownedProcesses.put(id, process);
             boolean ready = awaitReady(id, runtimeDir, expectedTools, listener);
             if (ready) {
@@ -622,10 +624,17 @@ public final class JitiRuntimeController {
         return SecretRedactor.redact(RuntimeHealthProbe.diagnostics(new File(runtimeDir, "health.url")));
     }
 
-    private boolean reaChannelShouldBeAttached() {
-        return app.getSharedPreferences("runtime", Context.MODE_PRIVATE).getBoolean("rea_enabled", true)
-                && !LegacyRuntimeConflictDetector.hasLegacyReaConflict()
-                && ReaRuntimeInstaller.isReady(app);
+    static boolean shouldAttachReaChannel(boolean enabled, boolean legacyConflict,
+                                          boolean currentlyAttached, boolean runtimeReady) {
+        return enabled && !legacyConflict && (currentlyAttached || runtimeReady);
+    }
+
+    private boolean reaChannelShouldBeAttached(boolean currentlyAttached) {
+        boolean enabled = app.getSharedPreferences("runtime", Context.MODE_PRIVATE)
+                .getBoolean("rea_enabled", true);
+        boolean legacyConflict = LegacyRuntimeConflictDetector.hasLegacyReaConflict();
+        boolean runtimeReady = currentlyAttached || ReaRuntimeInstaller.isReady(app);
+        return shouldAttachReaChannel(enabled, legacyConflict, currentlyAttached, runtimeReady);
     }
 
     private boolean profileHasReaChannel(File config) {
@@ -792,7 +801,9 @@ public final class JitiRuntimeController {
         // verified runtime state changed. The launcher stops only the exact owned PID.
         File buddyRuntimeDir = new File(app.getFilesDir(), "runtime/tunnel-client");
         File buddyConfig = new File(buddyRuntimeDir, "buddy-myai.yaml");
-        if (isProfileDesired("buddy-tunnel") && buddyConfig.isFile() && profileHasReaChannel(buddyConfig) != reaChannelShouldBeAttached()
+        boolean configuredRea = profileHasReaChannel(buddyConfig);
+        if (isProfileDesired("buddy-tunnel") && buddyConfig.isFile()
+                && configuredRea != reaChannelShouldBeAttached(configuredRea)
                 && Secrets.has(app, "tunnel_control_plane_api_key")) {
             startProfile("buddy-tunnel", null);
         }
