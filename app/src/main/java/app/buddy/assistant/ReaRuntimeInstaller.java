@@ -423,13 +423,13 @@ final class ReaRuntimeInstaller {
         if (current.contains(NODE_VERSION) && current.contains("/git") && current.trim().endsWith("[exit 0]")) return;
 
         String output = Linux.exec(app, buildHelperNodeInstallCommand(), 240);
-        if (!output.contains("HELPER_NODE_READY=" + NODE_VERSION)
+        if (!output.contains("HELPER_RUNTIME_READY=" + NODE_VERSION)
                 || !output.trim().endsWith("[exit 0]")) {
             throw new IOException("Pinned helper Node.js/Git runtime preparation failed: " + tail(output));
         }
     }
 
-    /** Package-manager fallback is bounded to the pinned Node.js package only. */
+    /** Package-manager fallback is bounded to the pinned Node.js and Git prerequisites. */
     static String buildHelperNodeInstallCommand() {
         return "set -eu; "
                 + "current=\"$(node --version 2>/dev/null || true)\"; "
