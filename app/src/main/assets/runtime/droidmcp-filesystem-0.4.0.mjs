@@ -138,20 +138,17 @@ function readFile(args) {
       || !Number.isSafeInteger(length) || length < 0) {
     throw new Error("Byte offset and length must be non-negative integers.");
   }
-  if (offset > stat.size) throw new Error("Byte offset is beyond end of file.");
-  const byteCount = length === 0 ? stat.size - offset : Math.min(length, stat.size - offset);
-  if (byteCount > MAX_READ_BYTES) throw new Error("Read range exceeds " + MAX_READ_BYTES + " byte limit.");
   const fd = fs.openSync(full, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   try {
     const openedStat = fs.fstatSync(fd);
     if (!openedStat.isFile()) throw new Error("Only regular files can be read.");
     if (offset > openedStat.size) throw new Error("Byte offset is beyond end of file.");
-    const boundedBytes = length === 0 ? openedStat.size - offset : Math.min(length, openedStat.size - offset);
-    if (boundedBytes > MAX_READ_BYTES) throw new Error("Read range exceeds " + MAX_READ_BYTES + " byte limit.");
-    const buffer = Buffer.alloc(boundedBytes);
+    const byteCount = length === 0 ? openedStat.size - offset : Math.min(length, openedStat.size - offset);
+    if (byteCount > MAX_READ_BYTES) throw new Error("Read range exceeds " + MAX_READ_BYTES + " byte limit.");
+    const buffer = Buffer.alloc(byteCount);
     let bytesRead = 0;
-    while (bytesRead < boundedBytes) {
-      const count = fs.readSync(fd, buffer, bytesRead, boundedBytes - bytesRead, offset + bytesRead);
+    while (bytesRead < byteCount) {
+      const count = fs.readSync(fd, buffer, bytesRead, byteCount - bytesRead, offset + bytesRead);
       if (count === 0) break;
       bytesRead += count;
     }
@@ -175,29 +172,29 @@ function readFileLines(args) {
   if (!stat.isFile()) throw new Error("Only regular files can be read.");
   const fd = fs.openSync(full, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   try {
-  const openedStat = fs.fstatSync(fd);
-  if (!openedStat.isFile()) throw new Error("Only regular files can be read.");
-  if (openedStat.size > MAX_READ_BYTES) throw new Error("File exceeds " + MAX_READ_BYTES + " byte read limit.");
-  const start = args.start;
-  const end = args.end === undefined ? 0 : args.end;
-  if (!Number.isSafeInteger(start) || start < 1
-      || !Number.isSafeInteger(end) || end < 0) {
-    throw new Error("Line range must use a start of at least 1 and a non-negative end.");
-  }
-  const lines = fs.readFileSync(fd, "utf8").split(/\r?\n/);
-  const first = start - 1;
-  if (first >= lines.length) throw new Error("Start line is beyond end of file.");
-  const last = end === 0 ? lines.length : Math.min(end, lines.length);
-  if (last < start) throw new Error("End line must be 0 or greater than or equal to start.");
-  return {
-    root: ctx.path,
-    rootName: ctx.name,
-    path: path.relative(ctx.path, full),
-    start,
-    end: last,
-    totalLines: lines.length,
-    content: lines.slice(first, last).join("\n")
-  };
+    const openedStat = fs.fstatSync(fd);
+    if (!openedStat.isFile()) throw new Error("Only regular files can be read.");
+    if (openedStat.size > MAX_READ_BYTES) throw new Error("File exceeds " + MAX_READ_BYTES + " byte read limit.");
+    const start = args.start;
+    const end = args.end === undefined ? 0 : args.end;
+    if (!Number.isSafeInteger(start) || start < 1
+        || !Number.isSafeInteger(end) || end < 0) {
+      throw new Error("Line range must use a start of at least 1 and a non-negative end.");
+    }
+    const lines = fs.readFileSync(fd, "utf8").split(/\r?\n/);
+    const first = start - 1;
+    if (first >= lines.length) throw new Error("Start line is beyond end of file.");
+    const last = end === 0 ? lines.length : Math.min(end, lines.length);
+    if (last < start) throw new Error("End line must be 0 or greater than or equal to start.");
+    return {
+      root: ctx.path,
+      rootName: ctx.name,
+      path: path.relative(ctx.path, full),
+      start,
+      end: last,
+      totalLines: lines.length,
+      content: lines.slice(first, last).join("\n")
+    };
   } finally {
     fs.closeSync(fd);
   }
