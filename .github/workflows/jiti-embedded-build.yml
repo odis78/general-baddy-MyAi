@@ -500,12 +500,12 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y libpulse0
-          SDK_ROOT="\${ANDROID_SDK_ROOT:-\${ANDROID_HOME:-$HOME/.android/sdk}}"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.android/sdk}}"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           SDKMANAGER="$SDK_ROOT/cmdline-tools/22.0/bin/sdkmanager"
           test -x "$SDKMANAGER"
-          yes | "$SDKMANAGER" --install \
+          "$SDKMANAGER" --install \
             "system-images;android-37.0;default;x86_64" \
             "build-tools;36.0.0"
           "$SDK_ROOT/emulator/emulator" -version | tee dist/emulator-version.txt
@@ -515,7 +515,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="\${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           ADB="$SDK_ROOT/platform-tools/adb"
           EMULATOR="$SDK_ROOT/emulator/emulator"
           export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/emulator:$SDK_ROOT/cmdline-tools/22.0/bin:$PATH"
@@ -612,13 +612,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="\${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           TOOLS="$SDK_ROOT/build-tools/36.0.0"
           test -x "$TOOLS/zipalign"
           test -x "$TOOLS/apksigner"
           mkdir -p dist/emulator-test/app dist/emulator-test/androidTest
           unzip -q dist/buddy-control-center-debug.apk -d dist/emulator-test/app
           unzip -q dist/buddy-control-center-androidTest.apk -d dist/emulator-test/androidTest
+          for metadata in dist/emulator-test/app/META-INF dist/emulator-test/androidTest/META-INF; do
+            if [ -d "$metadata" ]; then
+              find "$metadata" -type f \( -iname '*.RSA' -o -iname '*.DSA' -o -iname '*.EC' -o -iname '*.SF' -o -iname 'MANIFEST.MF' \) -delete
+            fi
+          done
           # The app ships ARM64-only PRoot/Tunnel Client binaries. These suites exercise
           # UI and Android Keystore only; they never start Linux, PRoot, Tunnel Client,
           # REA, Bridge, or DroidMCP. Strip native payload only from temporary test copies.
