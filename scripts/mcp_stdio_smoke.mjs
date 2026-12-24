@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
@@ -16,6 +18,9 @@ if (mode === "bridge") {
   if (mode === "droidmcp-missing-buddy") env.DROIDMCP_BUDDY_WORK_ROOT = buddyRoot || "/tmp/buddy-droidmcp-missing-workspace";
   else if (buddyRoot) env.DROIDMCP_BUDDY_WORK_ROOT = buddyRoot;
 }
+
+const largeFixture = mode === "bridge" ? null : path.join(root, "large-smoke.txt");
+if (largeFixture) fs.writeFileSync(largeFixture, Buffer.alloc(300 * 1024, 0x61));
 
 const child = spawn(process.execPath, [script], { env, stdio: ["pipe", "pipe", "pipe"] });
 let stderr = "";
@@ -181,6 +186,14 @@ try {
     const byteRange = textJson(await request(35, "tools/call", { name: "read_file", arguments: { path: "smoke.txt", offset: 0, length: 8 } }));
     assert.ok(byteRange.content.includes("buddy-sm"), "DroidMCP byte-range read failed");
     assert.equal(byteRange.bytes, 8);
+    const largeByteRange = textJson(await request(41, "tools/call", { name: "read_file", arguments: { path: "large-smoke.txt", offset: 0, length: 8 } }));
+    assert.equal(largeByteRange.content, "aaaaaaaa", "DroidMCP did not honor bounded reads on a large file");
+    assert.equal(largeByteRange.bytes, 8);
+    assert.equal(largeByteRange.totalBytes, 300 * 1024);
+    const largeFullRead = textJson(await request(42, "tools/call", { name: "read_file", arguments: { path: "large-smoke.txt" } }));
+    assert.equal(largeFullRead.ok, false, "DroidMCP allowed an unbounded large file read");
+    const largeLineRead = textJson(await request(43, "tools/call", { name: "read_file_lines", arguments: { path: "large-smoke.txt", start: 1 } }));
+    assert.equal(largeLineRead.ok, false, "DroidMCP allowed an oversized line read");
     const lineRange = textJson(await request(36, "tools/call", { name: "read_file_lines", arguments: { path: "smoke.txt", start: 1, end: 1 } }));
     assert.ok(lineRange.content.includes("buddy-smoke-ok"), "DroidMCP line-range read failed");
     const metadata = textJson(await request(37, "tools/call", { name: "stat", arguments: { path: "smoke.txt" } }));
@@ -201,5 +214,8 @@ try {
     child.kill("SIGTERM");
     const result = await Promise.race([exited, new Promise(resolve => setTimeout(() => resolve(null), 1500))]);
     if (result === null) child.kill("SIGKILL");
+  }
+  if (largeFixture) {
+    try { fs.rmSync(largeFixture, { force: true }); } catch { /* Temporary fixture cleanup is best effort. */ }
   }
 }
