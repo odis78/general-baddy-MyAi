@@ -639,12 +639,15 @@ jobs:
           "$TOOLS/zipalign" -c -v 4 "$RUNNER_TEMP/buddy-emulator-aligned.apk"
           "$TOOLS/zipalign" -c -v 4 "$RUNNER_TEMP/buddy-androidTest-aligned.apk"
           python3 - <<'PY'
+          import os
           from zipfile import ZipFile, ZIP_STORED
-          for path in ("$RUNNER_TEMP/buddy-emulator-aligned.apk", "$RUNNER_TEMP/buddy-androidTest-aligned.apk"):
+          root = os.environ["RUNNER_TEMP"]
+          for name in ("buddy-emulator-aligned.apk", "buddy-androidTest-aligned.apk"):
+              path = os.path.join(root, name)
               with ZipFile(path) as apk:
                   entry = apk.getinfo("resources.arsc")
                   assert entry.compress_type == ZIP_STORED, f"{path}: resources.arsc must be stored uncompressed"
-                  print(f"{path}: resources.arsc=STORED size={entry.file_size}")
+                  print(f"{name}: resources.arsc=STORED size={entry.file_size}")
           PY
           "$TOOLS/apksigner" sign --ks dist/emulator-test.keystore --ks-key-alias buddy-emulator-test \
             --ks-pass pass:android --key-pass pass:android --out dist/buddy-control-center-emulator.apk \
