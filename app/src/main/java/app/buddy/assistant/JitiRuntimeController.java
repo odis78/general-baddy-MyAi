@@ -266,9 +266,10 @@ public final class JitiRuntimeController {
         }
 
         // REA preparation installs the pinned Node.js runtime used by both helper servers.
-        // Prepare Bridge/DroidMCP only after that prerequisite, while keeping the main Buddy
-        // tunnel independent and already started if optional REA setup fails.
+        // Prepare the pinned Node.js prerequisite independently of optional REA readiness.
+        // This also covers REA-disabled or legacy-conflict cases.
         try {
+            ReaRuntimeInstaller.ensureHelperNodeRuntime(app);
             ReaRuntimeInstaller.ensureHelperServers(app);
         } catch (Exception helperError) {
             record("rea-bridge", ComponentStatus.ERROR, 0,
