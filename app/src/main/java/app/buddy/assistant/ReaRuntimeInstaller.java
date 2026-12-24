@@ -433,7 +433,7 @@ final class ReaRuntimeInstaller {
     static String buildHelperNodeInstallCommand() {
         return "set -eu; "
                 + "current=\"$(node --version 2>/dev/null || true)\"; "
-                + "if [ \"$current\" != \"" + NODE_VERSION + "\" ]; then "
+                + "if [ \"$current\" != \"" + NODE_VERSION + "\" ] || ! command -v git >/dev/null 2>&1; then "
                 + "apk add --no-cache nodejs-current=" + NODE_APK_VERSION + " git"
                 + " >/tmp/buddy-node-install.log 2>&1 "
                 + "|| { apk update >>/tmp/buddy-node-install.log 2>&1 "
