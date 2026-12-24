@@ -432,18 +432,18 @@ final class ReaRuntimeInstaller {
     /** Package-manager fallback is bounded to the pinned Node.js package only. */
     static String buildHelperNodeInstallCommand() {
         return "set -eu; "
-                + "current=\\"$(node --version 2>/dev/null || true)\\"; "
-                + "if [ \\"$current\\" != \\"" + NODE_VERSION + "\\" ]; then "
+                + "current=\"$(node --version 2>/dev/null || true)\"; "
+                + "if [ \"$current\" != \"" + NODE_VERSION + "\" ]; then "
                 + "apk add --no-cache nodejs-current=" + NODE_APK_VERSION + " git"
                 + " >/tmp/buddy-node-install.log 2>&1 "
                 + "|| { apk update >>/tmp/buddy-node-install.log 2>&1 "
                 + "|| { tail -n 40 /tmp/buddy-node-install.log; exit 1; }; "
-                + "apk add --no-cache nodejs-current=" + NODE_APK_VERSION
+                + "apk add --no-cache nodejs-current=" + NODE_APK_VERSION + " git"
                 + " >>/tmp/buddy-node-install.log 2>&1 "
                 + "|| { tail -n 40 /tmp/buddy-node-install.log; exit 1; }; }; fi; "
                 + "command -v git >/dev/null; "
-                + "actual_node=\\"$(node --version)\\"; "
-                + "test \\"$actual_node\\" = \\"" + NODE_VERSION + "\\"; "
+                + "actual_node=\"$(node --version)\"; "
+                + "test \"$actual_node\" = \"" + NODE_VERSION + "\"; "
                 + "printf '%s\\\\n' 'HELPER_RUNTIME_READY=" + NODE_VERSION + "'";
     }
 
