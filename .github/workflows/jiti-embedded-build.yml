@@ -591,21 +591,38 @@ jobs:
                   try:
                       state = subprocess.run([adb, "get-state"], capture_output=True,
                                              text=True, timeout=5, check=False)
-                      services = subprocess.run(
-                          [adb, "shell", "sh", "-c",
-                           "cmd package list packages >/dev/null 2>&1 && "
-                           "settings get global window_animation_scale >/dev/null 2>&1"],
-                          capture_output=True, text=True, timeout=10, check=False)
+                      probes = {}
+                      for name, command in (
+                          ("package_list", ["shell", "cmd", "package", "list", "packages"]),
+                          ("settings", ["shell", "settings", "get", "global", "window_animation_scale"]),
+                          ("android_pm_path", ["shell", "pm", "path", "android"]),
+                      ):
+                          try:
+                              result = subprocess.run([adb, *command], capture_output=True,
+                                                      text=True, timeout=10, check=False)
+                              probes[name] = {
+                                  "rc": result.returncode,
+                                  "stdout": result.stdout[-500:],
+                                  "stderr": result.stderr[-500:],
+                              }
+                          except subprocess.TimeoutExpired as exc:
+                              probes[name] = {
+                                  "rc": "timeout",
+                                  "stdout": str(exc.stdout or "")[-500:],
+                                  "stderr": str(exc.stderr or "")[-500:],
+                              }
+                      package_ok = probes["package_list"]["rc"] == 0
+                      settings_ok = probes["settings"]["rc"] == 0
                       last = (f"adb_state={state.stdout.strip()!r} "
                               f"state_rc={state.returncode}; "
-                              f"service_probe_rc={services.returncode}; "
-                              f"service_stdout={services.stdout[-500:]!r}; "
-                              f"service_stderr={services.stderr[-500:]!r}")
-                      output.write(last + "\\n")
+                              f"package_list={probes['package_list']!r}; "
+                              f"settings={probes['settings']!r}; "
+                              f"android_pm_path={probes['android_pm_path']!r}")
+                      output.write(last + "\\\\n")
                       output.flush()
-                      if state.returncode == 0 and state.stdout.strip() == "device" and services.returncode == 0:
+                      if state.returncode == 0 and state.stdout.strip() == "device" and package_ok and settings_ok:
                           ready = True
-                          output.write("ANDROID_SERVICES_READY=1\\n")
+                          output.write("ANDROID_SERVICES_READY=1\\\\n")
                           break
                   except subprocess.TimeoutExpired as exc:
                       last = f"probe timeout: {exc}"
