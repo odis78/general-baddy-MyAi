@@ -103,7 +103,7 @@ jobs:
           installer = Path("app/src/main/java/app/buddy/assistant/ReaRuntimeInstaller.java").read_text()
           assert 'ReaRuntimeInstaller.ensureHelperNodeRuntime(app);' in source, "Bridge/DroidMCP must verify their pinned Node.js prerequisite independently of REA"
           assert 'static String buildHelperNodeInstallCommand()' in installer
-          assert 'nodejs-current=' in installer and 'HELPER_RUNTIME_READY=' in installer and 'command -v git' in installer
+          assert 'nodejs-current=' in installer and 'HELPER_RUNTIME_READY=' in installer and 'command -v git' in installer and '|| ! command -v git' in installer
           assert 'while [ \\"$attempt\\" -le 3 ]' in installer, "Alpine update retry must be bounded"
           assert 'apk search -x' in installer, "stale-index fallback must verify package availability"
           assert 'NODE_APK_VERSION = "26.13.1-r0"' in installer and 'nodejs-current=" + NODE_APK_VERSION' in installer, "Node.js package must remain pinned"
