@@ -531,7 +531,6 @@ jobs:
             "$ADB" devices -l > dist/adb-devices.txt 2>&1 || true
             "$ADB" shell getprop ro.build.version.sdk > dist/android-api.txt 2>&1 || true
             "$ADB" shell getprop ro.product.cpu.abilist > dist/android-abilist.txt 2>&1 || true
-            kill "$EMULATOR_PID" 2>/dev/null || true
           }
           trap cleanup EXIT
           DEVICE_READY=0
