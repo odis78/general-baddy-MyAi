@@ -155,6 +155,7 @@ function send(message) { process.stdout.write(JSON.stringify(message) + '\n'); }
 function handle(msg) {
   if (!msg || typeof msg !== 'object') return;
   if (msg.method === 'notifications/initialized' || msg.method?.startsWith('notifications/')) return;
+  if (msg.method === 'server/discover') return send({ jsonrpc: '2.0', id: msg.id, result: { resultType: 'complete', supportedVersions: ['2026-07-28'], capabilities: { tools: {} }, _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'buddy-bridge', version: VERSION } } } });
   if (msg.method === 'initialize') return send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: msg.params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'buddy-bridge', version: VERSION } } });
   if (msg.method === 'ping') return send({ jsonrpc: '2.0', id: msg.id, result: {} });
   if (msg.method === 'tools/list') return send({ jsonrpc: '2.0', id: msg.id, result: { tools: TOOLS } });
