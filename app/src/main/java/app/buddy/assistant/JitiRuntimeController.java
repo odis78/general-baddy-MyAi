@@ -117,7 +117,7 @@ public final class JitiRuntimeController {
         desiredRunning = true;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
         clearProfileDesiredOverrides();
-        submit(listener, () -> startAllSequence(listener));
+        submit(listener, () -> runStartSequence(listener));
     }
 
     public void restartAll(Listener listener, boolean userConfirmed) {
@@ -223,7 +223,23 @@ public final class JitiRuntimeController {
         desiredRunning = true;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
         clearProfileDesiredOverrides();
-        return startAllSequence(listener);
+        return runStartSequence(listener);
+    }
+
+    private boolean runStartSequence(Listener listener) throws Exception {
+        event("system", "START_SEQUENCE_BEGIN", "Unified infrastructure startup requested");
+        boolean ready = false;
+        try {
+            ready = startAllSequence(listener);
+            return ready;
+        } catch (Exception error) {
+            event("system", "START_SEQUENCE_FAILED", safe(error));
+            throw error;
+        } finally {
+            event("system", ready ? "START_SEQUENCE_FINISHED" : "START_SEQUENCE_FAILED",
+                    ready ? "All required readiness contracts passed"
+                            : "Sequence ended without full readiness; inspect stage and component evidence");
+        }
     }
 
     /**
@@ -233,17 +249,21 @@ public final class JitiRuntimeController {
      * restart only when its configured channel set differs from the desired set.
      */
     private boolean startAllSequence(Listener listener) throws Exception {
+        stage(listener, "buddy-mcp", "Проверка живого Buddy MCP и Accessibility host");
         requireBuddyMcp();
+        stage(listener, "control-plane-key", "Проверка Control Plane API Key");
         requireControlPlaneKey();
-        progress(listener, "Проверка Buddy Linux и подготовка внутренних MCP-компонентов");
+        stage(listener, "buddy-linux", "Проверка и подготовка Buddy Linux / Alpine / PRoot");
         Linux.install(app);
         if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
 
         // The primary Buddy connection must not wait for REA downloads, DNS, or source recovery.
+        stage(listener, "buddy-tunnel", "Запуск основного Buddy Tunnel и ожидание полного health / delivery readiness");
         boolean allReady = startProfile("buddy-tunnel", listener);
         if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
         // Preserve the audited startup order: main Buddy tunnel, REA runtime,
         // pinned shared Node.js/helper payloads, Bridge, then DroidMCP.
+        stage(listener, "rea-android", "Проверка REA 6.5.0 runtime и live-каталога 207 tools / 6 prompts");
         boolean reaReady = false;
         boolean reaEnabled = app.getSharedPreferences("runtime", Context.MODE_PRIVATE)
                 .getBoolean("rea_enabled", true);
@@ -279,11 +299,7 @@ public final class JitiRuntimeController {
         boolean helpersReady = true;
         String helperFailureDetail = null;
         try {
-            record("rea-bridge", ComponentStatus.STARTING, 0,
-                    "Preparing shared pinned Node.js runtime and Bridge/DroidMCP payloads");
-            record("droidmcp", ComponentStatus.STARTING, 0,
-                    "Preparing shared pinned Node.js runtime and Bridge/DroidMCP payloads");
-            progress(listener, "Подготовка Node.js и проверка Bridge 0.1.3 / DroidMCP 0.4.0");
+            stage(listener, "helper-runtime", "Подготовка общего pinned Node.js runtime и проверка payload Bridge / DroidMCP");
             ReaRuntimeInstaller.ensureHelperNodeRuntime(app);
             ReaRuntimeInstaller.ensureHelperServers(app);
             event("system", "HELPER_RUNTIME_READY",
@@ -292,8 +308,6 @@ public final class JitiRuntimeController {
             helpersReady = false;
             allReady = false;
             helperFailureDetail = "Внутренние Bridge/DroidMCP компоненты не подготовлены: " + safe(helperError);
-            record("rea-bridge", ComponentStatus.ERROR, 0, helperFailureDetail);
-            record("droidmcp", ComponentStatus.ERROR, 0, helperFailureDetail);
             event("system", "HELPER_RUNTIME_FAILED",
                     "Bridge and DroidMCP launches withheld because their shared prerequisite failed");
         }
@@ -303,7 +317,7 @@ public final class JitiRuntimeController {
         // Attach the verified optional REA channel before the helper MCP profiles.
         // startProfile retains the existing identity-checked, single-process reconciliation.
         if (reaReady) {
-            progress(listener, "Подключение проверенного REA 6.5.0 к основному Buddy tunnel");
+            stage(listener, "buddy-tunnel", "Подключение проверенного REA 6.5.0 к основному Buddy tunnel");
             allReady &= startProfile("buddy-tunnel", listener);
         } else if (reaEnabled) {
             event("rea-android", "OPTIONAL_CHANNEL",
@@ -311,19 +325,31 @@ public final class JitiRuntimeController {
         }
 
         if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
+        String droidBlockedDetail = null;
         if (helpersReady) {
-            progress(listener, "Запуск REA Bridge и проверка 6 MCP-инструментов");
-            allReady &= startProfile("rea-bridge", listener);
+            stage(listener, "rea-bridge", "Запуск REA Bridge 0.1.3 и проверка 6 MCP-инструментов");
+            boolean bridgeReady = startProfile("rea-bridge", listener);
+            allReady &= bridgeReady;
             if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
-            progress(listener, "Запуск DroidMCP и проверка 7 MCP-инструментов / двух корневых каталогов");
-            allReady &= startProfile("droidmcp", listener);
+            if (bridgeReady) {
+                stage(listener, "droidmcp", "Запуск DroidMCP 0.4.0 и проверка 7 MCP-инструментов / двух корневых каталогов");
+                allReady &= startProfile("droidmcp", listener);
+            } else {
+                droidBlockedDetail = "DroidMCP launch withheld: preceding REA Bridge did not confirm full readiness";
+                allReady = false;
+                event("droidmcp", "DEPENDENCY_BLOCKED", droidBlockedDetail);
+            }
         }
 
+        stage(listener, "final-audit", "Финальная read-only проверка всех компонентов и подтверждённых контрактов");
         checkAllInternal();
-        // Keep the stage-specific prerequisite errors visible after the general snapshot refresh.
+        // Keep prerequisite failures visible without overwriting an already healthy independent process.
         if (!helpersReady) {
-            record("rea-bridge", ComponentStatus.ERROR, 0, helperFailureDetail);
-            record("droidmcp", ComponentStatus.ERROR, 0, helperFailureDetail);
+            recordBlockedIfNotReady("rea-bridge", helperFailureDetail);
+            recordBlockedIfNotReady("droidmcp", helperFailureDetail);
+        }
+        if (droidBlockedDetail != null) {
+            recordBlockedIfNotReady("droidmcp", droidBlockedDetail);
         }
         if (reaFailureDetail != null) {
             record("rea-android", ComponentStatus.ERROR, 0, reaFailureDetail);
@@ -944,6 +970,18 @@ public final class JitiRuntimeController {
 
     private void event(String id, String type, String message) {
         store.append(new DiagnosticEvent(System.currentTimeMillis(), id, type, SecretRedactor.redact(message)));
+    }
+
+    private void stage(Listener listener, String componentId, String message) {
+        event(componentId, "START_STAGE", message);
+        progress(listener, message);
+    }
+
+    private void recordBlockedIfNotReady(String id, String detail) {
+        RuntimeSnapshot snapshot = store.snapshot(id);
+        if (snapshot == null || snapshot.status != ComponentStatus.READY) {
+            record(id, ComponentStatus.BLOCKED, snapshot == null ? 0 : snapshot.pid, detail);
+        }
     }
 
     private void progress(Listener listener, String message) {
