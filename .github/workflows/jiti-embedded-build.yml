@@ -60,6 +60,20 @@ jobs:
           grep -F 'requireBuddyMcp();' app/src/main/java/app/buddy/assistant/JitiRuntimeController.java
           grep -F 'requireControlPlaneKey();' app/src/main/java/app/buddy/assistant/JitiRuntimeController.java
           grep -F 'RuntimeBinaryLocator.locate(app);' app/src/main/java/app/buddy/assistant/JitiRuntimeController.java
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          locator = Path("app/src/main/java/app/buddy/assistant/RuntimeBinaryLocator.java").read_text()
+          workflow = Path(".github/workflows/jiti-embedded-build.yml").read_text()
+          pinned = re.search(r'EXPECTED_SHA256 = "([0-9a-f]{64})"', locator)
+          android_build = re.search(r"echo '([0-9a-f]{64})  dist/tunnel-client-android-arm64' \\| sha256sum --check", workflow)
+          apk_stage = workflow.split("  android-apk:", 1)[1]
+          staged = re.search(r"echo '([0-9a-f]{64})  dist/tunnel-client-runtime' \\| sha256sum --check", apk_stage)
+          embedded = re.search(r"sha256sum dist/apk-tunnel-client \\| grep -F '([0-9a-f]{64})'", workflow)
+          values = [match.group(1) if match else None for match in (pinned, android_build, staged, embedded)]
+          assert all(values) and len(set(values)) == 1, f"Android Tunnel Client SHA-256 pin drift: {values}"
+          print("ANDROID_TUNNEL_CLIENT_PIN_CONSISTENCY=PASS")
+          PY
           grep -F 'SKIPPED: legacy unauthenticated 401 challenge' app/src/main/java/app/buddy/assistant/BuddyRuntimeAdapter.java
           test -f app/src/test/java/app/buddy/assistant/BuddyRuntimeAdapterTest.java
           grep -F 'boundsDiagnosticOutputAndMarksTruncation' app/src/test/java/app/buddy/assistant/BuddyRuntimeAdapterTest.java
