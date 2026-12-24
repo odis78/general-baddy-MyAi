@@ -1,6 +1,7 @@
 package app.buddy.assistant;
 
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
 
 import android.view.View;
 import android.view.ViewGroup;
@@ -11,10 +12,18 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.core.app.ActivityScenario;
 
 import org.junit.Test;
+
+import java.util.Arrays;
 import org.junit.runner.RunWith;
 
 @RunWith(AndroidJUnit4.class)
 public final class JitiControlCenterActivityTest {
+    @Test
+    public void unifiedStartupKeepsBridgeBeforeDroidMcp() {
+        assertEquals(Arrays.asList("rea-bridge", "droidmcp"),
+                JitiRuntimeController.unifiedHelperLaunchOrder());
+    }
+
     @Test
     public void rendersCoreControlCenterSectionsAndActions() {
         try (ActivityScenario<JitiControlCenterActivity> scenario =
