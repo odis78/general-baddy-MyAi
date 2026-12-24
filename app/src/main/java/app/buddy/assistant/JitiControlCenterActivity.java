@@ -132,9 +132,10 @@ public final class JitiControlCenterActivity extends Screen {
         checkButton = button("Проверить всё");
         checkButton.setOnClickListener(v -> checkAll());
         controls.addView(checkButton, matchWrap());
-        startButton = button("Запустить всё");
+        startButton = button("Запустить всю инфраструктуру");
         startButton.setOnClickListener(v -> startAll());
         controls.addView(startButton, matchWrap());
+        addTop(controls, text("Единый автоматический сценарий: Buddy Linux/PRoot → Buddy main → REA channel → Bridge → DroidMCP → live-проверка → фоновый мониторинг. Остальные ручные команды сохранены для обслуживания.", 11, MUTED, false), 6);
         restartButton = button("Перезапустить всё");
         restartButton.setOnClickListener(v -> confirmRestartAll());
         controls.addView(restartButton, matchWrap());
@@ -253,7 +254,7 @@ public final class JitiControlCenterActivity extends Screen {
     private void startAll() {
         new AlertDialog.Builder(this)
                 .setTitle("Запустить инфраструктуру Buddy?")
-                .setMessage("Будут подготовлены Buddy Linux/PRoot и внутренние MCP-компоненты, затем запущены только три фиксированных Tunnel Client профиля: Buddy main, REA Bridge и DroidMCP. REA 6.5.0 подключается как канал rea внутри Buddy main, не как четвёртый туннель. Перед запуском проверяются Buddy MCP и Control Plane API Key.")
+                .setMessage("Единый запуск выполнит безопасную последовательность: проверка Buddy MCP и Control Plane API Key → подготовка Buddy Linux/PRoot → Buddy main → подготовка и подключение REA 6.5.0 как канала rea внутри Buddy main → подготовка Node.js и MCP-серверов → Bridge → DroidMCP → итоговая live-проверка. REA не является четвёртым туннелем. Существующие ручные команды остаются доступны.")
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Запустить", (dialog, which) ->
                         runControllerAction("start", (controller, listener) -> controller.startAll(listener)))

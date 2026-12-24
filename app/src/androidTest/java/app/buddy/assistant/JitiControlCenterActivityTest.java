@@ -23,7 +23,8 @@ public final class JitiControlCenterActivityTest {
                 assertContains(visibleTreeText, "JITI CONTROL CENTER");
                 assertContains(visibleTreeText, "Управление системой");
                 assertContains(visibleTreeText, "Проверить всё");
-                assertContains(visibleTreeText, "Запустить всё");
+                assertContains(visibleTreeText, "Запустить всю инфраструктуру");
+                assertContains(visibleTreeText, "Единый автоматический сценарий");
                 assertContains(visibleTreeText, "Перезапустить всё");
                 assertContains(visibleTreeText, "Остановить всё");
                 assertContains(visibleTreeText, "Запустить Buddy");
