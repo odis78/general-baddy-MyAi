@@ -666,10 +666,10 @@ public final class JitiRuntimeController {
                 File buddyHealth = new File(app.getFilesDir(), "runtime/tunnel-client/health.url");
                 if (RuntimeHealthProbe.isReaChannelReady(buddyHealth, 207)) {
                     record("rea-android", ComponentStatus.READY, 0,
-                            "Pinned REA 6.5.0 local 207-tool/6-prompt probe passed; current REA stdio generation completed initialize, full tools/list and an accepted tools/call response");
+                            "Pinned REA 207-tool/6-prompt local probe passed (REA 6.5.0); current REA stdio generation completed initialize, full tools/list and an accepted tools/call response");
                 } else {
                     record("rea-android", ComponentStatus.AVAILABLE, 0,
-                            "Pinned REA 6.5.0 local 207-tool/6-prompt probe passed; independent current-generation REA tools/call delivery proof is not yet complete or fresh");
+                            "Pinned REA 207-tool/6-prompt local probe passed (REA 6.5.0); independent current-generation REA tools/call delivery proof is not yet complete or fresh");
                 }
             } else {
                 record("rea-android", ComponentStatus.NOT_READY, 0,
