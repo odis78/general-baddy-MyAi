@@ -237,14 +237,6 @@ public final class JitiRuntimeController {
         requireControlPlaneKey();
         progress(listener, "Проверка Buddy Linux и подготовка внутренних MCP-компонентов");
         Linux.install(app);
-        try {
-            ReaRuntimeInstaller.ensureHelperServers(app);
-        } catch (Exception helperError) {
-            record("rea-bridge", ComponentStatus.ERROR, 0,
-                    "Внутренние Bridge/DroidMCP компоненты не подготовлены: " + safe(helperError));
-            record("droidmcp", ComponentStatus.ERROR, 0,
-                    "Внутренние Bridge/DroidMCP компоненты не подготовлены: " + safe(helperError));
-        }
         if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
 
         // The primary Buddy connection must not wait for REA downloads, DNS, or source recovery.
@@ -271,6 +263,18 @@ public final class JitiRuntimeController {
                 record("rea-android", ComponentStatus.ERROR, 0,
                         "REA channel unavailable; Buddy main tunnel remains independent: " + safe(reaError));
             }
+        }
+
+        // REA preparation installs the pinned Node.js runtime used by both helper servers.
+        // Prepare Bridge/DroidMCP only after that prerequisite, while keeping the main Buddy
+        // tunnel independent and already started if optional REA setup fails.
+        try {
+            ReaRuntimeInstaller.ensureHelperServers(app);
+        } catch (Exception helperError) {
+            record("rea-bridge", ComponentStatus.ERROR, 0,
+                    "Внутренние Bridge/DroidMCP компоненты не подготовлены: " + safe(helperError));
+            record("droidmcp", ComponentStatus.ERROR, 0,
+                    "Внутренние Bridge/DroidMCP компоненты не подготовлены: " + safe(helperError));
         }
 
         if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
