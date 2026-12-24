@@ -7,6 +7,7 @@ on:
       - feature/jiti-tunnel-stability-20261213
       - feature/jiti-tunnels-recovery-20261214
       - feature/buddy-2.7.6-safe-controls
+      - fix/jiti-readiness-panel-20261225
   workflow_dispatch:
 
 permissions:
@@ -95,7 +96,9 @@ jobs:
           assert main_start < rea_install < helper_node < helper_install, "the main tunnel must start first; the pinned helper Node.js prerequisite must be verified before Bridge/DroidMCP installation"
           assert 'RecoveryPolicy.ErrorClass.PROCESS_MISSING' in source, "missing profiles must be eligible for bounded recovery"
           assert 'private boolean startAllInline(Listener listener) throws Exception' in source
-          assert 'return startAllSequence(listener);' in source, "start and restart must share one lifecycle sequence"
+          assert 'return runStartSequence(listener);' in source and 'ready = startAllSequence(listener);' in source, "start and restart must share one lifecycle sequence"
+          assert 'boolean bridgeReady = startProfile("rea-bridge", listener);' in source and 'if (bridgeReady)' in source, "DroidMCP must wait for Bridge readiness"
+          assert 'recordBlockedIfNotReady("droidmcp"' in source, "dependent DroidMCP failure must remain visible without overwriting a healthy process"
           assert 'Pinned REA 207-tool/6-prompt local probe passed' in source
           assert 'RuntimeHealthProbe.isReaChannelReady' in source, "REA READY must require channel-specific remote evidence"
           assert 'record("rea-android", ComponentStatus.READY' in source, "REA READY writer must be guarded by independent channel evidence"
@@ -135,6 +138,7 @@ jobs:
               assert callback in activity, f"JITI UI action is no longer wired: {callback}"
           assert 'startButton = button("Единый запуск всего контура")' in activity, "unified whole-contour launch button missing"
           assert 'startButton.setEnabled(currentController() != null && !buddyOperationInFlight)' in activity, "first-time unified setup must not depend on stale runtime snapshots"
+          assert 'refreshLaunchProgress();' in activity and 'buddyOperationInFlight ? 1_000L : UI_REFRESH_MS' in activity, "unified startup panel must refresh from EventStore during active operations"
           # MonitorService owns only monitoring lifecycle; controller owns process lifecycle.
           for forbidden in (
               "RuntimeProcessLauncher", "startProfile(", "stopProfile(",

@@ -24,6 +24,8 @@ public final class JitiControlCenterActivityTest {
                 String visibleTreeText = collectText(activity.getWindow().getDecorView());
                 assertContains(visibleTreeText, "JITI CONTROL CENTER");
                 assertContains(visibleTreeText, "Управление системой");
+                assertContains(visibleTreeText, "Ход единого запуска");
+                assertContains(visibleTreeText, "Единый запуск ещё не выполнялся.");
                 assertContains(visibleTreeText, "Проверить всё");
                 assertContains(visibleTreeText, "Единый запуск всего контура");
                 assertContains(visibleTreeText, "Перезапустить всё");
