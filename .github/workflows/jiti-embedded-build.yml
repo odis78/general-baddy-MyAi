@@ -618,11 +618,11 @@ jobs:
                               f"package_list={probes['package_list']!r}; "
                               f"settings={probes['settings']!r}; "
                               f"android_pm_path={probes['android_pm_path']!r}")
-                      output.write(last + "\\\\n")
+                      output.write(last + "\\n")
                       output.flush()
                       if state.returncode == 0 and state.stdout.strip() == "device" and package_ok and settings_ok:
                           ready = True
-                          output.write("ANDROID_SERVICES_READY=1\\\\n")
+                          output.write("ANDROID_SERVICES_READY=1\\n")
                           break
                   except subprocess.TimeoutExpired as exc:
                       last = f"probe timeout: {exc}"
