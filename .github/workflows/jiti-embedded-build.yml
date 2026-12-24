@@ -138,6 +138,7 @@ jobs:
               assert callback in activity, f"JITI UI action is no longer wired: {callback}"
           assert 'startButton = button("Единый запуск всего контура")' in activity, "unified whole-contour launch button missing"
           assert 'startButton.setEnabled(currentController() != null && !buddyOperationInFlight)' in activity, "first-time unified setup must not depend on stale runtime snapshots"
+          assert 'refreshLaunchProgress();' in activity and 'buddyOperationInFlight ? 1_000L : UI_REFRESH_MS' in activity, "unified startup panel must refresh from EventStore during active operations"
           # MonitorService owns only monitoring lifecycle; controller owns process lifecycle.
           for forbidden in (
               "RuntimeProcessLauncher", "startProfile(", "stopProfile(",
