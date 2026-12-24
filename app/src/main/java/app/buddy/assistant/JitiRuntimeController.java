@@ -266,15 +266,23 @@ public final class JitiRuntimeController {
         }
 
         // Prepare the pinned Node.js prerequisite independently of optional REA readiness.
-        // This also covers REA-disabled or legacy-conflict cases.
+        // Bridge and DroidMCP both depend on this exact helper payload; never attempt either
+        // process launch after a failed prerequisite installation or verification.
+        boolean helpersReady = true;
         try {
+            progress(listener, "Подготовка Node.js и проверка Bridge 0.1.3 / DroidMCP 0.4.0");
             ReaRuntimeInstaller.ensureHelperNodeRuntime(app);
             ReaRuntimeInstaller.ensureHelperServers(app);
+            event("system", "HELPER_RUNTIME_READY",
+                    "Pinned Node.js and both helper MCP payloads passed installation and integrity checks");
         } catch (Exception helperError) {
-            record("rea-bridge", ComponentStatus.ERROR, 0,
-                    "Внутренние Bridge/DroidMCP компоненты не подготовлены: " + safe(helperError));
-            record("droidmcp", ComponentStatus.ERROR, 0,
-                    "Внутренние Bridge/DroidMCP компоненты не подготовлены: " + safe(helperError));
+            helpersReady = false;
+            allReady = false;
+            String detail = "Внутренние Bridge/DroidMCP компоненты не подготовлены: " + safe(helperError);
+            record("rea-bridge", ComponentStatus.ERROR, 0, detail);
+            record("droidmcp", ComponentStatus.ERROR, 0, detail);
+            event("system", "HELPER_RUNTIME_FAILED",
+                    "Bridge and DroidMCP launches withheld because their shared prerequisite failed");
         }
 
         if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
@@ -291,9 +299,13 @@ public final class JitiRuntimeController {
         }
 
         if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
-        allReady &= startProfile("rea-bridge", listener);
-        if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
-        allReady &= startProfile("droidmcp", listener);
+        if (helpersReady) {
+            progress(listener, "Запуск REA Bridge и проверка 6 MCP-инструментов");
+            allReady &= startProfile("rea-bridge", listener);
+            if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
+            progress(listener, "Запуск DroidMCP и проверка 7 MCP-инструментов / двух корневых каталогов");
+            allReady &= startProfile("droidmcp", listener);
+        }
         checkAllInternal();
         if (reaEnabled) {
             RuntimeSnapshot reaSnapshot = store.snapshot("rea-android");
@@ -666,7 +678,7 @@ public final class JitiRuntimeController {
         File buddyConfig = new File(app.getFilesDir(), "runtime/tunnel-client/buddy-myai.yaml");
         boolean activeReaChannel = profileHasReaChannel(buddyConfig);
         checkProfileState("rea-bridge", "bridge-tunnel", "stdio-mcp.yaml", 6);
-        checkProfileState("droidmcp", "droidmcp-tunnel", "stdio-mcp.yaml", 5);
+        checkProfileState("droidmcp", "droidmcp-tunnel", "stdio-mcp.yaml", 7);
         // Judge the running tunnel by the channel actually written into its active profile,
         // not by whether this Android process has already cached REA installer verification.
         // Do not make the main Buddy tunnel depend on the optional REA catalog.
