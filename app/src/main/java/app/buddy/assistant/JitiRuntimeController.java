@@ -265,7 +265,6 @@ public final class JitiRuntimeController {
             }
         }
 
-        // REA preparation installs the pinned Node.js runtime used by both helper servers.
         // Prepare the pinned Node.js prerequisite independently of optional REA readiness.
         // This also covers REA-disabled or legacy-conflict cases.
         try {
