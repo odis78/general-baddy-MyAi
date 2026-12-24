@@ -416,6 +416,36 @@ final class ReaRuntimeInstaller {
                 + "echo REA_PROBE_READY=1";
     }
 
+    /** Ensure the exact Node.js runtime required by the independent Bridge/DroidMCP helpers. */
+    static synchronized void ensureHelperNodeRuntime(Context context) throws Exception {
+        Context app = context.getApplicationContext();
+        String current = Linux.exec(app, "node --version", 15);
+        if (current.contains(NODE_VERSION) && current.trim().endsWith("[exit 0]")) return;
+
+        String output = Linux.exec(app, buildHelperNodeInstallCommand(), 240);
+        if (!output.contains("HELPER_NODE_READY=" + NODE_VERSION)
+                || !output.trim().endsWith("[exit 0]")) {
+            throw new IOException("Pinned helper Node.js runtime preparation failed: " + tail(output));
+        }
+    }
+
+    /** Package-manager fallback is bounded to the pinned Node.js package only. */
+    static String buildHelperNodeInstallCommand() {
+        return "set -eu; "
+                + "current=\\"$(node --version 2>/dev/null || true)\\"; "
+                + "if [ \\"$current\\" != \\"" + NODE_VERSION + "\\" ]; then "
+                + "apk add --no-cache nodejs-current=" + NODE_APK_VERSION
+                + " >/tmp/buddy-node-install.log 2>&1 "
+                + "|| { apk update >>/tmp/buddy-node-install.log 2>&1 "
+                + "|| { tail -n 40 /tmp/buddy-node-install.log; exit 1; }; "
+                + "apk add --no-cache nodejs-current=" + NODE_APK_VERSION
+                + " >>/tmp/buddy-node-install.log 2>&1 "
+                + "|| { tail -n 40 /tmp/buddy-node-install.log; exit 1; }; }; fi; "
+                + "actual_node=\\"$(node --version)\\"; "
+                + "test \\"$actual_node\\" = \\"" + NODE_VERSION + "\\"; "
+                + "printf '%s\\\\n' 'HELPER_NODE_READY=" + NODE_VERSION + "'";
+    }
+
     static synchronized void ensureHelperServers(Context context) throws Exception {
         Context app = context.getApplicationContext();
         File root = Linux.root(app);
