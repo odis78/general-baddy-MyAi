@@ -269,6 +269,7 @@ public final class JitiRuntimeController {
         // Bridge and DroidMCP both depend on this exact helper payload; never attempt either
         // process launch after a failed prerequisite installation or verification.
         boolean helpersReady = true;
+        String helperFailureDetail = null;
         try {
             progress(listener, "Подготовка Node.js и проверка Bridge 0.1.3 / DroidMCP 0.4.0");
             ReaRuntimeInstaller.ensureHelperNodeRuntime(app);
@@ -278,9 +279,9 @@ public final class JitiRuntimeController {
         } catch (Exception helperError) {
             helpersReady = false;
             allReady = false;
-            String detail = "Внутренние Bridge/DroidMCP компоненты не подготовлены: " + safe(helperError);
-            record("rea-bridge", ComponentStatus.ERROR, 0, detail);
-            record("droidmcp", ComponentStatus.ERROR, 0, detail);
+            helperFailureDetail = "Внутренние Bridge/DroidMCP компоненты не подготовлены: " + safe(helperError);
+            record("rea-bridge", ComponentStatus.ERROR, 0, helperFailureDetail);
+            record("droidmcp", ComponentStatus.ERROR, 0, helperFailureDetail);
             event("system", "HELPER_RUNTIME_FAILED",
                     "Bridge and DroidMCP launches withheld because their shared prerequisite failed");
         }
@@ -307,6 +308,12 @@ public final class JitiRuntimeController {
             allReady &= startProfile("droidmcp", listener);
         }
         checkAllInternal();
+        // The general audit reports the on-disk process state; preserve the more specific
+        // prerequisite failure as the final profile result for this unified-start attempt.
+        if (!helpersReady) {
+            record("rea-bridge", ComponentStatus.ERROR, 0, helperFailureDetail);
+            record("droidmcp", ComponentStatus.ERROR, 0, helperFailureDetail);
+        }
         if (reaEnabled) {
             RuntimeSnapshot reaSnapshot = store.snapshot("rea-android");
             if (reaSnapshot == null || reaSnapshot.status != ComponentStatus.READY) {
