@@ -132,7 +132,7 @@ public final class JitiControlCenterActivity extends Screen {
         checkButton = button("Проверить всё");
         checkButton.setOnClickListener(v -> checkAll());
         controls.addView(checkButton, matchWrap());
-        startButton = button("Запустить всё");
+        startButton = button("Единый запуск всего контура");
         startButton.setOnClickListener(v -> startAll());
         controls.addView(startButton, matchWrap());
         restartButton = button("Перезапустить всё");
@@ -253,7 +253,7 @@ public final class JitiControlCenterActivity extends Screen {
     private void startAll() {
         new AlertDialog.Builder(this)
                 .setTitle("Запустить инфраструктуру Buddy?")
-                .setMessage("Будут подготовлены Buddy Linux/PRoot и внутренние MCP-компоненты, затем запущены только три фиксированных Tunnel Client профиля: Buddy main, REA Bridge и DroidMCP. REA 6.5.0 подключается как канал rea внутри Buddy main, не как четвёртый туннель. Перед запуском проверяются Buddy MCP и Control Plane API Key.")
+                .setMessage("Будут подготовлены Buddy Linux/PRoot и внутренние MCP-компоненты. Затем в фиксированной последовательности запускаются Buddy main, дополнительный канал REA 6.5.0 (если он включён и готов), REA Bridge и DroidMCP. Buddy MCP и сохранённый Control Plane API Key проверяются до запуска. После последовательности автоматически запускается фоновый мониторинг, если Android разрешает уведомления.")
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Запустить", (dialog, which) ->
                         runControllerAction("start", (controller, listener) -> controller.startAll(listener)))
@@ -633,14 +633,16 @@ public final class JitiControlCenterActivity extends Screen {
         if (buddyStartButton != null) buddyStartButton.setEnabled(canStart);
         if (buddyStopButton != null) buddyStopButton.setEnabled(canStop);
         if (buddyRestartButton != null) buddyRestartButton.setEnabled(canStart);
-        if (startButton != null) startButton.setEnabled(canStart);
+        // The unified sequence owns Linux/runtime preparation and performs its own authenticated preflight.
+        // Do not block first-time setup on snapshots that can only be produced by that sequence.
+        if (startButton != null) startButton.setEnabled(currentController() != null && !buddyOperationInFlight);
         if (restartButton != null) restartButton.setEnabled(canStart);
         if (stopButton != null) stopButton.setEnabled(canStop);
         for (Button profileRestart : profileRestartButtons.values()) profileRestart.setEnabled(canStart);
         if (buddyControlStatusView != null) {
             String state = buddyOperationInFlight ? "Операция Buddy уже выполняется."
                     : !binary ? "Pinned Tunnel Client runtime не подтверждён последней SHA-256 проверкой."
-                    : !linux || !mcp || !key ? "Запуск и перезапуск требуют Buddy Linux, authenticated Buddy MCP и сохранённого Control Plane API Key. Безопасная остановка остаётся доступной."
+                    : !linux || !mcp || !key ? "Единый запуск сам подготовит Buddy Linux и runtime. Для него необходимы authenticated Buddy MCP и сохранённый Control Plane API Key; отдельный запуск/перезапуск Buddy требует уже подтверждённый Linux. Безопасная остановка остаётся доступной."
                     : !monitor ? "Запуск профилей доступен. Мониторинг сейчас остановлен; включи его отдельно для периодических проверок и автовосстановления."
                     : "Управление Buddy Tunnel Client доступно. Каждая команда проверяет фиксированный профиль и process identity.";
             buddyControlStatusView.setText(state);
