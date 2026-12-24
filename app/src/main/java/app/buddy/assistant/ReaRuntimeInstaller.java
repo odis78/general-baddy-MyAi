@@ -419,13 +419,13 @@ final class ReaRuntimeInstaller {
     /** Ensure the exact Node.js runtime required by the independent Bridge/DroidMCP helpers. */
     static synchronized void ensureHelperNodeRuntime(Context context) throws Exception {
         Context app = context.getApplicationContext();
-        String current = Linux.exec(app, "node --version", 15);
-        if (current.contains(NODE_VERSION) && current.trim().endsWith("[exit 0]")) return;
+        String current = Linux.exec(app, "node --version && command -v git", 15);
+        if (current.contains(NODE_VERSION) && current.contains("/git") && current.trim().endsWith("[exit 0]")) return;
 
         String output = Linux.exec(app, buildHelperNodeInstallCommand(), 240);
         if (!output.contains("HELPER_NODE_READY=" + NODE_VERSION)
                 || !output.trim().endsWith("[exit 0]")) {
-            throw new IOException("Pinned helper Node.js runtime preparation failed: " + tail(output));
+            throw new IOException("Pinned helper Node.js/Git runtime preparation failed: " + tail(output));
         }
     }
 
@@ -434,16 +434,17 @@ final class ReaRuntimeInstaller {
         return "set -eu; "
                 + "current=\\"$(node --version 2>/dev/null || true)\\"; "
                 + "if [ \\"$current\\" != \\"" + NODE_VERSION + "\\" ]; then "
-                + "apk add --no-cache nodejs-current=" + NODE_APK_VERSION
+                + "apk add --no-cache nodejs-current=" + NODE_APK_VERSION + " git"
                 + " >/tmp/buddy-node-install.log 2>&1 "
                 + "|| { apk update >>/tmp/buddy-node-install.log 2>&1 "
                 + "|| { tail -n 40 /tmp/buddy-node-install.log; exit 1; }; "
                 + "apk add --no-cache nodejs-current=" + NODE_APK_VERSION
                 + " >>/tmp/buddy-node-install.log 2>&1 "
                 + "|| { tail -n 40 /tmp/buddy-node-install.log; exit 1; }; }; fi; "
+                + "command -v git >/dev/null; "
                 + "actual_node=\\"$(node --version)\\"; "
                 + "test \\"$actual_node\\" = \\"" + NODE_VERSION + "\\"; "
-                + "printf '%s\\\\n' 'HELPER_NODE_READY=" + NODE_VERSION + "'";
+                + "printf '%s\\\\n' 'HELPER_RUNTIME_READY=" + NODE_VERSION + "'";
     }
 
     static synchronized void ensureHelperServers(Context context) throws Exception {
