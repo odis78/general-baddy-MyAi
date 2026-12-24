@@ -207,6 +207,12 @@ function send(message) { process.stdout.write(JSON.stringify(message) + "\n"); }
 function handle(message) {
   if (!message || typeof message !== "object") return;
   if (message.method === "notifications/initialized" || message.method?.startsWith("notifications/")) return;
+  if (message.method === "server/discover") return send({ jsonrpc: "2.0", id: message.id, result: {
+    resultType: "complete",
+    supportedVersions: ["2026-07-28"],
+    capabilities: { tools: {} },
+    _meta: { "io.modelcontextprotocol/serverInfo": { name: "droidmcp-filesystem", version: VERSION } }
+  }});
   if (message.method === "initialize") {
     return send({ jsonrpc: "2.0", id: message.id, result: {
       protocolVersion: message.params?.protocolVersion || "2024-11-05",
