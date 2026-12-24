@@ -836,7 +836,9 @@ public final class JitiControlCenterActivity extends Screen {
                     || "START_SEQUENCE_FAILED".equals(event.eventType))) finished = event;
             if (lastFailure == null && ("ERROR".equals(event.eventType)
                     || "BLOCKED".equals(event.eventType) || "NOT_READY".equals(event.eventType)
-                    || "UNAVAILABLE".equals(event.eventType) || "READINESS_TIMEOUT".equals(event.eventType))) {
+                    || "UNAVAILABLE".equals(event.eventType) || "READINESS_TIMEOUT".equals(event.eventType)
+                    || "HELPER_RUNTIME_FAILED".equals(event.eventType)
+                    || "DEPENDENCY_BLOCKED".equals(event.eventType))) {
                 lastFailure = event;
             }
         }
