@@ -311,6 +311,23 @@ final class Account {
     /** When this agent was last looked at (refresh), for refreshIfStale. */
     private long refreshedAt;
 
+    /** Serializes account checks: screen resumes must not start duplicate Linux/agent probes. */
+    private final RefreshGate refreshGate = new RefreshGate();
+
+    static final class RefreshGate {
+        private boolean inFlight;
+
+        synchronized boolean tryStart() {
+            if (inFlight) return false;
+            inFlight = true;
+            return true;
+        }
+
+        synchronized void finish() {
+            inFlight = false;
+        }
+    }
+
     /**
      * refresh, unless it was looked at in the last minute and nothing is under way: what a screen does each time it
      * comes back (each look starts the agent's own program in Buddy's Linux).
@@ -334,14 +351,14 @@ final class Account {
     /** Works out where things stand: installed? signed in? */
     void refresh(Context c) {
         app = c.getApplicationContext();
-        if (busy()) return;
+        if (busy() || !refreshGate.tryStart()) return;
         refreshedAt = android.os.SystemClock.elapsedRealtime();
         final Context app = c.getApplicationContext();
         final long then;
         synchronized (this) {
             then = epoch;
         }
-        new Thread(() -> {
+        final Thread worker = new Thread(() -> {
             try {
                 if (!Linux.installed(app)) {
                     settle(then, Step.NEED_INSTALL, "");
@@ -740,8 +757,16 @@ final class Account {
                 }
             } catch (Exception e) {
                 settle(then, Step.ERROR, app.getString(R.string.account_check_failed, name(), e.getMessage()));
+            } finally {
+                refreshGate.finish();
             }
-        }).start();
+        });
+        try {
+            worker.start();
+        } catch (RuntimeException | Error failure) {
+            refreshGate.finish();
+            throw failure;
+        }
     }
 
     /** Installs Buddy's Linux (4 MB) if needed, then the agent: Claude Code (~230 MB) or Codex. */
