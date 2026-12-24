@@ -84,8 +84,18 @@ const TOOLS = [
   tool("list_directory", "List immediate entries in a directory under the selected read-only root.", {
     path: { type: "string", description: "Relative directory path; use . for the allowed root." }
   }, ["path"]),
-  tool("read_file", "Read a small UTF-8 regular file under the selected read-only root. Symlinks and sensitive files are blocked.", {
-    path: { type: "string", description: "Relative file path." }
+  tool("read_file", "Read a UTF-8 regular file under the selected read-only root. Supports bounded byte ranges. Symlinks and sensitive files are blocked.", {
+    path: { type: "string", description: "Relative file path." },
+    offset: { type: "integer", minimum: 0, description: "Byte offset; defaults to 0." },
+    length: { type: "integer", minimum: 0, description: "Maximum bytes to read; 0 means to end of file." }
+  }, ["path"]),
+  tool("read_file_lines", "Read a 1-indexed inclusive range of lines from a UTF-8 regular file.", {
+    path: { type: "string", description: "Relative file path." },
+    start: { type: "integer", minimum: 1, description: "First line, 1-indexed." },
+    end: { type: "integer", minimum: 0, description: "Last line, inclusive; 0 means to end of file." }
+  }, ["path", "start"]),
+  tool("stat", "Return metadata for one non-sensitive regular file or directory under the selected root.", {
+    path: { type: "string", description: "Relative file or directory path." }
   }, ["path"]),
   tool("search_files", "Search file names and bounded UTF-8 text contents recursively under the selected root.", {
     query: { type: "string", description: "Case-insensitive text to find." },
@@ -122,8 +132,52 @@ function readFile(args) {
   const ctx = rootContext(args);
   const { full, stat } = resolvePath(args.path, ctx, false);
   if (!stat.isFile()) throw new Error("Only regular files can be read.");
+  const offset = args.offset === undefined ? 0 : args.offset;
+  const length = args.length === undefined ? 0 : args.length;
+  if (!Number.isSafeInteger(offset) || offset < 0
+      || !Number.isSafeInteger(length) || length < 0) {
+    throw new Error("Byte offset and length must be non-negative integers.");
+  }
+  if (offset > stat.size) throw new Error("Byte offset is beyond end of file.");
+  const byteCount = length === 0 ? stat.size - offset : Math.min(length, stat.size - offset);
+  if (byteCount > MAX_READ_BYTES) throw new Error("Read range exceeds " + MAX_READ_BYTES + " byte limit.");
+  const buffer = fs.readFileSync(full);
+  const content = buffer.subarray(offset, offset + byteCount);
+  return {
+    root: ctx.path,
+    rootName: ctx.name,
+    path: path.relative(ctx.path, full),
+    offset,
+    bytes: content.length,
+    totalBytes: stat.size,
+    content: content.toString("utf8")
+  };
+}
+function readFileLines(args) {
+  const ctx = rootContext(args);
+  const { full, stat } = resolvePath(args.path, ctx, false);
+  if (!stat.isFile()) throw new Error("Only regular files can be read.");
   if (stat.size > MAX_READ_BYTES) throw new Error("File exceeds " + MAX_READ_BYTES + " byte read limit.");
-  return { root: ctx.path, rootName: ctx.name, path: path.relative(ctx.path, full), bytes: stat.size, content: fs.readFileSync(full, "utf8") };
+  const start = args.start;
+  const end = args.end === undefined ? 0 : args.end;
+  if (!Number.isSafeInteger(start) || start < 1
+      || !Number.isSafeInteger(end) || end < 0) {
+    throw new Error("Line range must use a start of at least 1 and a non-negative end.");
+  }
+  const lines = fs.readFileSync(full, "utf8").split(/\r?\n/);
+  const first = start - 1;
+  if (first >= lines.length) throw new Error("Start line is beyond end of file.");
+  const last = end === 0 ? lines.length : Math.min(end, lines.length);
+  if (last < start) throw new Error("End line must be 0 or greater than or equal to start.");
+  return {
+    root: ctx.path,
+    rootName: ctx.name,
+    path: path.relative(ctx.path, full),
+    start,
+    end: last,
+    totalLines: lines.length,
+    content: lines.slice(first, last).join("\n")
+  };
 }
 function directoryTree(args) {
   const ctx = rootContext(args);
@@ -196,6 +250,8 @@ async function callTool(name, args = {}) {
     switch (name) {
       case "list_directory": return textResult(listDirectory(args));
       case "read_file": return textResult(readFile(args));
+      case "read_file_lines": return textResult(readFileLines(args));
+      case "stat": return textResult(fileInfo(args));
       case "search_files": return textResult(searchFiles(args));
       case "directory_tree": return textResult(directoryTree(args));
       case "get_file_info": return textResult(fileInfo(args));

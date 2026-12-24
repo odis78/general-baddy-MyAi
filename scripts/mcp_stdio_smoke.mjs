@@ -90,7 +90,11 @@ try {
     assert.equal(launchBlocked.blocked, true, "Android launch bypassed approval gate");
     console.log("Buddy Bridge MCP stdio smoke passed: 6 tools, root available, both action gates enforced.");
   } else if (mode === "droidmcp-missing-buddy") {
-    assert.equal(tools.length, 5, "DroidMCP missing-workspace mode changed tool count");
+    assert.equal(tools.length, 7, "DroidMCP missing-workspace mode changed tool count");
+    const androidLineRead = textJson(await request(6, "tools/call", { name: "read_file_lines", arguments: { path: "smoke.txt", start: 1, end: 1 } }));
+    assert.ok(androidLineRead.content.includes("buddy-smoke-ok"), "Missing Buddy workspace disrupted Android line reads");
+    const androidStat = textJson(await request(7, "tools/call", { name: "stat", arguments: { path: "smoke.txt" } }));
+    assert.equal(androidStat.type, "file");
     const androidRead = textJson(await request(3, "tools/call", { name: "read_file", arguments: { path: "smoke.txt" } }));
     assert.ok(androidRead.content.includes("buddy-smoke-ok"), "Missing Buddy workspace disrupted Android root");
     const missingBuddy = textJson(await request(4, "tools/call", { name: "list_directory", arguments: { path: ".", root: "buddy-work" } }));
@@ -99,7 +103,8 @@ try {
     assert.ok(androidAgain.entries.some(entry => entry.name === "smoke.txt"), "Android root failed after missing Buddy workspace request");
     console.log("DroidMCP missing-workspace smoke passed: Buddy root fails per-call while Android root remains available.");
   } else {
-    for (const name of ["list_directory", "read_file", "search_files", "directory_tree", "get_file_info"]) {
+    assert.equal(tools.length, 7, "DroidMCP tool catalog count changed");
+    for (const name of ["list_directory", "read_file", "read_file_lines", "stat", "search_files", "directory_tree", "get_file_info"]) {
       assert.ok(names.includes(name), `DroidMCP tool missing: ${name}`);
     }
     assert.equal(names.some(name => /write|delete|move|copy/i.test(name)), false, "DroidMCP exposed a mutating tool");
@@ -149,7 +154,8 @@ try {
       request(28, "tools/call", { name: "read_file", arguments: { path: "alias-to-ssh/notes.txt", root: "buddy-work" } }),
       request(29, "tools/call", { name: "search_files", arguments: { query: "private-fixture", path: "alias-to-ssh", root: "buddy-work" } }),
       request(30, "tools/call", { name: "directory_tree", arguments: { path: "alias-to-ssh", root: "buddy-work" } }),
-      request(31, "tools/call", { name: "get_file_info", arguments: { path: "alias-to-ssh/notes.txt", root: "buddy-work" } })
+      request(31, "tools/call", { name: "get_file_info", arguments: { path: "alias-to-ssh/notes.txt", root: "buddy-work" } }),
+      request(33, "tools/call", { name: "stat", arguments: { path: "alias-to-ssh/notes.txt", root: "buddy-work" } })
     ]);
     for (const response of buddyAliasCalls) assert.equal(textJson(response).ok, false, "A Buddy-work symlink alias exposed a private target");
     const buddyTreeNoAlias = textJson(await request(32, "tools/call", { name: "directory_tree", arguments: { path: ".", root: "buddy-work" } }));
@@ -159,7 +165,9 @@ try {
       request(20, "tools/call", { name: "read_file", arguments: { path: "incoming/private.txt", root: "buddy-work" } }),
       request(21, "tools/call", { name: "search_files", arguments: { query: "private", path: "sub-agents", root: "buddy-work" } }),
       request(22, "tools/call", { name: "directory_tree", arguments: { path: "team-012345abcdef", root: "buddy-work" } }),
-      request(23, "tools/call", { name: "get_file_info", arguments: { path: "chats/private.txt", root: "buddy-work" } })
+      request(23, "tools/call", { name: "get_file_info", arguments: { path: "chats/private.txt", root: "buddy-work" } }),
+      request(34, "tools/call", { name: "stat", arguments: { path: "chats/private.txt", root: "buddy-work" } }),
+      request(40, "tools/call", { name: "read_file_lines", arguments: { path: "incoming/private.txt", start: 1, root: "buddy-work" } })
     ]);
     for (const response of privateCalls) assert.equal(textJson(response).ok, false, "A Buddy-private directory was accessible");
     const [androidParallel, buddyParallel] = await Promise.all([
@@ -170,7 +178,20 @@ try {
     assert.ok(textJson(buddyParallel).content.includes("buddy-work-fixture-ok"), "Parallel Buddy root request crossed roots");
     const invalidRoot = textJson(await request(26, "tools/call", { name: "list_directory", arguments: { path: ".", root: "unexpected" } }));
     assert.equal(invalidRoot.ok, false, "DroidMCP accepted an unknown root selector");
-    console.log("DroidMCP MCP stdio smoke passed: 5 read-only tools, backward-compatible Android default, both roots, private Buddy exclusions, parallel isolation and path-security guards verified.");
+    const byteRange = textJson(await request(35, "tools/call", { name: "read_file", arguments: { path: "smoke.txt", offset: 0, length: 8 } }));
+    assert.ok(byteRange.content.includes("buddy-sm"), "DroidMCP byte-range read failed");
+    assert.equal(byteRange.bytes, 8);
+    const lineRange = textJson(await request(36, "tools/call", { name: "read_file_lines", arguments: { path: "smoke.txt", start: 1, end: 1 } }));
+    assert.ok(lineRange.content.includes("buddy-smoke-ok"), "DroidMCP line-range read failed");
+    const metadata = textJson(await request(37, "tools/call", { name: "stat", arguments: { path: "smoke.txt" } }));
+    assert.equal(metadata.type, "file");
+    assert.ok(metadata.size > 0);
+    const buddyLineRange = textJson(await request(38, "tools/call", { name: "read_file_lines", arguments: { path: "buddy-work.txt", root: "buddy-work", start: 1, end: 1 } }));
+    assert.ok(buddyLineRange.content.includes("buddy-work-fixture-ok"), "DroidMCP Buddy-root line read failed");
+    const buddyMetadata = textJson(await request(39, "tools/call", { name: "stat", arguments: { path: "buddy-work.txt", root: "buddy-work" } }));
+    assert.equal(buddyMetadata.rootName, "buddy-work");
+    assert.equal(buddyMetadata.type, "file");
+    console.log("DroidMCP MCP stdio smoke passed: 7 read-only tools, byte/line reads, metadata, both roots, private Buddy exclusions, parallel isolation and path-security guards verified.");
   }
 } catch (error) {
   child.kill("SIGKILL");

@@ -15,6 +15,7 @@ public class CircuitBreakerTest {
         assertEquals(CircuitBreaker.State.HALF_OPEN, breaker.state());
         breaker.recordSuccess();
         assertEquals(CircuitBreaker.State.CLOSED, breaker.state());
+        assertEquals(0, breaker.consecutiveFailures());
     }
     @Test public void changedFailureSignatureStartsNewStreak() {
         CircuitBreaker breaker = new CircuitBreaker(2, 100);

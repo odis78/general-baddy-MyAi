@@ -328,7 +328,7 @@ public final class JitiRuntimeController {
                 return false;
             }
         } else if ("droidmcp".equals(id)) {
-            directory = "droidmcp-tunnel"; configName = "stdio-mcp.yaml"; expectedTools = 5; operation = "start.droidmcp";
+            directory = "droidmcp-tunnel"; configName = "stdio-mcp.yaml"; expectedTools = 7; operation = "start.droidmcp";
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
                 record(id, ComponentStatus.BLOCKED, 0, "Android All files access permission is required for read-only DroidMCP");
                 return false;
@@ -385,6 +385,12 @@ public final class JitiRuntimeController {
                         "Existing verified process retained; no duplicate start attempted. " + profileDiagnostics(runtimeDir));
                 breakers.computeIfAbsent(id, key -> new CircuitBreaker(2, 120_000L))
                         .recordFailure("readiness-not-confirmed", System.currentTimeMillis());
+            } else {
+                // A previously launched process can recover without being relaunched.
+                // Clear stale breaker/backoff state after a successful live readiness probe.
+                breakers.computeIfAbsent(id, key -> new CircuitBreaker(2, 120_000L)).recordSuccess();
+                retryCounts.remove(id);
+                retryAfter.remove(id);
             }
             return ready;
         }
@@ -405,6 +411,8 @@ public final class JitiRuntimeController {
             contract = RuntimeBinaryLocator.locate(app).isFile() && runtimeDir.isAbsolute();
         } catch (Exception error) {
             record(id, ComponentStatus.ERROR, 0, "Pinned Tunnel Client binary unavailable: " + safe(error));
+            breakers.computeIfAbsent(id, key -> new CircuitBreaker(2, 120_000L))
+                    .recordFailure(error.getClass().getSimpleName(), System.currentTimeMillis());
             return false;
         }
         if (!commandGate.mayExecute(operation, contract, true, true)) {
