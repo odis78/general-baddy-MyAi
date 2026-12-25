@@ -78,8 +78,8 @@ public final class RuntimeHealthProbeDeliveryFreshnessTest {
                 try (Socket socket = server.accept()) {
                     socket.getInputStream().read(new byte[4096]);
                     byte[] payload = body.getBytes(StandardCharsets.UTF_8);
-                    socket.getOutputStream().write(("HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nContent-Length: "
-                            + payload.length + "\\r\\nConnection: close\\r\\n\\r\\n")
+                    socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                            + payload.length + "\r\nConnection: close\r\n\r\n")
                             .getBytes(StandardCharsets.US_ASCII));
                     socket.getOutputStream().write(payload);
                     socket.getOutputStream().flush();
