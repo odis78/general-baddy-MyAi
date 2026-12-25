@@ -1128,3 +1128,77 @@ A targeted scan of the pinned v0.0.19 implementations/tests found:
 - Adding an opaque field to the public `ForwardingWriteResult` would not break the keyed literals inspected here, but external consumers may use unkeyed literals and cannot be ruled out from this repository scan. If strict external source compatibility is required, prefer a package-private/internal carrier or an optional request-observation interface that returns a handle from the concrete connection without extending the public result struct. The dispatcher must still capture that handle per logical request before entering `forwardResponses`; it must not read shared mutable "current request" state after another command can run.
 
 This narrows the recommendation: preserve `ForwardingConnection` unchanged; first evaluate a small optional observer interface and explicit per-request handle capture. Only extend `ForwardingWriteResult` if the upstream maintainers accept the public struct compatibility trade-off. This is still an implementation design recommendation, not an applied change.
+
+
+### HTTP observer regression-test architecture audit (2026-12-25)
+
+Inspected the existing pinned v0.0.19 test harnesses and the relevant dispatcher/transport tests. No source or tests were changed and no tests were run.
+
+**1. Reusable test infrastructure already present**
+
+- `pkg/dispatcher/internal/processor_test.go` has `TestProcessorForwardResponses`, a real in-memory MCP client/server round trip, plus a large deterministic scripted-connection suite. Its `scriptedForwardingConnection` can return ordered messages/errors; `recordingResponder` captures exact Control Plane posts. Existing cases already cover notification forwarding failures, non-response messages, missing IDs and mismatched IDs.
+- The processor tests already include controllable deadlines, cancellation, blocking reads, close/retire assertions and responders that can count or fail posts. This is the best home for exact "post success is the only promotion point" tests.
+- `pkg/mcpclient/protocol_observation_test.go` has a deterministic observer fixture with a fixed clock, synthetic protocol results, cursor pagination, list_changed invalidation, stale publication, child replacement and concurrency barriers. Reuse its fixtures and patterns, but build a separate HTTP observer fixture rather than weakening the stdio fixture.
+- `pkg/mcpclient/forwarding_transport_impl_test.go` uses `httptest.NewServer` and the real SDK Streamable HTTP client for transport-level HTTP behavior. `pkg/mcpclient/fxmodule_test.go` also builds a real StreamableClientTransport against a test HTTP endpoint.
+- `pkg/runtimeharpoon/shared_wiring_test.go` demonstrates end-to-end SDK Streamable HTTP tests, including the modern discovery and legacy initialize flows. It is a useful protocol harness pattern, although Harpoon's self-contained request semantics are not the Buddy host's POST-SSE behavior.
+
+**2. A key dispatcher trap: the returned boolean is not sufficient proof**
+
+`forwardResponses` returns `responseDelivered`, but its local `postTerminalErrorResponse` helper also sets that boolean after successfully posting a locally generated terminal error. That is an operationally delivered error, not a delivered MCP discovery result. The preserved-MCP-error branch in `processJsonRpcCommand` also posts and returns before `forwardResponses`.
+
+Therefore:
+- Do not confirm an observer receipt from the function's returned boolean.
+- Do not confirm from a generic successful `postTunnelResponse` call.
+- Confirm only in the narrow branch after the validated matching `jsonrpc.Response` has been encoded and its own `postTunnelResponse` returned without error.
+- A matching JSON-RPC response containing `Error` may be a successfully delivered protocol error, but it must not become successful initialize/tools-list evidence. The observer/parser must retain protocol success/failure separately from delivery success.
+
+**3. Preferred handle retrieval without changing the public result struct**
+
+The dispatcher calls `Connect(ctx)` once per logical polled JSON-RPC command and keeps the returned connection in that command's stack frame through `Write` and `forwardResponses`. The long-lived transport is shared, but the SDK connection object is per command.
+
+This permits a narrower compatibility option than extending `ForwardingWriteResult`:
+- Implement an optional private observer interface on the HTTP-specific returned connection, with a method that yields the opaque handle for the discovery write on that logical connection.
+- Capture the handle immediately after the successful `Write` and pass it explicitly into `forwardResponses`.
+- Keep the handle itself request-scoped and immutable outside the observer. The long-lived transport owns endpoint generation and shared catalog revision; it must not own a mutable "current request" handle.
+- This is safe for the current dispatcher call path, which performs one command write per newly connected SDK connection. If future callers use multiple concurrent Writes on one returned connection, the interface must instead return a per-Write handle (or the dispatcher must preserve a per-call result); never silently assume a single slot under a concurrent Write contract.
+- Leave the required `ForwardingConnection` interface and public `ForwardingWriteResult` unchanged unless a broader compatibility review explicitly approves an API extension.
+
+**4. Focused test layers and exact scenarios**
+
+A. Observer unit tests in `pkg/mcpclient`:
+1. Same long-lived HTTP wrapper, multiple per-command Connect/Close calls: endpoint generation remains stable.
+2. Rebuild/replacement: generation changes and all staged handles from the old generation become unusable.
+3. Per-request handles remain distinct under concurrent initialize/tools/list requests.
+4. Parse/stage is not published as delivered before confirmation; exact confirmation publishes once; duplicate/late confirmation is a no-op.
+5. list_changed invalidates immediately when read, including while a page is staged or a Control Plane post is pending.
+6. Cursor traversal cannot mix concurrent first pages, out-of-order continuation pages or late pages from an older revision.
+7. Health projection is bounded and contains no raw IDs, handles, cursor values, HTTP session IDs, headers, credentials or response bodies.
+
+B. Dispatcher tests in `pkg/dispatcher/internal` using the existing scripted connection and recording responder:
+1. Matching successful terminal response + successful responder post confirms exactly once.
+2. Same response + responder error/timeout/cancellation does not confirm.
+3. Notification post success or failure never confirms; a later matching terminal response may still confirm if its own post succeeds. Existing notification-forwarding-failure test is a strong starting point.
+4. Locally generated terminal error post success never confirms.
+5. Preserved MCP error, failed Write, non-2xx, read EOF/error, nil/non-response message, invalid/mismatched response ID never confirms.
+6. Two concurrent Process calls on one shared transport preserve distinct handles even when posts complete in reverse order.
+7. A delayed post from a retired endpoint generation cannot confirm after replacement.
+
+C. Real HTTP/SSE integration test using `httptest` and the actual SDK StreamableClientTransport:
+1. First POST returns a streamed `notifications/tools/list_changed` event but keeps that response open while waiting for the next tools/list POST.
+2. A second command on the same long-lived transport must be able to connect and issue tools/list before the first POST-SSE finishes. This directly detects accidental serialization.
+3. Release the second response and then the first response in deliberately reversed order. Verify only the current cursor traversal and its own successful Control Plane post become current evidence.
+4. Repeat with failed notification forwarding, failed first/second response post and endpoint replacement while the first POST-SSE is still open.
+5. Use bounded channels and explicit barriers rather than sleeps, so the test is deterministic under `go test -race`.
+
+D. Android validator tests remain separate and must consume the exact receipt schema. A passing Go observer/dispatcher test cannot by itself prove Buddy Android READY.
+
+**5. Recommended implementation order**
+
+1. Add observer state-machine unit tests first, using existing protocol-observation helpers and a new endpoint-generation fixture.
+2. Add the optional connection interface and request-local handle capture, leaving public interfaces unchanged.
+3. Add dispatcher confirmation only in the exact matching-terminal-response successful-post branch, with positive and negative tests.
+4. Add the real SDK POST-SSE concurrency integration test before enabling the observer in canonical main HTTP channel binding.
+5. Add bounded MCP health projection and schema tests.
+6. Only then implement Android HTTP validation/diagnostics and run the complete CI matrix.
+
+**Audit conclusion:** the repository already has most of the test scaffolding needed: deterministic observer fixtures, scripted dispatcher connections, failing/counting responders, deadline barriers and real SDK HTTP integration patterns. The critical uncovered cases are cross-request handle isolation, exact response-post confirmation (not the broad returned delivery boolean), and the real POST-SSE two-command concurrency race. This pass changed documentation only; no source, tests, patcher, Tunnel Client checkout, APK, device state, keys or runtime configuration were changed. No tests were run.
