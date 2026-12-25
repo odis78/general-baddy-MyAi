@@ -464,3 +464,25 @@ Pinned source references:
 - https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/dispatcher/internal/processor_test.go
 - https://github.com/openai/tunnel-client/blob/v0.0.19/Makefile
 - https://github.com/openai/tunnel-client/blob/v0.0.19/go.mod
+
+
+
+### OAuth integration fixture clarified (2026-12-25)
+
+The SDK OAuth test seam is confirmed and does not require a live OAuth provider. `mcp.StreamableClientTransport` exposes the `OAuthHandler auth.OAuthHandler` field. The interface requires only `TokenSource(context.Context)` and `Authorize(context.Context, *http.Request, *http.Response)`. The SDK's own v1.7.0 `mcp/streamable_client_test.go` defines a small mock handler with exactly these methods.
+
+Therefore the earlier conditional about possibly being unable to inject an OAuth handler is withdrawn. The repository integration test can define a deterministic local fake:
+1. `TokenSource` returns nil before authorization and a static test-only token source after authorization.
+2. The `httptest` endpoint returns 401 plus a distinct challenge body when the request is unauthenticated.
+3. `Authorize` records the challenge and flips the fake handler into its authorized state, returning nil.
+4. The SDK retries the same logical `Write`; the endpoint then returns a 200 JSON-RPC response with a different body and matching request ID.
+5. Assert exactly two RoundTripper attempts, only the final 200 response is eligible, the challenge bytes are absent from the final snapshot, the SDK receives the correct JSON-RPC response, and no secret/token value is copied into observer metadata or logs.
+
+Add companion cases where `Authorize` returns an error, the request context is cancelled during authorization, or the second RoundTripper call fails. All must produce no eligible evidence. This proves the complete SDK retry path rather than merely testing a pair of scripted RoundTripper responses.
+
+Sources:
+- https://github.com/modelcontextprotocol/go-sdk/blob/v1.7.0/auth/client.go
+- https://github.com/modelcontextprotocol/go-sdk/blob/v1.7.0/mcp/streamable.go
+- https://github.com/modelcontextprotocol/go-sdk/blob/v1.7.0/mcp/streamable_client_test.go
+
+This closes the OAuth test-harness question at the design level. The fixture and tests have not been implemented or executed; all previous implementation and device-validation gates remain open.
