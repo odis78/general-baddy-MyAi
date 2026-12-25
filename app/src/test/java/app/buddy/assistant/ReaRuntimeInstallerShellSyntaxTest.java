@@ -57,6 +57,18 @@ public class ReaRuntimeInstallerShellSyntaxTest {
             assertTrue(expected.getMessage().contains("SHA-256"));
         }
     }
+    @Test public void probeFailureDiagnosticsAreBoundedAndRedactBearerTokens() {
+        StringBuilder output = new StringBuilder();
+        for (int i = 0; i < 800; i++) output.append('x');
+        output.append(" Authorization: Bearer super-secret-value token=private-token\n");
+        String detail = ReaRuntimeInstaller.diagnosticTail(output.toString());
+        assertTrue(detail.length() <= 600);
+        assertTrue(detail.contains("<redacted>"));
+        assertTrue(!detail.contains("super-secret-value"));
+        assertTrue(!detail.contains("private-token"));
+        assertTrue(!detail.contains("\n"));
+    }
+
     @Test public void generatedApkBootstrapCommandPassesPosixShellSyntaxCheck() throws Exception {
         String command = ReaRuntimeInstaller.buildApkBootstrapCommand();
         Process process = new ProcessBuilder("sh", "-n").start();
