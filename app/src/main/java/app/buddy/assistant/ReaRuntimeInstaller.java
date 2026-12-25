@@ -318,10 +318,10 @@ final class ReaRuntimeInstaller {
         return false;
     }
 
-    static String markerValueForProbe(String markerValue, boolean allowMissingMarker) throws IOException {
+    static String markerValueForProbe(String markerValue, boolean allowMissingMarker) {
         if (markerValue != null) return markerValue;
         if (allowMissingMarker) return runtimeMarkerContents();
-        throw new IOException("REA runtime marker is required before the live probe");
+        throw new IllegalArgumentException("REA runtime marker is required before the live probe");
     }
 
     static String diagnosticTail(String output) {
