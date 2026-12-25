@@ -344,3 +344,37 @@ Inspected pinned v0.0.19 `pkg/mcpclient/internal/context.go`, `roundtripper.go`,
 **Tests required:** (1) 401 challenge with captured body followed by authorized 200 JSON response; (2) same-origin 3xx followed by 200 JSON; (3) multiple redirects; (4) transport error after an earlier response attempt; (5) concurrent Writes with independent attempt sequences; (6) ensure final response headers/status/body all come from the same attempt. Existing tests do not cover these cases, and no tests were run in this audit.
 
 This finding strengthens the reason to expose an opaque finalized observation snapshot rather than the mutable `HeaderCarrier` itself. No source code was changed. Keep HTTP readiness fail-closed.
+
+
+### OAuth retry and redirect execution trace (Tunnel Client v0.0.19 + SDK v1.7.0) (2026-12-25)
+
+The retry concern is now source-confirmed at the exact call sites, rather than inferred from the presence of OAuth support.
+
+**SDK OAuth retry sequence:** in modelcontextprotocol/go-sdk v1.7.0, streamableClientConn.Write defines doRequest around http.Client.Do. It calls doRequest once. If the returned response is 401 or 403 and an OAuth handler exists, it calls oauthHandler.Authorize(ctx, req, resp). If authorization succeeds, the same Write calls doRequest a second time and uses that second response for the normal response check and JSON/SSE handling. The second call creates a new HTTP request, but it carries the same Write context. Therefore Tunnel Client's per-Write HeaderCarrier is reused across both RoundTripper invocations.
+
+**Direct stale-capture proof:** Tunnel Client's ForwardingRoundTripper.RoundTrip calls StoreResponse for each successful RoundTrip result, then captures a body for non-success statuses. HeaderCarrier.StoreResponse replaces status and headers but does not clear a prior response-body capture. Thus the concrete sequence 401 + captured challenge body → successful OAuth authorization → 200 JSON response leaves final status/headers from 200 and body-capture bytes from 401 unless the carrier is corrected. The SDK's Authorize receives the original response body; the forwarding wrapper's capture/replay path preserves that body for it, but does not solve the stale state.
+
+**Redirect policy:** the runtime streamable HTTP client is a shallow copy of the channel's shared HTTP client with withRuntimeMCPRedirectPolicy installed. It checks every redirect hop against the configured MCP origin and blocks cross-origin destinations. Same-origin redirects remain allowed under Go's standard maximum of ten hops, unless a prior policy imposes a stricter rule. Every redirect hop invokes the same underlying forwarding RoundTripper with the request context, so it also reuses the same per-Write carrier. A 3xx response is recorded by StoreResponse; because 3xx is outside the non-success capture condition (the wrapper captures only status below 200 or at least 300), the final response can be 200 while intermediate status may be overwritten. This means attempt identity still matters even where no stale body was captured. OAuth discovery uses the shared client directly and intentionally retains its own redirect policy; do not conflate discovery traffic with runtime MCP POST evidence.
+
+**Error boundary:** if a later OAuth retry RoundTrip returns a transport error, the SDK's second doRequest returns an error and Write fails before a JSON-RPC response can be delivered. That must never create accepted MCP evidence. StoreTransportError currently records an error but does not reset earlier status/body fields, so a finalized observation API must report the final Write outcome explicitly and treat any failed final attempt as ineligible. Do not infer success from leftover carrier status.
+
+**Implementation consequence:** a simple reset inside StoreResponse is necessary to prevent stale body state, but it is not sufficient to describe the logical request outcome. The carrier should record attempt sequence and immutable per-attempt status/headers/body/error metadata; the forwarding result should expose a finalized per-Write snapshot only after the SDK response lifecycle has resolved. The snapshot must identify the final response actually consumed by the SDK, and fail closed if an attempt sequence is ambiguous, a transport error occurred, the final status is not 2xx, the body is truncated/incomplete, or the response media type is not the supported JSON discovery format. Intermediate OAuth challenge and redirect responses must not be interpreted as MCP messages or pagination pages.
+
+**Focused test matrix, now tied to the exact source sequence:**
+1. OAuth disabled: one POST, one 200 JSON response, one eligible attempt.
+2. OAuth enabled: 401 challenge then authorization success then 200 JSON; only final 200 is eligible and challenge bytes cannot leak into its snapshot.
+3. OAuth authorization failure/cancellation: no accepted evidence and no retry response.
+4. OAuth retry's second RoundTrip fails: no accepted evidence despite the first 401 response being present.
+5. One same-origin redirect then 200: final 200 only; redirect is not a second MCP response/page.
+6. Multiple same-origin redirects up to policy limit; over-limit and cross-origin redirect rejection remain fail-closed.
+7. Redirect response followed by transport error: no accepted evidence.
+8. Concurrent Write calls: independent carriers, attempt counters and final snapshots.
+9. Verify request headers remain restricted to configured origin on every hop and no authorization material enters logs or observer metadata.
+
+**Status:** exact SDK OAuth retry and runtime redirect behavior are source-confirmed. This remains a static audit. No Tunnel Client source was modified, no tests were executed, and no physical-device validation was performed. The next implementation gate is a small isolated testable attempt-snapshot design in the pinned Tunnel Client, followed by its targeted tests before wiring any Buddy readiness signal. Keep Buddy HTTP readiness fail-closed.
+
+Sources:
+- https://github.com/modelcontextprotocol/go-sdk/blob/v1.7.0/mcp/streamable.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/channel_transport_factory.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/internal/roundtripper.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/internal/context.go
