@@ -762,3 +762,60 @@ Pinned source references:
 - https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/controlplane/health.go
 - https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/controlplane/internal/tunnel_service_client.go
 - https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/runtimehealth/components.go
+
+
+### HTTP forwarding-connection lifecycle, correlation, retries and cancellation audit (2026-12-25)
+
+Inspected the pinned Tunnel Client v0.0.19 processor and forwarding transport, plus the exact dependency version `github.com/modelcontextprotocol/go-sdk v1.7.0` and its `mcp/streamable.go` implementation.
+
+**1. One dispatcher command creates one logical SDK connection**
+
+- `processJsonRpcCommand` calls `channelCfg.transport.Connect(ctx)` for the individual polled JSON-RPC command, then performs that command's `conn.Write` and, for requests with IDs, `forwardResponses` on the returned connection.
+- The SDK `StreamableClientTransport.Connect` allocates a fresh `streamableClientConn`, including its own incoming-message channel, cancellation context and session-ID state. It does not itself send an HTTP request.
+- Thus separate polled commands, including a tools/list request arriving while a previous POST-SSE response is still open, receive separate logical SDK connections. The default HTTP client may reuse underlying TCP connections, but that is not reuse of the SDK MCP connection or a shared JSON-RPC response queue.
+- The forwarding interface explicitly permits concurrent `Write` calls on one connection. The processor's ordinary command path, however, creates a connection per command. Do not infer a single global connection or use a package-global “current request” slot.
+
+**2. The response is correlated by the dispatcher, not by HTTP arrival order**
+
+- SDK v1.7.0 POST writes use the command context, decode the returned JSON or SSE messages, and enqueue decoded JSON-RPC messages on that logical connection's incoming channel.
+- `forwardResponses` reads from that connection, validates that the terminal response has a valid ID equal to the original request ID, encodes that response, and posts it to the Control Plane.
+- This is the safe correlation chain for a future receipt: per-command opaque handle returned with `ForwardingWriteResult` → same command's `forwardResponses` → exact matching terminal response → successful `postTunnelResponse`. A handle must never be recovered by looking up “latest request” or by matching timestamps.
+- The current `ForwardingWriteResult` is a value local to the command path and survives into `forwardResponses`; extending it with an opaque, non-serialized handle is a viable bounded handoff. The current function call already passes its timing fields, so the handle can travel through the same explicit call boundary. No mutable global carrier is needed.
+
+**3. HTTP must remain non-serialized**
+
+- Buddy's host can return a POST response as SSE for a tools-changed notification, then wait for a subsequent tools/list command before emitting the original POST's terminal response.
+- That subsequent tools/list is a separate dispatcher command and therefore a separate SDK connection/HTTP POST. It must be allowed to execute while the first command's `forwardResponses` is waiting.
+- Wrapping the main HTTP transport in `NewSerializedForwardingTransport` would impose a shared lifecycle slot and can block the follow-up tools/list until the first response finishes, defeating the host's wait-for-refresh behavior. Keep the serialization/deadline-retirement wrappers limited to the shared stdio cases that require them. This is an architectural constraint, not a tuning preference.
+
+**4. OAuth retry and HTTP redirects are distinct attempt layers**
+
+- SDK v1.7.0 performs an explicit second POST after a 401/403 only when an OAuth handler successfully completes `Authorize`. The two POSTs belong to one logical SDK `Write`; only the final successful SDK outcome can be considered a candidate observation.
+- The SDK's `http.Client.Do` also follows the configured client's redirect policy. Redirect hops are lower-level HTTP attempts, not independent MCP commands. The standard Go client policy may change POST to GET for 301/302/303, while 307/308 can preserve method/body when replayable; therefore a redirect chain must not be interpreted as a second discovery request. The receipt must be based on the final SDK-decoded response and exact JSON-RPC ID, not on an intermediate RoundTripper callback.
+- The Tunnel Client's `HeaderCarrier` captures status/headers/body at the RoundTripper layer. A future observer must scope attempt state so an earlier 401/redirect response cannot leak into the final result. This remains especially important for the separate bounded non-success-body preservation path. Successful-body teeing is still unnecessary because the SDK already decodes the final response and exposes the JSON-RPC message through `Read`.
+
+**5. Cancellation and expiry**
+
+- The SDK creates its connection-lifetime context from a detached copy of `Connect`'s context for background SSE handling. This does not detach the command's POST: each POST request is constructed with the `Write(ctx, ...)` context, and dispatcher response reading is bounded by the command/connection TTL context.
+- A cancelled/deadline-expired POST can fail before a decoded terminal response exists; a cancellation during OAuth authorization is explicitly detected by the SDK and fails the logical connection. A later `Read` timeout, malformed response, mismatched ID, or failed Control Plane post also cannot confirm a receipt.
+- A candidate handle therefore needs a finite request lifecycle and one-way terminal states (pending → delivered, or invalidated/expired). It must be invalidated on context cancellation, Write failure, no matching terminal response, TTL expiry, failed/cancelled post, connection teardown, or endpoint-generation replacement. No delayed response or later unrelated command may revive it.
+- `forwardResponses` can post a locally generated terminal error after read/parse failure. That successful error upload is not delivery of the original discovery response and must not commit the discovery receipt.
+
+**6. Updated implementation seam**
+
+The earlier proposed architecture remains valid, with this lifecycle refinement:
+1. Create a stable endpoint-generation value per active HTTP forwarding-transport instance, invalidated on rebuild/detach.
+2. On each successful logical discovery `Write`, return a bounded opaque handle tied to that endpoint generation and the exact request identity. Do not publish delivery yet.
+3. Keep the handle in the command's local `ForwardingWriteResult` and pass it explicitly into `forwardResponses`.
+4. Only after `forwardResponses` validates the matching terminal JSON-RPC response and `postTunnelResponse` returns success, confirm that handle. For paginated tools/list, confirm each page independently and publish complete only after the terminal page is also confirmed.
+5. Invalidate rather than confirm on every error/cancellation/expiry path. Do not serialize HTTP; do not attach HTTP evidence to stdio child-generation semantics; do not use aggregate `LastAccepted` as proof.
+
+**Audit conclusion:** the processor and SDK provide a clean request-local handoff without redesigning connection ownership. The main risks are cross-request mutable state, accidental HTTP serialization, and attempt-level status leakage. The precise terminal-response and successful-post boundary is available for a future implementation. This audit changed documentation only; no Tunnel Client source, tests, Android source, workflow, APK, device state, keys or runtime configuration were changed. No tests were run for this documentation-only update.
+
+Pinned source references:
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/dispatcher/internal/processor.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/forwarding_transport.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/forwarding_transport_impl.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/dispatcher/fxmodule.go
+- https://github.com/modelcontextprotocol/go-sdk/blob/v1.7.0/mcp/streamable.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/go.mod
