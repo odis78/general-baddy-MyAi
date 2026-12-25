@@ -819,3 +819,71 @@ Pinned source references:
 - https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/dispatcher/fxmodule.go
 - https://github.com/modelcontextprotocol/go-sdk/blob/v1.7.0/mcp/streamable.go
 - https://github.com/openai/tunnel-client/blob/v0.0.19/go.mod
+
+
+### HTTP catalog invalidation races and transport-generation ownership audit (2026-12-25)
+
+Inspected the pinned v0.0.19 dispatcher assembly and request path, the current `ProtocolObservation` locking/revision rules, the HTTP forwarding wrapper, and the stdio serialization wrapper. This pass focused on interleavings rather than adding another proposed component.
+
+**1. Endpoint generation belongs to the long-lived transport instance, not a per-command connection**
+
+- `newProcessorChannelBindings` constructs one `ForwardingTransport` wrapper for each configured channel during runtime assembly. The dispatcher then calls that wrapper's `Connect(ctx)` for every individual polled command.
+- For the SDK Streamable HTTP transport, each `Connect` returns a new logical `streamableClientConn`; the dispatcher later closes that request's connection after its response lifecycle. This is normal per-command cleanup, not a runtime endpoint replacement.
+- Therefore an HTTP endpoint-generation token must be created once for the active main-channel forwarding-transport instance and remain stable across its per-command `Connect`/`Close` cycles. It must change only when that transport/runtime instance is detached, rebuilt, or replaced. Incrementing it on every `Connect` or invalidating it on every connection `Close` would erase valid evidence after every ordinary command.
+- The generation owner should be explicit and separate from SDK session IDs, per-request handles, physical TCP connections, and child-process generations. The current health contract must not label it `child_generation` or claim a persistent MCP session.
+
+**2. Existing catalog revision fencing provides a useful race-safe foundation**
+
+`ProtocolObservation` already protects its catalog state with one mutex and a monotonically increasing `catalogRevision`. Each stdio discovery token captures generation, initialize epoch, server-discover epoch and catalog revision. Response publication rechecks those values while holding the mutex. `notifications/tools/list_changed` advances the revision and clears the active catalog.
+
+For the future HTTP observer, the equivalent revision fence must be retained, but the token also needs the HTTP endpoint-generation and request-local delivery handle. The relevant interleavings are:
+
+| Interleaving | Required result |
+|---|---|
+| list_changed observed before a new tools/list request is written | New request captures the new catalog revision and may proceed. |
+| list_changed observed after request write but before response parsing/publication | Old request token is stale; response cannot publish. |
+| list_changed observed while a response is being parsed outside the lock | Publication rechecks revision under the lock and rejects the stale result. |
+| list_changed observed after a page is published but before health is read | Notification advances revision and marks the catalog partial/incomplete before the next snapshot. |
+| Endpoint transport is replaced while a response or Control Plane post is outstanding | Endpoint-generation mismatch rejects both staging and final delivery confirmation. |
+| An old page's Control Plane post completes after a newer catalog has started | Its handle cannot commit into the newer revision; it is discarded as stale. |
+
+The parse step should remain outside the observer mutex because JSON parsing is bounded but non-trivial. All final state changes and generation/revision checks must occur inside the mutex. Never hold the observer lock across network I/O or Control Plane posting.
+
+**3. Concurrent catalog requests fail closed, but need explicit policy**
+
+- Two concurrent first-page `tools/list` requests each attempt to start a catalog traversal. The existing revision model naturally makes the earlier token stale when the later traversal advances the revision. This is safe against mixing two catalogs, but can discard a valid earlier result. HTTP implementation should document this as “latest accepted traversal wins” or deliberately reject overlapping discovery attempts; it must not merge pages from both traversals.
+- A continuation page is valid only after the prior page's cursor has been accepted into the active traversal. A continuation request that races ahead of its predecessor, uses a cursor from another traversal, or arrives after list_changed must not be stitched into the current catalog.
+- A complete tools/list traversal requires every page's exact response to be parsed, its matching Control Plane response post to succeed, and its revision/endpoint generation to remain current. Page 1 delivery alone is not a complete catalog.
+- Cursor hashes remain suitable for health projection; raw cursors and request IDs must not be exposed.
+
+**4. POST-SSE ordering and readiness visibility**
+
+- The Buddy host's tools-changed POST-SSE path emits `notifications/tools/list_changed` before it waits for the subsequent `tools/list` command and before it emits the original request's terminal response.
+- The SDK decodes SSE events in stream order and places them on that command's private incoming channel. The dispatcher consumes them in order in `forwardResponses`. The observer must process list_changed at the moment it is read, before any subsequent response publication can use the old catalog revision.
+- The notification should invalidate local catalog evidence immediately on observation, independently of whether forwarding the notification to the Control Plane succeeds. Delivery of a notification and observation of a notification are separate facts.
+- There is an unavoidable interval before the client has actually read the notification from the network. A health snapshot taken before local observation cannot know about an event still in flight. Once observed, invalidation must be immediate and monotonic; no old response or late post may restore the invalidated catalog.
+
+**5. Request-local handle state machine and bounded retention**
+
+A future handle should have a small one-way state machine:
+- `pending`: request accepted for observation, exact response not yet delivered;
+- `staged`: exact matching response decoded and parsed, awaiting successful Control Plane post;
+- `delivered`: exact response post succeeded and the captured endpoint/catalog revision is still current;
+- `invalidated`: any error, timeout, cancellation, mismatch, stale revision, endpoint replacement, or failed post.
+
+The transition to `delivered` must be a compare-and-set-like operation under the observer lock that verifies the handle is still pending/staged, the endpoint generation matches, and the catalog revision/epoch matches. A second confirmation, late confirmation, or confirmation after invalidation is a no-op. Handles must be bounded by active command lifetimes and removed/retired on terminal state; no unbounded history map is justified. Health retains only the bounded current receipt projection, not the opaque handles.
+
+**6. Additional audit finding: local observation and remote delivery must be separate stages**
+
+Current stdio `ProtocolObservation.response` publishes as soon as the decoded response is read. That is appropriate for the existing same-child evidence contract, but it is insufficient for the proposed HTTP contract. HTTP must not expose a successful initialize/tools-list receipt as delivered at parse time. Parsing should create only a bounded candidate; successful terminal post should promote it. The health projection should keep source `observed_at` separate from `delivered_at`, and only expose accepted/delivered state after promotion.
+
+This is also why a locally generated terminal error post, progress notification post, notification acknowledgement, or successful post for an unrelated command cannot satisfy an HTTP discovery receipt.
+
+**Audit conclusion:** transport generation must outlive individual HTTP command connections; catalog revision fencing must survive the transition from stdio-only observation to HTTP; and list_changed invalidation must happen on local observation, not after remote notification delivery. These are required race-safety conditions before implementation. This update changed documentation only. No source, tests, workflows, APK, device state, keys or runtime configuration were changed. No tests were run for this documentation-only update.
+
+Additional pinned source references:
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/dispatcher/fxmodule.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/dispatcher/internal/processor.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/protocol_observation.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/forwarding_transport_impl.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/serialized_forwarding_transport.go
