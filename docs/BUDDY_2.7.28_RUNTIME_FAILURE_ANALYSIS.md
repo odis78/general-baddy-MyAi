@@ -277,3 +277,32 @@ Inspected the exact pinned dependency source at `modelcontextprotocol/go-sdk` ta
 **New implementation constraint discovered in the Tunnel Client wrapper:** `forwardingConnection.Write` creates the carrier and passes its context into `c.base.Write`, but the current `ForwardingWriteResult` exposes only timestamps, HTTP status/headers and preserved protocol errors. It does not expose the carrier or a request-scoped observation handle. Therefore the carrier's existence and SDK context propagation do **not** by themselves give `forwardResponses` a handle it can retain until the matching `Read` and accepted Control Plane post. A minimal explicit handle must be threaded through the forwarding result/processor lifecycle (or an equivalent typed request-scoped mechanism); a global mutable slot remains unsafe. This is the remaining key API seam to design and test.
 
 **Updated conclusion:** context propagation and JSON body-read ordering are now source-confirmed for the pinned SDK. This materially reduces uncertainty, but does not yet complete the request-scoped carrier handoff, prove tee safety, handle SSE, or prove accepted-delivery correlation. No source code was changed and no tests or runtime validation were executed for this audit step. Keep Buddy HTTP readiness fail-closed.
+
+
+
+### Processor-to-observer handoff: concrete seam found (2026-12-25)
+
+A focused trace of pinned Tunnel Client v0.0.19 `pkg/dispatcher/internal/processor.go` resolves where a request-scoped observer handle can travel without a global registry.
+
+**The handle already has a natural owner and lifetime:**
+- The command processor calls `writeResult, err := conn.Write(ctx, headers, req)` before it enters `forwardResponses`.
+- The same `writeResult` remains in scope through status/header handling and is available at the exact call to `forwardResponses(..., writeResult.StartedAt)`.
+- `ForwardingWriteResult` is therefore the narrowest existing return channel for an opaque, per-Write observation handle. A future additive field/interface can carry that handle from `forwardingConnection.Write` to the processor. The processor can pass it as an additional argument to `forwardResponses`, which retains it for the duration of the one command's response loop.
+- The terminal response loop already validates response ID equality, encodes the response, calls `postTunnelResponse`, and has a single success branch after that post. That success branch is the correct point to mark the matching observation delivered. A failed post, timeout, malformed response, mismatched ID, or generated terminal transport error must never mark discovery evidence accepted.
+
+This gives a direct chain without a map:
+`Write → ForwardingWriteResult.observationHandle → forwardResponses → matching response ID → successful postTunnelResponse → mark exact evidence accepted`.
+
+**Important correction to the earlier “per-connection” wording:** the carrier must be per `Write`/HTTP POST, not merely per `ForwardingConnection`. The public interface explicitly allows concurrent `Write` calls. Even if current processor usage typically has one command per connection, the observer contract must not rely on that assumption. The handle in the returned `ForwardingWriteResult` naturally scopes evidence to the individual write.
+
+**API design constraints:**
+1. Keep the concrete `internal.HeaderCarrier` private. Expose a narrow public interface or opaque handle with read-only bounded accessors, not mutable raw headers or credentials.
+2. Keep the handle out of JSON/logging and do not serialize it.
+3. Ensure the result handle is associated with the exact request ID and HTTP request that created the carrier; independently parse the captured body and verify JSON-RPC 2.0 plus matching ID and method-specific result shape.
+4. For `tools/list`, record only a complete catalog traversal. Pagination requires separate correlation for every page request/response, not merely the first page. The SDK may issue these as multiple writes; each result handle must be processed independently.
+5. The processor must consume the handle exactly once at the matching terminal response. Do not mark accepted in `Write`, on a status/header observation, on an intermediate notification, or after a generated error response.
+6. Keep the public interface backward-compatible where possible: an optional capability interface is safer than making every external `ForwardingConnection` implementation satisfy a newly expanded mandatory method. The `ForwardingWriteResult` field itself is additive, but tests and alternate implementations must verify nil means “no evidence”, never “assume success”.
+
+**Newly visible complication: pagination and SDK request scheduling.** Since a single high-level MCP command may trigger multiple HTTP POSTs (for example, tools/list pagination), a single handle on the original `conn.Write` result cannot automatically represent all pages unless the SDK/forwarding layer's command semantics explicitly keep them in one Write. The observer should therefore correlate each HTTP request carrier with its own JSON-RPC response and aggregate only after all pages are complete. Before implementation, inspect the exact v1.7.0 pagination behavior and how the Tunnel Client forwarding wrapper maps multiple SDK HTTP requests to Write results. If one SDK Write can create multiple HTTP POSTs, the accessor must expose a bounded per-Write collection or event stream rather than assuming one carrier equals one POST.
+
+**Audit status:** the processor handoff seam is source-confirmed and materially simpler than a global map. The pagination fan-out question remains open. No source code or tests were changed in this audit step; no runtime validation is claimed. Keep HTTP readiness fail-closed.
