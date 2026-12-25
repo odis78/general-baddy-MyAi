@@ -58,8 +58,9 @@ public class ReaRuntimeInstallerShellSyntaxTest {
         }
     }
     @Test public void probeFailureDiagnosticsAreBoundedAndRedactBearerTokens() {
-        StringBuilder output = new StringBuilder("Authorization: Bearer super-secret-value token=private-token\n");
+        StringBuilder output = new StringBuilder();
         for (int i = 0; i < 800; i++) output.append('x');
+        output.append(" Authorization: Bearer super-secret-value token=private-token\n");
         String detail = ReaRuntimeInstaller.diagnosticTail(output.toString());
         assertTrue(detail.length() <= 600);
         assertTrue(detail.contains("<redacted>"));
