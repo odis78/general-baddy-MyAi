@@ -53,7 +53,8 @@ final class ReaRuntimeInstaller {
             }
             String expectedMarker = runtimeMarkerContents();
             if (expectedMarker.equals(repairAttemptedForMarker)) {
-                throw new IOException("REA MCP probe still fails after one staged repair; refusing repeated runtime backups");
+                throw new IOException("REA MCP probe still fails after one staged repair; refusing repeated runtime backups: "
+                        + diagnosticTail(lastProbeFailure));
             }
             repairAttemptedForMarker = expectedMarker;
         }
