@@ -47,6 +47,8 @@ public final class JitiRuntimeController {
 
     private static final String PREFS = "jiti_control_center";
     private static final String AUTO_RECOVERY = "auto_recovery";
+    // Recovery is opt-in. A fresh install must never enable background process recovery by default.
+    static final boolean DEFAULT_AUTO_RECOVERY = false;
     private static final String DESIRED_RUNNING = "desired_running";
     private static final String DESIRED_PROFILE_PREFIX = "desired_profile.";
     private static final long PROFILE_WAIT_MS = 120_000L;
@@ -62,7 +64,7 @@ public final class JitiRuntimeController {
         boolean buddy = preferences.getBoolean(DESIRED_PROFILE_PREFIX + "buddy-tunnel", desiredRunning);
         boolean bridge = preferences.getBoolean(DESIRED_PROFILE_PREFIX + "rea-bridge", desiredRunning);
         boolean droid = preferences.getBoolean(DESIRED_PROFILE_PREFIX + "droidmcp", desiredRunning);
-        return shouldResumeAfterBoot(preferences.getBoolean(AUTO_RECOVERY, true),
+        return shouldResumeAfterBoot(preferences.getBoolean(AUTO_RECOVERY, DEFAULT_AUTO_RECOVERY),
                 buddy, bridge, droid);
     }
 
@@ -97,7 +99,7 @@ public final class JitiRuntimeController {
                 "stop.rea-bridge", "stop.droidmcp", "stop.buddy-tunnel"));
         commandGate = new CommandGate(operations);
         SharedPreferences preferences = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        autoRecovery = preferences.getBoolean(AUTO_RECOVERY, true);
+        autoRecovery = preferences.getBoolean(AUTO_RECOVERY, DEFAULT_AUTO_RECOVERY);
         desiredRunning = preferences.getBoolean(DESIRED_RUNNING, false);
     }
 
