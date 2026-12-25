@@ -109,7 +109,12 @@ jobs:
           export PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1):$PATH" # apksigner
           cd rebuild-check
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" native/build.sh
-          env -u BUDDY_KEYSTORE ./gradlew --no-daemon assembleFdroidRelease
+          env -u BUDDY_KEYSTORE -u BUDDY_KEYSTORE_PASSWORD -u BUDDY_KEY_ALIAS -u BUDDY_KEY_PASSWORD ./gradlew --no-daemon -Pbuddy.fdroid.unsigned=true assembleFdroidRelease
           unsigned=$(find app/build/outputs/apk/fdroid/release -name '*.apk' | head -1)
+          if apksigner verify "$unsigned" >/dev/null 2>&1; then
+            echo "F-Droid reproducibility build unexpectedly produced a signed APK" >&2
+            exit 1
+          fi
+          echo "F-Droid reproducibility build is unsigned as required"
           apksigcopier compare --unsigned "$FDROID_APK" "$unsigned"
           echo "The F-Droid APK is reproducible"
