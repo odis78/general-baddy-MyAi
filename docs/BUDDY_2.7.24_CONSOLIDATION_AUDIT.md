@@ -1,0 +1,55 @@
+# Buddy Control Center 2.7.24 consolidation audit
+
+Status: Phase 1 in progress. This file records source and CI evidence only. No runtime code, configuration, UI, device state, or signing secrets have been changed by this audit.
+
+## Branch and version anchors
+
+| Anchor | Version | Version code | Commit / evidence |
+|---|---:|---:|---|
+| `feature/buddy-2.7.20-stable-launch` | 2.7.20 | 443 | head `339cf71d30ca206af1f3e3d629f7546c3667c44b` |
+| `feature/buddy-2.7.6-safe-controls` | 2.7.22 | 445 | head `03fcbe0a363e90cc9d6cb779c0e270db593589f4` |
+| `fix/unified-launch-order-20261224-final` | 2.7.22 | 445 | head `5677f07586bd39146c839a69b5783526c151f26c` |
+| `fix/jiti-readiness-panel-20261225` | 2.7.23 | 446 | head `0a2d275c03926b39baa52a985069e10572d533d9` |
+
+The 2.7.23 branch is based on the 2.7.22 final launch-order branch and contains 14 commits after it. The comparison from the 2.7.22 safe-controls branch to 2.7.23 reports eight commits and changes concentrated in the embedded-build workflow, JITI Control Center UI, Runtime Controller, and its instrumentation test.
+
+## Confirmed source findings
+
+### Runtime Controller and dependency model
+
+- The 2.7.20 implementation started the main Buddy tunnel first, prepared the shared Node.js/helper payloads, then started Bridge followed by DroidMCP. REA bootstrap was deliberately independent and later because its source bootstrap could take several minutes.
+- The 2.7.22 final launch-order change moved REA 6.5.0 bootstrap before shared helper preparation and Bridge/DroidMCP. Its own static source audit explicitly asserts this order.
+- In `EmbeddedBuddyRegistry`, `rea-bridge` depends on `buddy-linux`, `tunnel-client`, and `remote-tunnel-bridge`; `droidmcp` depends on `buddy-linux`, `tunnel-client`, and `remote-tunnel-droidmcp`. Neither declares `rea-android` as a direct dependency. This is a material design question, not yet a license to change the order: inspect the actual helper protocol and existing tests before deciding whether REA bootstrap should gate the two independent helper profiles.
+- 2.7.22/2.7.23 correctly retain the safety gate that DroidMCP may only launch after Bridge reports READY. The 2.7.23 change makes this dependency block explicit in the event log and panel.
+- The 2.7.20+ implementation strengthened cached READY validation: a persisted READY snapshot is not trusted without verified process identity, live health, full MCP discovery, and accepted remote delivery evidence.
+- The 2.7.20+ DroidMCP contract expects seven tools, Android all-files access, and separate Buddy/shared-storage roots. Preserve this unless a regression test proves otherwise.
+
+### 2.7.23 UI and startup telemetry
+
+- 2.7.23 adds a unified-start event wrapper, explicit START_STAGE events, and the live “Ход единого запуска” panel. These are useful diagnostics and should be retained.
+- The panel's event scan and the controller's stage events require tests for repeated launches, old events, stage ordering, and terminal failure selection. The current report showed the sequence failing at REA and DroidMCP being blocked behind Bridge, which is consistent with the controller's safety gate.
+- The 25 Dec device report separately recorded Buddy Linux and Buddy MCP as STALE. This is a runtime observation, not proof that the 2.7.23 source introduced a regression in those components. Investigate with fresh process/health/MCP evidence before assigning a code cause.
+
+## CI evidence
+
+- Embedded JITI workflow run `51660984139` for the 2.7.22 safe-controls head completed successfully. Its six jobs included source audit, Linux ARM64 Tunnel Client, Android ARM64 Tunnel Client, Alpine ARM64 REA/Bridge/DroidMCP checks, signed APK build/verification, and Linux x86_64 KVM emulator UI/credential regression.
+- Embedded JITI workflow run `51667050105` for the 2.7.23 head also completed successfully across the same six jobs. This validates build-time and emulator contracts, not live readiness on the physical Infinix device.
+- The generic PR Build run `51667056059` failed in the APK job because `BUDDY_KEY_ALIAS is required`. The failure is in workflow environment wiring, not a Java/Kotlin compile failure. The embedded JITI build workflow has a separate permanent-signing preparation and certificate verification path. The 2.7.24 pipeline must pass all four signing inputs and verify the installed-project certificate SHA-256 before publishing an installable update.
+- The embedded JITI workflow currently lists explicit push branches. The 2.7.24 branch must be added to that trigger (or the workflow must be deliberately dispatched) so the required build and emulator gates actually run.
+
+## Open audit items
+
+1. Locate and verify the exact 2.7.19 source/commit and all available 2.7.21 artifacts/CI evidence. Do not infer missing version facts from neighboring branches.
+2. Compare 2.7.20, 2.7.22, and 2.7.23 implementations of `JitiRuntimeController`, `RuntimeHealthProbe`, `RuntimeProcessLauncher`, `ReaRuntimeInstaller`, `BuddyRuntimeAdapter`, and the Android/REA integration.
+3. Read the complete 25 Dec diagnostic report and extract all 12 component snapshots and the complete event timeline.
+4. Identify why the installed REA MCP failed its live 207-tool startup probe. The successful Alpine ARM64 CI probe is not a substitute for the physical-device probe.
+5. Establish the signing certificate fingerprint used by the currently installed 2.7.23 app and verify it matches the permanent CI signing identity. Never change package identity or signing key.
+6. Build a component-by-component transfer matrix with source commit, dependencies, proof, risks, and post-transfer tests before making runtime changes.
+
+## Non-negotiable safeguards
+
+- Keep the 2.7.23 branch as the source for this isolated consolidation branch; do not rewrite or force-push historical branches.
+- Preserve working UI, tabs, MCP tools, app identity, package name `app.buddy.assistant.internal`, and the permanent signing identity.
+- Do not claim physical-device READY from CI results.
+- Do not weaken readiness checks, skip MCP delivery proof, or start a dependent component after a failed prerequisite.
+- Do not publish an APK until its package, version code, signature certificate, native/runtime payload hashes, and CI evidence are verified.
