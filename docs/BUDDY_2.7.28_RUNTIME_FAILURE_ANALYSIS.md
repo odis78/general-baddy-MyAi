@@ -378,3 +378,16 @@ Sources:
 - https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/channel_transport_factory.go
 - https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/internal/roundtripper.go
 - https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/internal/context.go
+
+
+### Audit correction: redirect bodies are also captured (2026-12-25)
+
+A final line-by-line recheck found and corrects one inaccurate sentence in the preceding OAuth/redirect section. Tunnel Client v0.0.19 `ForwardingRoundTripper.RoundTrip` captures a response body when `StatusCode < 200 || StatusCode >= 300`. Therefore HTTP 3xx redirect responses ARE in the current non-success capture range; they are not excluded. A 3xx body can populate `HeaderCarrier.responseBody`, and a later same-origin 200 response calls `StoreResponse` without clearing that capture. The stale-body hazard therefore applies to redirects as well as OAuth 401/403 retries, and is stronger than the preceding paragraph stated.
+
+The earlier claim that 3xx is outside the capture condition is withdrawn. The correct sequence is: intermediate 3xx response stores status/headers and captures/replays its body; Go's http.Client follows the allowed redirect and invokes the forwarding RoundTripper again with the same request context; final 200 overwrites status/headers but leaves the 3xx body capture unless explicitly reset or attempt-scoped. The observer must select only the final response consumed by the SDK, never an intermediate redirect body.
+
+A further nuance: `StoreTransportError` records a non-nil error but does not clear status, headers or body from earlier attempts. Therefore a final transport error can coexist with stale prior response metadata. A finalized snapshot must be gated on the actual logical SDK Write outcome, not on the presence of a carrier status or body. Any final Write error makes the observation ineligible.
+
+**Required correction to the design and tests:** retain immutable metadata per RoundTripper attempt (including 3xx body capture where needed for compatibility), and expose an explicit finalized logical-Write outcome. Include 302/307/308 with a non-empty JSON-looking body followed by final 200 JSON; assert the observer sees only the final 200 body. Include OAuth 401→200 and both retry/redirect paths ending in transport errors. The simpler StoreResponse reset remains useful defense-in-depth but is not a sufficient representation of the final logical attempt by itself.
+
+This correction is source-confirmed from the exact predicate in `pkg/mcpclient/internal/roundtripper.go`; no source implementation or tests were changed or executed. Keep Buddy HTTP readiness fail-closed.
