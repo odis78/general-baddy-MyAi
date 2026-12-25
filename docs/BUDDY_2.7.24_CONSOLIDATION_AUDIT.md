@@ -34,6 +34,32 @@ The 2.7.23 branch is based on the 2.7.22 final launch-order branch and contains 
 - The panel's event scan and the controller's stage events require tests for repeated launches, old events, stage ordering, and terminal failure selection. The current report showed the sequence failing at REA and DroidMCP being blocked behind Bridge, which is consistent with the controller's safety gate.
 - The 25 Dec device report separately recorded Buddy Linux and Buddy MCP as STALE. This is a runtime observation, not proof that the 2.7.23 source introduced a regression in those components. Investigate with fresh process/health/MCP evidence before assigning a code cause.
 
+## Preliminary component transfer matrix
+
+| Component / capability | Best current source candidate | Evidence and limitation | 2.7.24 disposition |
+|---|---|---|---|
+| JITI Control Center UI | 2.7.23 | Adds live startup stages and event-backed progress; custom CI emulator UI checks passed. | Preserve intact. |
+| Runtime Controller / recovery | 2.7.22 final, carried into 2.7.23 | Exact process identity, stale-PID handling, desired-state recovery, live health/MCP/delivery validation for cached READY. | Preserve; do not weaken. |
+| Buddy MCP | 2.7.22/2.7.23 source | Prior phone evidence showed 47/47 tools READY; 2.7.23 report later showed STALE snapshots, not a proven source regression. | Preserve; require fresh phone-side revalidation. |
+| Main Tunnel Client | 0.0.19 | Linux ARM64 and Android ARM64 CI builds passed on 2.7.20–2.7.23 workflows. | Preserve exact pinned source, binary hash, and health contract. |
+| REA Runtime | REA 6.5.0 | CI Alpine ARM64 doctor/probe reported 207/207 tools and 6/6 prompts; 2.7.23 phone report failed the live startup probe. | Preserve package and strict 207/6 contract; improve failure evidence, then diagnose physical failure. |
+| REA Bridge | 0.1.3 | CI stdio smoke: 6 tools, root available, action gates enforced. Physical report did not show READY; exact cause still needs full report evidence. | Preserve; diagnose launch/health/MCP failure. |
+| DroidMCP | 0.4.0 | CI stdio smoke: 7 read-only tools, both roots, private Buddy exclusions and path guards. Phone report correctly withheld launch after Bridge was not READY. | Preserve; keep Bridge READY gate and two-root contract. |
+| Android Accessibility recovery | 2.7.21+ | BuddyService.restoreAccess uses existing guarded recovery and does not enable a service the user had disabled. | Preserve exact guarded behavior. |
+| Alpine / PRoot | 2.7.20–2.7.23 | Native build and emulator tests passed; physical report's Buddy Linux status was STALE. | Preserve; require fresh device identity/health evidence. |
+| Signing / update identity | 2.7.20 and 2.7.23 embedded builds | Both verified certificate SHA-256 b57f1c4999cae26a97c7cc311330786184fea06722de18cb8df2ec4e34656f71. | Mandatory: same package app.buddy.assistant.internal, same certificate, versionCode 447. |
+
+### Historical launch-order decision
+
+The source history contains two deliberate alternatives: an intermediate commit 5b5c224 ran the independent helper chain before optional REA bootstrap; commit 8a1aaf4 restored REA bootstrap before helper preparation. The final 2.7.23 controller still attempts Bridge when REA fails; it only blocks DroidMCP when Bridge itself does not confirm READY. Therefore the device log does **not** prove that REA failure caused Bridge failure. The safest choice is to preserve the final 2.7.23 dependency gate, obtain Bridge's actual failure detail, and only then consider a launch-order change. No launch-order rewrite is included in the current candidate.
+
+### Changes already made on the isolated 2.7.24 branch
+
+- Version set to 2.7.24 / versionCode 447; package identity remains unchanged.
+- Generic APK workflow now passes all four permanent signing inputs. This addresses the confirmed PR-build failure BUDDY_KEY_ALIAS is required; it does not change the signing key.
+- REA live-probe failure detail is now retained in the exception/event path, bounded to 600 characters and redacted for Authorization/Bearer, API-key, and token values. A regression test covers bounds and redaction. Probe pass/fail criteria are unchanged.
+- The 2.7.24 branch is included in the embedded JITI workflow push trigger.
+
 ## CI evidence
 
 - Embedded JITI workflow run `51648884973` for 2.7.20 completed successfully across six jobs.
