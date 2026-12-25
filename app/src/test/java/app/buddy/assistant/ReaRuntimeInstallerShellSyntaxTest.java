@@ -51,7 +51,7 @@ public class ReaRuntimeInstallerShellSyntaxTest {
 
     @Test public void freshlyInstalledRuntimeMayProbeBeforePublishingItsMarker() throws Exception {
         String expected = ReaRuntimeInstaller.markerValueForProbe(null, true);
-        assertTrue(expected.startsWith("6.5.0\\nv26.13.1\\n"));
+        assertTrue(expected.startsWith("6.5.0\nv26.13.1\n"));
     }
 
     @Test public void missingRuntimeMarkerIsRejectedOutsideFreshInstallPath() {
