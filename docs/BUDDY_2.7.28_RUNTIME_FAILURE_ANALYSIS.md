@@ -414,3 +414,53 @@ A further trace across `forwarding_transport_impl.go`, `forwarding_transport.go`
 **Failure cases that still need executable tests:** OAuth 401→200; 302/307/308→200; multiple redirects; final RoundTripper error; redirect-policy rejection; body read error; body cap overflow; SDK Read error; parallel Writes; notification path; JSON-RPC ID mismatch; Control Plane post failure. Also prove that teeing preserves every byte delivered to the SDK and does not pre-read or block.
 
 **Design conclusion:** prototype a resettable, monotonically numbered per-Write current-attempt snapshot rather than prematurely introducing an attempt-history subsystem. Keep a final logical Write/Read success gate and exact accepted-post correlation. This is a proposed design derived from static source inspection, not an implemented or tested change. No source code or device state was changed. Keep Buddy HTTP readiness fail-closed.
+
+
+
+### Isolated test harness audit for the HTTP observer (2026-12-25)
+
+The pinned Tunnel Client v0.0.19 already has enough test seams to validate the proposed observer without starting Buddy, touching Android, or changing the running tunnel.
+
+**1. RoundTripper attempt-state tests**
+
+`pkg/mcpclient/internal/roundtripper_test.go` already defines a small `roundTripperFunc` fake and constructs a `HeaderCarrier` directly with `ContextWithHeaders`. This is the lowest-cost place to test attempt replacement and body capture deterministically. Existing coverage includes bounded non-success body capture/replay, oversized bodies, body-read errors, and the explicit fact that successful bodies are not currently captured.
+
+Add table-driven tests with a scripted RoundTripper that returns:
+- 401 with challenge JSON, then 200 with a different JSON body;
+- 302/307/308 with a JSON-looking body, then 200 with a different JSON body;
+- a response followed by a transport error;
+- redirect-policy failure and redirect limit failure;
+- concurrent requests with independent contexts/carriers.
+
+For every sequence, assert the finalized status, headers, body bytes, attempt number and error all belong to the same final logical attempt. Also assert that the successful-body tee is initially empty, does not read ahead, preserves every byte for the caller, marks complete only at EOF, and becomes ineligible on read error, early close or cap overflow. Keep the existing non-success replay tests intact because upstream error preservation is separate behavior.
+
+**2. SDK HTTP integration tests**
+
+`pkg/mcpclient/forwarding_transport_impl_test.go` already uses `httptest.NewServer`, `mcp.StreamableClientTransport`, `NewForwardingTransport` and the real SDK `Write` / `Read` lifecycle. `TestForwardingConnectionPreservesHTTPMCPErrorEndToEnd` is the closest template. Extend this layer for a real same-origin redirect chain and a final JSON response, then verify the SDK receives the exact response and the observer snapshot selects only the terminal response. Test a rejected cross-origin redirect separately.
+
+OAuth is not equivalent to a redirect and must not be simulated by merely returning two scripted RoundTripper responses in a unit test. The unit test proves carrier reset; an SDK-level OAuth test must additionally prove that the configured SDK authorization handler consumes the challenge and retries within one logical `Write`. Its fake authorization endpoint and credentials must be isolated test fixtures, never copied from a real profile. If the SDK OAuth handler cannot be injected cleanly at this layer, keep OAuth retry as a separately documented integration-test prerequisite rather than claiming the unit test covers it.
+
+**3. Dispatcher delivery tests**
+
+`pkg/dispatcher/internal/processor_test.go` already provides `TestProcessorForwardResponses`, `newRecordingResponder`, `fakePolledCommand` and in-memory MCP transports. Use this seam to verify that the opaque per-Write evidence handle survives through the matching `conn.Read`, and that accepted disposition is recorded only after the matching response has been successfully posted. Required negative cases are mismatched JSON-RPC ID, read failure, notification/no terminal response, generated local error and Control Plane post failure. Existing processor fixtures should be extended rather than creating a parallel fake delivery stack.
+
+**4. Focused command sequence**
+
+The pinned `go.mod` declares Go 1.27 (toolchain 1.27.3). The Makefile's race gate is `go test -race -trimpath ./...` through `make test-go-race`. The narrow pre-merge sequence for the observer work should be:
+
+```sh
+go test ./pkg/mcpclient/internal ./pkg/mcpclient ./pkg/dispatcher/internal
+go test -race ./pkg/mcpclient/internal ./pkg/mcpclient ./pkg/dispatcher/internal
+go test -race -trimpath ./...
+```
+
+Run the focused packages after each implementation slice; run the full race gate before proposing a merge. The full command is intentionally last because it covers unrelated packages and should not obscure a narrowly failing test.
+
+**Audit result:** the test harness is already present; no new test framework or Android test fixture is needed. The missing coverage is specifically attempt replacement across retries/redirects, successful-body tee semantics, SDK OAuth retry integration, and delivery acceptance gating. These tests have not been added or executed. This remains a test-design audit only; no Tunnel Client source, tests, Android runtime, APK or production configuration was changed. HTTP readiness remains NOT_READY until implementation and all relevant tests pass.
+
+Pinned source references:
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/internal/roundtripper_test.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/forwarding_transport_impl_test.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/dispatcher/internal/processor_test.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/Makefile
+- https://github.com/openai/tunnel-client/blob/v0.0.19/go.mod
