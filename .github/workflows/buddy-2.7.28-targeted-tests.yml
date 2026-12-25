@@ -1,0 +1,30 @@
+name: Buddy 2.7.28 targeted unit validation
+
+on:
+  push:
+    branches:
+      - feature/buddy-control-center-2.7.28-evidence-consolidation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: buddy-2.7.28-unit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+      - name: Run Android unit tests and compile debug APK
+        run: ./gradlew --no-daemon testGithubDebugUnitTest assembleGithubDebug
