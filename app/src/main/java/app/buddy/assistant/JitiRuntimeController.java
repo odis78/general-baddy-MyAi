@@ -530,11 +530,18 @@ public final class JitiRuntimeController {
                         + exitCode + ". " + profileDiagnostics(runtimeDir));
                 return false;
             }
-            if (RuntimeHealthProbe.isReady(health)
-                    && RuntimeHealthProbe.isMcpDiscovered(health, expectedTools)
-                    && RuntimeHealthProbe.isRemoteConnected(health, expectedTools)) {
-                record(id, ComponentStatus.READY, readPid(runtimeDir), SecretRedactor.redact(RuntimeHealthProbe.diagnostics(health)));
-                return true;
+            if (RuntimeHealthProbe.isReady(health)) {
+                if (RuntimeHealthProbe.isMcpTransportUnsupported(health)) {
+                    record(id, ComponentStatus.NOT_READY, readPid(runtimeDir),
+                            "Tunnel Client transport has no verified MCP initialize/discovery evidence; endpoint startup probe is not MCP readiness. "
+                                    + profileDiagnostics(runtimeDir));
+                    return false;
+                }
+                if (RuntimeHealthProbe.isMcpDiscovered(health, expectedTools)
+                        && RuntimeHealthProbe.isRemoteConnected(health, expectedTools)) {
+                    record(id, ComponentStatus.READY, readPid(runtimeDir), SecretRedactor.redact(RuntimeHealthProbe.diagnostics(health)));
+                    return true;
+                }
             }
             record(id, ComponentStatus.RUNNING, readPid(runtimeDir), "Waiting for dynamic health URL, complete MCP discovery and accepted remote delivery");
             progress(listener, id + ": ожидание health/MCP/Control Plane подтверждения");
