@@ -1202,3 +1202,68 @@ D. Android validator tests remain separate and must consume the exact receipt sc
 6. Only then implement Android HTTP validation/diagnostics and run the complete CI matrix.
 
 **Audit conclusion:** the repository already has most of the test scaffolding needed: deterministic observer fixtures, scripted dispatcher connections, failing/counting responders, deadline barriers and real SDK HTTP integration patterns. The critical uncovered cases are cross-request handle isolation, exact response-post confirmation (not the broad returned delivery boolean), and the real POST-SSE two-command concurrency race. This pass changed documentation only; no source, tests, patcher, Tunnel Client checkout, APK, device state, keys or runtime configuration were changed. No tests were run.
+
+
+### HTTP observer state-machine, boundedness and recovery audit (2026-12-25)
+
+Inspected the complete pinned v0.0.19 `pkg/mcpclient/protocol_observation.go`, its health projection in `pkg/healthstate/mcp.go`, and the existing observer lifecycle, pagination, invalidation, stale-response and concurrency tests. This was a source audit only; no upstream or Buddy source was changed and no tests were run.
+
+**1. Existing observer fencing and bounded state**
+
+- `ProtocolObservation` has no registry of outstanding request tokens. A token is a small value containing child generation, initialize epoch, server-discover epoch, catalog revision, method, negotiated protocol version and page eligibility. This avoids an unbounded token map, but the token itself does not contain a JSON-RPC request ID; the forwarding layer must continue to enforce exact response-ID matching before calling the observer.
+- The observer serializes state transitions with one mutex. Parsing happens before publication; publication rechecks generation/epoch/revision while holding the mutex. Snapshot takes defensive copies of slices and timestamps, then releases the lock before projecting status.
+- Catalog retention is bounded: at most 32 pages, 4 KiB cursor input, SHA-256 cursor hashes, 256 tool names, 128 bytes per name and 16 KiB encoded names. The response and params parsing bounds are 1 MiB and 8 KiB respectively. Cursor values themselves are not retained in health.
+- There is no TTL or expiry mechanism for existing stdio tokens. Staleness is controlled by generation/epoch/revision changes and the stdio connection's response-deadline retirement. HTTP must not assume these mechanisms automatically bound or expire its additional staged-delivery handles.
+
+**2. Exact state-machine consequence for HTTP**
+
+The existing observer is not directly a two-phase HTTP observer:
+- `requestWritten` mutates discovery state at physical write time. A new initialize resets initialize/server-discover/catalog evidence; a new first-page tools/list advances the catalog revision and resets the prior traversal.
+- `response` parses and publishes immediately on read. For stdio, that is the intended same-child observation boundary. For HTTP, it is too early because the exact terminal response may still fail, time out or be rejected while being posted to the Control Plane.
+- The existing token's generation/epoch/revision checks are reusable, as are the pure bounded parsers, but HTTP must separate parse/stage from publication. Stage the parsed bounded candidate on a request-local handle; only the exact dispatcher confirmation after the matching terminal response post succeeds may call the existing publication path.
+- A successful Control Plane post of a JSON-RPC error response is delivery, not successful discovery. The staged protocol candidate must already have passed the method-specific success parser; an error response must invalidate/fail the discovery attempt, never be promoted.
+- A delivery failure must not be converted into a successful receipt or use a later aggregate `last_accepted` timestamp. The relevant HTTP catalog remains incomplete until a newly confirmed traversal succeeds.
+
+**3. Concurrency and terminal-state rules**
+
+The source's revision fencing provides a sound base:
+- Two cursorless tools/list requests cannot be merged: each valid first page advances the revision, so the earlier token becomes stale.
+- A cursor continuation is eligible only when its hashed cursor matches the currently expected cursor and the traversal remains active at the same revision.
+- `tools/list_changed` advances the revision, clears the catalog/cursor traversal, marks the list partial, and makes all previously issued page tokens stale. A delayed response cannot republish into that revision.
+- Endpoint replacement must add an independent endpoint-generation fence. A response/post from an old transport instance must fail confirmation even if the catalog revision happens to match.
+- For HTTP, each request-local handle needs a one-way lifecycle: pending -> staged -> delivered, or pending/staged -> invalidated/expired. Confirmation must be idempotent; duplicate, late, expired or stale-generation confirmation is a no-op. No terminal state can transition back to staged or delivered.
+- A handle must be tied to the exact logical command and its exact response ID in dispatcher scope. A notification, notification acknowledgement, generated local error, preserved MCP error, unrelated command or successful post for another response cannot confirm it.
+
+**4. Memory bounds and expiry requirements for the new HTTP layer**
+
+The current observer's bounded catalog does not bound an additional HTTP handle registry. Before implementation, define explicit limits:
+- Bound the number of simultaneously outstanding handles globally per long-lived endpoint observer. Reject or mark new evidence limited when the cap is reached; never silently evict an active handle and later accept its confirmation.
+- Bound each staged candidate to the already established parser limits and retain parsed projections, not raw response bodies, JSON-RPC IDs, cursor strings, headers or session data.
+- Give every handle a finite expiry no later than the owning dispatcher command's maximum response lifetime. Expiry should be enforced on stage/confirm and during bounded registry pruning; do not require one goroutine or timer per handle.
+- Remove terminal handles promptly. Prune expired terminal/pending entries before admitting new work; if capacity remains exhausted, report evidence unavailable/limited rather than growing memory.
+- Keep the endpoint generation and catalog revision on each handle. A handle's terminal confirmation must recheck both under the observer mutex immediately before publishing.
+
+The exact numeric handle cap and expiry duration should be selected from the actual dispatcher concurrency and command-TTL configuration during implementation, not guessed in this documentation audit. A small fixed cap is preferable to a large speculative allowance because staged candidates are per-request state.
+
+**5. Recovery after tools/list_changed**
+
+The existing behavior is intentionally recoverable without restarting the child or repeating initialize:
+1. On reading `notifications/tools/list_changed`, immediately advance catalog revision and clear all accumulated tool names and cursor state.
+2. Preserve valid initialize/server-discover identity for the same endpoint generation; restore the protocol state to `initialized` or `server_discovered`, while reporting `tools_list_changed` and a partial/incomplete tools list.
+3. Start a fresh cursorless tools/list traversal. Do not reuse a cursor from the invalidated traversal.
+4. Stage each page, and only append/advance its cursor after that page's exact terminal response has been successfully delivered to the Control Plane.
+5. Mark the catalog complete only after the terminal page is both parsed successfully and confirmed delivered. Any failed page post, invalid cursor, page limit, endpoint replacement or subsequent list_changed leaves the catalog incomplete.
+6. If a staged page is invalidated while its Control Plane post is in flight, the later confirmation must fail the revision check. The next fresh traversal, not the old completion, restores readiness.
+
+**6. Test gaps closed by this audit**
+
+Existing tests already cover child replacement, initialize/discover epochs, stale responses, cursor mismatch/cycles, pagination bounds, list_changed invalidation/recovery, defensive snapshot copies and concurrent invalidation. They do not prove the new HTTP delivery state machine. Add explicit tests for:
+- handle-cap exhaustion and recovery after expired handles are pruned;
+- pending/staged expiry, duplicate confirmation and confirmation racing with list_changed;
+- endpoint replacement between stage and successful post;
+- a page post failure followed by a fresh cursorless traversal;
+- reverse-order confirmations from two traversals, proving old revision cannot publish;
+- preserving initialize/server-discover identity while list_changed invalidates only the catalog;
+- ensuring the terminal page is not complete until its own exact post is confirmed.
+
+**Audit conclusion:** the existing observer already supplies strong generation/revision fencing, bounded pagination and deterministic list_changed recovery. It does not supply HTTP delivery staging, handle expiry or a bound on concurrent request-local receipts. Reuse its parser and revision model, but implement a separate bounded two-phase HTTP observation layer; do not retrofit delivery semantics into the existing stdio path. This pass changed documentation only. No source, tests, patcher, Tunnel Client checkout, APK, device state, keys or runtime configuration were changed. No tests were run.
