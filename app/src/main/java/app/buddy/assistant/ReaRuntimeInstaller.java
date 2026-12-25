@@ -88,7 +88,7 @@ final class ReaRuntimeInstaller {
         probeFile.delete();
         ensureBundledSkill(app);
         ensureReaProbeInstalled(app);
-        if (!verifyReaMcpRuntime(app)) {
+        if (!verifyReaMcpRuntime(app, true)) {
             throw new IOException("Installed REA MCP did not pass the live 207-tool startup probe: "
                     + diagnosticTail(lastProbeFailure));
         }
@@ -251,6 +251,11 @@ final class ReaRuntimeInstaller {
     }
 
     static synchronized boolean verifyReaMcpRuntime(Context context) {
+        return verifyReaMcpRuntime(context, false);
+    }
+
+    /** Allows a missing marker only immediately after the pinned installer has committed a fresh runtime. */
+    static synchronized boolean verifyReaMcpRuntime(Context context, boolean allowMissingMarker) {
         lastProbeFailure = "";
         Context app = context.getApplicationContext();
         File marker = new File(Linux.root(app), "root/.buddy-rea-runtime-version");
@@ -258,6 +263,16 @@ final class ReaRuntimeInstaller {
         try {
             markerValue = new String(java.nio.file.Files.readAllBytes(marker.toPath()),
                     java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.nio.file.NoSuchFileException error) {
+            if (!allowMissingMarker) {
+                verifiedRuntimeMarker = null;
+                lastProbeFailure = "runtime marker unreadable: " + error.getClass().getSimpleName();
+                Log.w(TAG, "REA live probe skipped: " + diagnosticTail(lastProbeFailure));
+                return false;
+            }
+            markerValue = markerValueForProbe(null, true);
+            lastProbeFailure = "";
+            Log.i(TAG, "REA live probe is validating a freshly committed runtime before its version marker is published");
         } catch (Exception error) {
             verifiedRuntimeMarker = null;
             lastProbeFailure = "runtime marker unreadable: " + error.getClass().getSimpleName();
@@ -301,6 +316,12 @@ final class ReaRuntimeInstaller {
         }
         verifiedRuntimeMarker = null;
         return false;
+    }
+
+    static String markerValueForProbe(String markerValue, boolean allowMissingMarker) throws IOException {
+        if (markerValue != null) return markerValue;
+        if (allowMissingMarker) return runtimeMarkerContents();
+        throw new IOException("REA runtime marker is required before the live probe");
     }
 
     static String diagnosticTail(String output) {
