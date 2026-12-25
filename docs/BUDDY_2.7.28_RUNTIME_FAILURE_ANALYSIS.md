@@ -306,3 +306,26 @@ This gives a direct chain without a map:
 **Newly visible complication: pagination and SDK request scheduling.** Since a single high-level MCP command may trigger multiple HTTP POSTs (for example, tools/list pagination), a single handle on the original `conn.Write` result cannot automatically represent all pages unless the SDK/forwarding layer's command semantics explicitly keep them in one Write. The observer should therefore correlate each HTTP request carrier with its own JSON-RPC response and aggregate only after all pages are complete. Before implementation, inspect the exact v1.7.0 pagination behavior and how the Tunnel Client forwarding wrapper maps multiple SDK HTTP requests to Write results. If one SDK Write can create multiple HTTP POSTs, the accessor must expose a bounded per-Write collection or event stream rather than assuming one carrier equals one POST.
 
 **Audit status:** the processor handoff seam is source-confirmed and materially simpler than a global map. The pagination fan-out question remains open. No source code or tests were changed in this audit step; no runtime validation is claimed. Keep HTTP readiness fail-closed.
+
+
+### Pagination and per-command HTTP request count (SDK v1.7.0) (2026-12-25)
+
+Inspected the complete `streamableClientConn.Write` implementation in the pinned SDK `mcp/streamable.go`.
+
+**Confirmed transport behavior:** one SDK `Write(ctx, msg)` encodes one JSON-RPC message and performs one HTTP POST through `doRequest`. The Streamable HTTP transport does not itself follow MCP `nextCursor` values or automatically issue additional `tools/list` pages. Pagination is expressed as later JSON-RPC `tools/list` requests by the MCP client/caller. Each such request reaches the Tunnel Client processor as its own command and has its own `conn.Write` / `ForwardingWriteResult` lifecycle.
+
+**Exception to “one Write, one POST”:** when OAuth authorization is configured, an initial 401/403 may trigger an authorization flow and a second call to `doRequest` from the same `Write`. Same-origin redirects may also cause additional RoundTripper invocations under the HTTP client. These are transport retries/hops for one logical JSON-RPC request, not additional MCP pagination pages. An observer must not count them as separate tools/list pages or accept an unauthenticated/failed first attempt as discovery evidence. The final successful response must be tied to the exact logical request and matching JSON-RPC response.
+
+**Pagination evidence contract:** accumulate page observations across distinct command lifecycles in one local discovery epoch. For each page:
+- require authenticated HTTP success and a complete JSON-RPC response;
+- require exact request/response ID match and method `tools/list`;
+- parse the result's `tools` and optional `nextCursor` with strict bounds;
+- reject repeated cursors, cycles, duplicate/invalid page transitions, truncation, parse errors and excessive page counts;
+- only mark a page delivered after its matching terminal response has been successfully posted to the Control Plane;
+- declare the catalog complete only after a successfully delivered page with no `nextCursor`.
+
+The observer should retain only bounded catalog metadata needed for readiness (for example, tool names/count, page count, completion flag and epoch), not raw request/response bodies, authorization headers, or session secrets. Since each page is a separate command, the `ForwardingWriteResult` handle is a good per-page carrier; the epoch-level accumulator is separate and must be invalidated when the active HTTP transport/client is rebuilt or the observer is detached.
+
+**Updated design conclusion:** the proposed additive opaque handle on `ForwardingWriteResult`, passed by the processor into `forwardResponses`, is sufficient for per-command request/response correlation. No global per-request map is needed for normal JSON page handling. A separate bounded epoch accumulator is still needed to aggregate delivered pages into a complete catalog. OAuth retry and redirect behavior require dedicated tests to ensure one logical request produces at most one accepted evidence event.
+
+No source code or tests were changed in this audit step. This is static source analysis only; no runtime validation is claimed. Keep Buddy HTTP readiness fail-closed.
