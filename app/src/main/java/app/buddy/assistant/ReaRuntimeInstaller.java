@@ -304,9 +304,9 @@ final class ReaRuntimeInstaller {
 
     static String diagnosticTail(String output) {
         if (output == null) return "<null>";
-        String value = output.trim();
+        String value = safeDiagnostic(output.trim());
         if (value.length() > 600) value = value.substring(value.length() - 600);
-        return safeDiagnostic(value).replace('\n', ' ');
+        return value.replace('\n', ' ');
     }
 
     private static String safeDiagnostic(String value) {
