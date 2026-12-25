@@ -1398,3 +1398,122 @@ Current diagnostics display transport, child state/generation, evidence, initial
 8. Only after Go and Android tests pass, run the real HTTP POST-SSE integration test and then physical-device validation.
 
 **Audit conclusion:** the health projection has a clean ownership boundary for the proposed contract, but the current aggregate is not atomic and may intentionally strip details under size pressure. The Android remote predicate also has an upstream stdio-only dependency that must be separated before HTTP can ever pass. The correct design keeps per-request observation and delivery proof together in MCP details, while treating global Control Plane and response-delivery components as independent health gates. No source, tests, patcher, Tunnel Client checkout, APK, device state, key or runtime configuration was changed in this pass. No tests were run.
+
+
+### Cross-layer contract test matrix audit (2026-12-25)
+
+This pass compared the existing Android regression suite and pinned Tunnel Client v0.0.19 observer/dispatcher tests against the proposed HTTP receipt contract. It was source-only; no tests were executed and no source/test files were changed.
+
+**Exact inspected test files**
+- Buddy `RuntimeHealthProbeTest.java`, blob `08a75cb3b5b1b0a495de256c64092b5d9198d686`.
+- Buddy `RuntimeHealthProbeDeliveryFreshnessTest.java`, blob `51c0626fb2bd59fe797284a8e4678f37f33a4c6e`.
+- Buddy `JitiRuntimeControllerDefaultsTest.java`, blob `d163a14cb9f6672be631728304cb429cf06cc20a`.
+- Buddy `JitiRuntimeController.java`, blob `caca127286b5d27150ec52458171a00cc2a39e02`.
+- Tunnel Client v0.0.19 `pkg/mcpclient/protocol_observation_test.go`, blob `e87c7c731384d5f97e4236b1c6c465d13c5e1d43`.
+- Tunnel Client v0.0.19 `pkg/dispatcher/internal/processor_test.go`, blob `53c5c7e822a92919d866848c5f3d0361db2d4de1`.
+
+**1. Android tests: what is covered and what is not**
+
+Existing positive/negative coverage includes:
+- stdio same-child initialize plus complete tools/list;
+- modern server/discover plus complete tools/list;
+- rejection of HTTP startup-probe-only evidence;
+- rejection of absent accepted-delivery component;
+- rejection when aggregate delivery timestamp predates current tools/list observation;
+- independent REA stdio evidence with exactly 207 tools and a fresh same-generation accepted `tools/call`;
+- Buddy's authenticated base-catalog audit, including missing base and unexpected tool;
+- Control Plane polling independently from response delivery;
+- diagnostics for unobserved HTTP catalog.
+
+Important naming trap: `requiresAcceptedRemoteResponseForHttpStreamableTunnel` is a negative test despite its name. It asserts false for the currently unsupported HTTP observation. There is no positive HTTP same-endpoint receipt fixture, because the production contract is not implemented.
+
+The two delivery-freshness tests prove only timestamp ordering. They do not prove request correlation. A later unrelated accepted notification, OAuth response, session termination or generated error can still satisfy the current generic stdio remote predicate if its global timestamp is newer. That is a known limitation of the current aggregate timestamp contract, not evidence that the proposed HTTP branch may reuse it.
+
+**2. Tunnel Client tests: reusable fixtures, missing HTTP contract**
+
+The existing ProtocolObservation suite is strong for stdio lifecycle semantics: generation/epoch invalidation, cursor pagination, stale publication, list_changed, bounded inputs/names, concurrency and retired/mismatched responses. It has no endpoint-generation or accepted-delivery receipt state machine.
+
+The dispatcher suite already covers many rejection boundaries needed for the HTTP integration layer: exact response ID mismatch, failed response post, notification ordering, generated terminal errors, cancellation/deadlines, OAuth challenge headers, session termination and POST-SSE notifications before the terminal response. These tests are valuable fixtures, but none proves that an HTTP discovery receipt is committed only after its exact response post succeeds.
+
+No existing test in either pinned upstream file covers the full combination of:
+- a long-lived endpoint generation shared across per-command SDK connections;
+- distinct per-write opaque handles;
+- stage-before-delivery and confirm-after-exact-post;
+- endpoint replacement while a response post is outstanding;
+- pagination page delivery confirmation;
+- POST-SSE tools/list_changed with a concurrent follow-up tools/list;
+- bounded pending-handle exhaustion and expiry;
+- aggregate projection truncation preserving fail-closed Android behavior.
+
+**3. Required cross-layer test matrix**
+
+The following is the acceptance matrix for the future implementation. Each row is a required independent assertion; one broad happy-path test is insufficient.
+
+| Layer | Scenario | Expected result |
+|---|---|---|
+| HTTP observer | Same transport, repeated per-command Connect/Close | Endpoint generation remains stable |
+| HTTP observer | Transport detach/rebuild | New generation; all old handles invalid |
+| HTTP observer | Two discovery requests in flight | Distinct handles; no shared current-request state |
+| HTTP observer | Response parsed, Control Plane post pending | Receipt staged, not accepted |
+| Dispatcher | Exact matching terminal response post succeeds | Only its own staged receipt becomes delivered |
+| Dispatcher | Mismatched response ID | No receipt promotion |
+| Dispatcher | JSON-RPC error response | Delivery may be recorded separately; discovery success remains false |
+| Dispatcher | Notification/ACK/OAuth/session-termination/local error | Cannot promote initialize or tools/list receipt |
+| Dispatcher | Response post fails, times out or is canceled | Receipt remains unaccepted and cannot be revived |
+| Observer | tools/list_changed read during POST-SSE | Current catalog invalidated immediately |
+| Observer | Old response/post completes after invalidation | Old revision cannot become current |
+| Pagination | Any page fails delivery or is missing | Traversal incomplete |
+| Pagination | Terminal page delivered after all prior pages | Complete only after terminal confirmation |
+| Pagination | Pages from concurrent traversals arrive out of order | Never merge traversals |
+| Capacity | Pending-handle limit reached | Explicit limited/evidence-unavailable; no silent eviction or READY |
+| Expiry | Handle expires before confirmation | Late confirmation is ignored |
+| Health projection | Component or aggregate size limit strips details | `limited=true`; Android rejects |
+| Health projection | MCP and delivery snapshots represent different moments | No cross-component correlation inferred |
+| Android HTTP | Missing/unknown contract version or endpoint generation | NOT_READY |
+| Android HTTP | Wrong channel or evidence other than same_endpoint | NOT_READY |
+| Android HTTP | Missing initialize receipt confirmation | NOT_READY |
+| Android HTTP | One tools/list page unconfirmed or page counts differ | NOT_READY |
+| Android HTTP | Global last_accepted is newer but MCP receipt is false | NOT_READY |
+| Android HTTP | Stale endpoint generation, partial, limited or malformed timestamps | NOT_READY |
+| Android HTTP | Valid current generation, full catalog and every exact receipt delivered | READY candidate, subject to independent polling/delivery gates |
+| Android stdio | Existing same_child fixture | Existing result unchanged |
+| Android REA | HTTP transport, wrong generation, wrong method, stale receipt or count != 207 | NOT_READY |
+| JITI lifecycle | Cached READY with stale/missing HTTP receipt | Downgrade to NOT_READY |
+| JITI lifecycle | Fresh startup with startup probe only | Fail fast NOT_READY |
+| JITI lifecycle | Monitor/manual reconciliation sees invalidated generation | Downgrade; no cache bypass |
+
+**4. Specific Android test design gaps**
+
+The next Android test patch should add a small fixture builder for a canonical aggregate health snapshot, rather than duplicate large JSON string concatenations. The fixture should allow independent mutation of:
+- MCP channel, transport, evidence and contract version;
+- endpoint generation;
+- initialize accepted/observed/delivered fields;
+- tools-list complete/partial/limited state and catalog names;
+- observed/delivered page counts and terminal delivery flag;
+- per-receipt observed/delivered timestamps;
+- unrelated global response-delivery accepted count/timestamp;
+- component/aggregate `limited` flags and missing details.
+
+Required test groups:
+1. Valid main HTTP receipt contract passes only when every required field is present and consistent.
+2. Each required field removed or malformed independently fails.
+3. Global delivery timestamp advanced independently never changes MCP receipt acceptance.
+4. Generation replacement and list_changed invalidate old receipt, including cached READY revalidation.
+5. Every pagination page must be confirmed, including terminal page.
+6. Aggregate truncation and component truncation both fail closed.
+7. Existing stdio tests remain byte-for-byte behaviorally equivalent.
+8. REA remains separate: `mcp-rea`, stdio, same_child, 207 tools and current-generation `tools/call`.
+
+The current `JitiRuntimeControllerDefaultsTest` has only one test for fresh-install automatic recovery default. There are no direct controller tests in that file for cached READY invalidation, startup fail-fast, or monitor/manual reconciliation. Source paths do revalidate through the shared health predicates, but future changes need explicit controller-level tests or a narrow injectable health-probe seam. Do not rely solely on predicate unit tests to prove cached-state transitions.
+
+**5. Recommended implementation/test order**
+
+1. Add HTTP observer unit tests first: endpoint generation, handles, boundedness, expiry, revision invalidation and pagination.
+2. Add dispatcher tests that prove promotion only after the exact matching terminal response's own successful post.
+3. Add deterministic real-SDK HTTP/SSE integration with barriers/channels, including concurrent follow-up tools/list while the prior POST-SSE response remains open. Avoid sleeps; run under `go test -race`.
+4. Add health projection tests for compact receipts and component/aggregate truncation.
+5. Add Android canonical fixture and exhaustive HTTP negative matrix.
+6. Add JITI cached READY, fresh startup, periodic monitor and manual reconciliation tests.
+7. Run pinned Go tests/race tests and Android targeted tests. Only then proceed to physical-device validation.
+
+**Audit conclusion:** current tests protect the important stdio and fail-closed HTTP behavior, but they do not yet test the proposed HTTP receipt protocol. The highest-risk missing proof is not simple HTTP parsing: it is that an exact discovery response, from the current endpoint/catalog generation, was itself accepted by the Control Plane. The dispatcher has a suitable narrow confirmation seam, but no current test connects that seam to MCP health and Android readiness. No source, tests, patcher, Tunnel Client checkout, APK, device state, key or runtime configuration was changed in this pass. No tests were run.
