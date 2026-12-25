@@ -1267,3 +1267,65 @@ Existing tests already cover child replacement, initialize/discover epochs, stal
 - ensuring the terminal page is not complete until its own exact post is confirmed.
 
 **Audit conclusion:** the existing observer already supplies strong generation/revision fencing, bounded pagination and deterministic list_changed recovery. It does not supply HTTP delivery staging, handle expiry or a bound on concurrent request-local receipts. Reuse its parser and revision model, but implement a separate bounded two-phase HTTP observation layer; do not retrofit delivery semantics into the existing stdio path. This pass changed documentation only. No source, tests, patcher, Tunnel Client checkout, APK, device state, keys or runtime configuration were changed. No tests were run.
+
+
+### HTTP health-schema and Android validator contract audit (2026-12-25)
+
+Inspected the candidate branch's `RuntimeHealthProbe.java`, `RuntimeHealthProbeTest.java`, `RuntimeHealthProbeDeliveryFreshnessTest.java`, and the pinned Tunnel Client v0.0.19 `healthstate.MCPDetails` projection. This was a read-only source audit; no source or tests were changed and no tests were run.
+
+**1. Current Android behavior is fail-closed for HTTP, but its future contract is not yet defined**
+
+- `isMcpComponent` rejects `transport=http-streamable` unconditionally. The existing `startup_probe` cannot promote the channel to discovered/READY. This is correct for v0.0.19 because that version does not emit HTTP protocol observation.
+- The accepted stdio path requires schema version 1, MCP status `ok`, state `discovered`, non-limited details, `transport=stdio`, `child_state=running`, `evidence=same_child`, non-empty `child_generation`, successful initialize or server/discover, and a complete/non-partial/non-limited tools list whose retained names count matches the retained count and optional expected count.
+- The current HTTP path has no positive schema branch. A future implementation must add a separate `same_endpoint` branch, not relax or reinterpret the stdio predicates.
+- The validator does not currently require `details.channel=main` in the generic MCP predicate. The HTTP branch should require the exact main channel to prevent a different channel's otherwise valid observation from satisfying Buddy readiness.
+
+**2. The current aggregate delivery timestamp is not an exact receipt**
+
+`isRemoteSnapshotConnected` currently requires a healthy response-delivery component, `accepted >= 1`, and `last_accepted >= tools_list.observed_at`. That comparison proves only temporal ordering. It does not identify which response was accepted.
+
+The pinned Tunnel Client delivery component increments aggregate accepted delivery for multiple response types, including notifications/ACKs, OAuth discovery responses, session-termination responses, locally generated terminal errors and terminal JSON-RPC responses. A later unrelated accepted upload can therefore satisfy the timestamp comparison. The existing two freshness tests cover only older-versus-newer timestamps; they do not cover a later unrelated accepted response.
+
+This is a confirmed semantic gap in the aggregate timestamp contract. It must not be used as HTTP catalog proof. The global response-delivery component remains useful as an independent pipeline-health signal, but exact MCP receipt evidence must be projected inside the MCP component itself. REA's separate `request_response` same-child contract remains unchanged.
+
+**3. Proposed additive, versioned MCP evidence contract**
+
+Keep the existing root/component `schema_version=1` during the additive rollout, but add an explicit contract version inside MCP details. The Android HTTP validator must fail closed unless this contract version and every required field are present and valid.
+
+Required MCP details for the HTTP main channel:
+- `channel=main`, `transport=http-streamable`, `evidence=same_endpoint`.
+- A non-empty opaque `endpoint_generation` identifying one long-lived configured HTTP transport instance. It changes only when that transport is detached/rebuilt/replaced, not on each per-command Connect/Close.
+- An explicit `http_observation_contract_version` (initial value 1). Missing, unknown or unsupported versions remain NOT_READY.
+- Successful, non-limited initialize or server/discover evidence, with source `observed_at` and its own exact-delivery confirmation. The delivery confirmation must be committed only after the matching terminal JSON-RPC response is successfully posted to the Control Plane.
+- A tools/list projection with `ok=true`, `complete=true`, `partial=false`, `limited=false`, retained names/count internally consistent, and a per-traversal delivery summary indicating every page was individually confirmed. Expose bounded page counters (for example observed and delivered page counts) and a terminal `delivery_complete=true` only when all pages, including the terminal page, have exact successful-post confirmations.
+- Source observation time and delivery-confirmation time for each readiness-bearing receipt, with `delivered_at >= observed_at`. These timestamps are freshness metadata, not substitutes for exact correlation.
+- Keep global `response-delivery` status/counters as a separate independent requirement for overall remote connectivity. It must not be used to manufacture a per-receipt accepted flag.
+
+Do not expose raw JSON-RPC IDs, opaque handles, cursors, HTTP session IDs, headers, credentials, response bodies, server instructions or tool schemas. Endpoint generation may be a random opaque identifier or a one-way digest; it must not encode a PID, path, host credential or other operational secret.
+
+**4. Android validation rules for the new HTTP branch**
+
+The HTTP branch should be evaluated separately from the current stdio branch and should require all of the following:
+1. Root snapshot is schema version 1, live, and ready; MCP component is status `ok`, state `discovered`, not limited, and channel is exactly `main`.
+2. Transport is exactly `http-streamable`, evidence exactly `same_endpoint`, endpoint generation is present, and observation contract version is supported.
+3. Initialize/server-discover is valid and not limited; its own response receipt is accepted and has parseable `observed_at` and `delivered_at`, with delivery not preceding observation.
+4. Tools list is valid, complete, not partial/limited, and satisfies the Buddy base-catalog policy: all mandatory base tools present, optional tools only from the known optional set, no unknown names or duplicates. Do not hardcode the current base count as the only valid total because optional tools can be present.
+5. The tools-list traversal's observed and delivered page counts are positive and equal; `delivery_complete=true`; terminal receipt timestamps are valid and ordered. A page-count mismatch or missing terminal-page confirmation is NOT_READY.
+6. Endpoint generation and catalog revision are current at snapshot publication. The health projection must suppress old-generation or invalidated handles before Android sees them.
+7. Control Plane polling is independently healthy/recent, and the global response-delivery component is independently healthy. Neither can replace MCP receipt checks.
+8. Any absent field, unknown contract version, stale timestamp, malformed timestamp, unsupported transport/evidence, partial/limited catalog, wrong channel or inconsistent count fails closed.
+
+The existing stdio path must retain its `same_child` and `child_generation` requirements. The REA path remains exactly stdio/same-child, exactly 207 tools and its own accepted `tools/call` response. Do not let the new HTTP schema weaken either path.
+
+**5. Schema compatibility and rollout rules**
+
+- Add the new HTTP fields to the MCP component details only after the Tunnel Client implementation and its tests exist. Do not add Android acceptance based on a speculative schema.
+- Old Tunnel Client versions omit the contract version and receipt fields; Android must continue returning NOT_READY for their HTTP channel.
+- New Tunnel Client with old Android remains safe because the old validator rejects HTTP. New Android with old Tunnel Client remains safe because required fields are absent.
+- Do not infer `same_endpoint` from `same_child`, child generation, startup probe success, global delivery timestamps or matching endpoint URL.
+- Do not put request IDs or per-page cursor values into health merely to correlate records. Correlation is performed inside the dispatcher/observer; health exports only the already-validated bounded result.
+- Add contract fixtures shared conceptually across Go projection tests and Android parser tests. Include unknown version, absent fields, wrong channel, old endpoint generation, unrelated later global `last_accepted`, page-count mismatch, one unconfirmed page, malformed timestamps, and a terminal page delivered after invalidation.
+- Add a negative Android test where global `last_accepted` is newer than `tools_list.observed_at` but the per-receipt delivery flag is false or one page remains unconfirmed. This must remain NOT_READY.
+- Keep diagnostics privacy-limited: show transport/evidence, a short redacted endpoint-generation prefix, contract version, receipt state and delivered/observed page counts. Never print handles, IDs, cursor values or payloads.
+
+**Audit conclusion:** the current Android validator correctly blocks HTTP readiness until protocol observation exists, but the positive HTTP contract must be specified before implementation. The global `last_accepted` timestamp is not request-correlated and cannot prove delivery of a discovery response. The safe design is an additive versioned MCP-local receipt projection, with a separate strict `same_endpoint` validator branch and no changes to stdio or REA semantics. This pass changed documentation only; no source, tests, patcher, Tunnel Client checkout, APK, device state, keys or runtime configuration were changed. No tests were run.
