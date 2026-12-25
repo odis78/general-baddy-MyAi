@@ -391,3 +391,26 @@ A further nuance: `StoreTransportError` records a non-nil error but does not cle
 **Required correction to the design and tests:** retain immutable metadata per RoundTripper attempt (including 3xx body capture where needed for compatibility), and expose an explicit finalized logical-Write outcome. Include 302/307/308 with a non-empty JSON-looking body followed by final 200 JSON; assert the observer sees only the final 200 body. Include OAuth 401→200 and both retry/redirect paths ending in transport errors. The simpler StoreResponse reset remains useful defense-in-depth but is not a sufficient representation of the final logical attempt by itself.
 
 This correction is source-confirmed from the exact predicate in `pkg/mcpclient/internal/roundtripper.go`; no source implementation or tests were changed or executed. Keep Buddy HTTP readiness fail-closed.
+
+
+### Refined minimal attempt-state design and processor timing (2026-12-25)
+
+A further trace across `forwarding_transport_impl.go`, `forwarding_transport.go`, and `dispatcher/internal/processor.go` narrows the implementation. The previous section correctly requires attempt isolation, but retaining a full immutable history of every redirect/OAuth attempt is not necessarily required for readiness. The attempts within one logical Streamable HTTP SDK Write are sequential: SDK OAuth retry invokes its second `doRequest` only after the first authorization flow completes; Go's `http.Client` follows redirects sequentially before returning the final response from `Do`. The forwarding RoundTripper therefore sees attempts in order for one per-Write carrier.
+
+**Minimal safe state model to prototype:**
+1. Keep one carrier per SDK Write, as currently created by `forwardingConnection.Write`.
+2. Increment an attempt counter at the start of each `ForwardingRoundTripper.RoundTrip` invocation.
+3. On every returned response, atomically replace the current attempt's status/headers and reset all previous body-capture flags, bytes, read errors and transport error state before any new body capture is recorded. This prevents a 401 or 3xx body from surviving into the final 200 response.
+4. Capture bounded non-success bodies as today, preserving the original stream. For supported successful JSON responses, add a tee that records only bytes the SDK actually reads, without pre-reading.
+5. On a RoundTripper error, mark the current attempt failed and clear response eligibility. Do not leave an earlier response eligible.
+6. In `forwardingConnection.Write`, expose an opaque per-Write handle in the returned `ForwardingWriteResult`, but do not expose mutable HeaderCarrier internals or raw request headers.
+7. In the dispatcher, retain that handle through the matching `conn.Read` and inspect the finalized response capture only after the matching JSON message is returned. The SDK JSON path reads the full body before emitting that message, so the tee is complete at this point. Require successful Write/Read, exact JSON-RPC ID equality, supported content type, bounded complete capture and valid JSON-RPC result shape.
+8. Mark the exact observation delivered only after the matching terminal response post to the Control Plane succeeds. No error branch, notification, preserved upstream error, timeout, or failed post may mark it accepted.
+
+**Timing clarification:** `ForwardingWriteResult.CompletedAt` currently brackets `c.base.Write`, but the SDK's JSON `Write` can return before its background `handleJSON` goroutine consumes the response body. That does not prevent a handle-based design: the same `writeResult` remains in `processJsonRpcCommand`, and the processor next calls `forwardResponses`, which reads the matching response. The handle can remain synchronized/mutable until that `Read` completes. Do not label `CompletedAt` as body-capture completion.
+
+**Concurrency boundary:** `ForwardingConnection.Write` explicitly permits concurrent calls. Each call must retain a distinct carrier, attempt counter and opaque handle. The processor's per-command local `writeResult` is the natural owner. No connection-global mutable `lastCarrier` field, package-global map or shared attempt counter is acceptable.
+
+**Failure cases that still need executable tests:** OAuth 401→200; 302/307/308→200; multiple redirects; final RoundTripper error; redirect-policy rejection; body read error; body cap overflow; SDK Read error; parallel Writes; notification path; JSON-RPC ID mismatch; Control Plane post failure. Also prove that teeing preserves every byte delivered to the SDK and does not pre-read or block.
+
+**Design conclusion:** prototype a resettable, monotonically numbered per-Write current-attempt snapshot rather than prematurely introducing an attempt-history subsystem. Keep a final logical Write/Read success gate and exact accepted-post correlation. This is a proposed design derived from static source inspection, not an implemented or tested change. No source code or device state was changed. Keep Buddy HTTP readiness fail-closed.
