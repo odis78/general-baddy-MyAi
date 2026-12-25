@@ -329,3 +329,18 @@ The observer should retain only bounded catalog metadata needed for readiness (f
 **Updated design conclusion:** the proposed additive opaque handle on `ForwardingWriteResult`, passed by the processor into `forwardResponses`, is sufficient for per-command request/response correlation. No global per-request map is needed for normal JSON page handling. A separate bounded epoch accumulator is still needed to aggregate delivered pages into a complete catalog. OAuth retry and redirect behavior require dedicated tests to ensure one logical request produces at most one accepted evidence event.
 
 No source code or tests were changed in this audit step. This is static source analysis only; no runtime validation is claimed. Keep Buddy HTTP readiness fail-closed.
+
+
+### HeaderCarrier attempt semantics: retry/redirect stale-body hazard (2026-12-25)
+
+Inspected pinned v0.0.19 `pkg/mcpclient/internal/context.go`, `roundtripper.go`, and `roundtripper_test.go`.
+
+**Confirmed:** `ContextWithHeaders` creates one fresh `HeaderCarrier` per `forwardingConnection.Write`, and its mutex protects status, headers, body capture and transport error. This supports concurrent command isolation when each Write result retains its own handle. Existing tests verify non-success body capture/replay and explicitly verify that successful bodies are not currently captured.
+
+**New correctness hazard:** `HeaderCarrier.StoreResponse` replaces status and response headers but does not clear `responseBody`, `responseBodyCaptured`, `responseBodyTooLarge` or `responseBodyReadErr`. One logical SDK Write can execute `doRequest` more than once for OAuth retry, and the HTTP client can call the RoundTripper more than once for redirects. In that case, a non-success first response may populate the body capture, while a later successful response overwrites status/headers but leaves the earlier body capture intact. An observer that reads only the final status/headers plus the carrier's body could accidentally validate stale bytes from an earlier attempt. The inverse issue can also occur if later attempt capture state is not represented explicitly.
+
+**Required correction before observer implementation:** treat each RoundTripper invocation as an attempt with a distinct bounded capture state, or make `StoreResponse` atomically reset all body-capture fields before recording a new response. The observer must then identify the final response accepted by the SDK, not simply read whichever body was captured last. A robust design should track a monotonically increasing attempt sequence within the carrier and expose a final-attempt snapshot only after the SDK's `Write` has completed its HTTP status/auth/redirect handling. If OAuth retries, the SDK's successful final JSON body is the one eligible for MCP evidence; a 401/403 challenge body is never eligible. For redirects, the configured same-origin policy still applies, but intermediate 3xx bodies must never be treated as MCP JSON-RPC responses.
+
+**Tests required:** (1) 401 challenge with captured body followed by authorized 200 JSON response; (2) same-origin 3xx followed by 200 JSON; (3) multiple redirects; (4) transport error after an earlier response attempt; (5) concurrent Writes with independent attempt sequences; (6) ensure final response headers/status/body all come from the same attempt. Existing tests do not cover these cases, and no tests were run in this audit.
+
+This finding strengthens the reason to expose an opaque finalized observation snapshot rather than the mutable `HeaderCarrier` itself. No source code was changed. Keep HTTP readiness fail-closed.
