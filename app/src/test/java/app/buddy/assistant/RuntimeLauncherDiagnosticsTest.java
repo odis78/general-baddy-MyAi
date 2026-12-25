@@ -27,7 +27,7 @@ public class RuntimeLauncherDiagnosticsTest {
         File directory = Files.createTempDirectory("buddy-launcher-secret").toFile();
         try {
             Files.write(new File(directory, "launcher.log").toPath(),
-                    "Authorization: Bearer sensitive-value\\n".getBytes(StandardCharsets.UTF_8));
+                    "Authorization: Bearer sensitive-value\n".getBytes(StandardCharsets.UTF_8));
             String tail = RuntimeProcessLauncher.readLauncherLogTail(directory, 8192);
             assertTrue(tail.contains("[REDACTED]"));
             org.junit.Assert.assertFalse(tail.contains("sensitive-value"));
