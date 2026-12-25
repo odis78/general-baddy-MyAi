@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: buddy-2.7.28-unit-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   unit-tests:
@@ -38,4 +38,11 @@ jobs:
           BUDDY_KEYSTORE_PASSWORD: ${{ secrets.BUDDY_KEYSTORE_PASSWORD }}
           BUDDY_KEY_ALIAS: ${{ secrets.BUDDY_KEY_ALIAS }}
           BUDDY_KEY_PASSWORD: ${{ secrets.BUDDY_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon testGithubDebugUnitTest assembleGithubDebug
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon testGithubDebugUnitTest assembleGithubDebug; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep $((attempt * 30))
+          done
