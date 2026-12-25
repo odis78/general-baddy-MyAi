@@ -887,3 +887,61 @@ Additional pinned source references:
 - https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/protocol_observation.go
 - https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/forwarding_transport_impl.go
 - https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/serialized_forwarding_transport.go
+
+
+### Existing observer race-test coverage and HTTP-specific regression gaps (2026-12-25)
+
+Inspected the pinned v0.0.19 `pkg/mcpclient/protocol_observation_test.go`. Existing tests already provide useful primitives and should be extended rather than replaced:
+
+- `TestProtocolObservationConcurrentInvalidationAndSnapshot` exercises concurrent catalog publication/snapshot copying while the child is closed.
+- `TestProtocolObservationStaleCatalogPublication` covers first-page replacement, tools/list_changed, invalid cursor, reinitialize, and child replacement fencing.
+- `TestProtocolObservationServerDiscoverStaleResponses` covers newer discovery attempts, legacy initialize superseding modern discovery, and replacement-child fencing.
+- `TestProtocolObservationModernCatalogPaginationAndInvalidation` covers cursor pagination, tools/list_changed invalidation, recovery, and privacy of raw cursor values.
+- `TestStdioProtocolObservationConcurrentReadBeforeWriteReturns` covers a response being read before the physical write wrapper returns.
+- These tests are valuable evidence that the existing observer's revision/epoch pattern is deliberate. They do **not** prove the new HTTP accepted-delivery contract because the observer is currently attached only to stdio and publishes on response observation.
+
+**Required additional HTTP observer tests before implementation can be considered complete**
+
+1. Endpoint-generation ownership:
+   - same transport instance across multiple per-command `Connect`/`Close` cycles retains one endpoint generation;
+   - runtime transport rebuild changes generation and invalidates all pending/staged receipts;
+   - late close from an older per-command connection cannot invalidate the active transport generation.
+
+2. Exact delivery promotion:
+   - parsed initialize/tools/list response remains staged and health is NOT_READY before Control Plane post success;
+   - matching response ID plus successful post promotes exactly that handle;
+   - unrelated command post, notification post, notification acknowledgement, generated terminal error post, and OAuth/session-termination post do not promote it;
+   - failed post, timeout, cancellation, or failed `Write` leaves no delivered receipt;
+   - duplicate confirmation and late confirmation are idempotent no-ops.
+
+3. Revision and generation races:
+   - list_changed between request write and response parse;
+   - list_changed between response parse and Control Plane post;
+   - list_changed between post start and post completion;
+   - old response/post completing after a new first-page traversal begins;
+   - endpoint replacement while response is staged or being posted;
+   - concurrent first-page requests and out-of-order continuation pages never combine names or cursors across traversals.
+
+4. POST-SSE concurrency:
+   - first request emits tools/list_changed and remains open;
+   - next polled tools/list proceeds on its own logical SDK connection without waiting for the first command's terminal response;
+   - old request's terminal response arriving after catalog revision changes cannot overwrite the new traversal;
+   - notification observation invalidates immediately even if notification delivery to Control Plane fails.
+
+5. Attempt and cancellation behavior:
+   - 401/403 OAuth challenge followed by successful authorized retry yields one final candidate, not two;
+   - OAuth authorization cancellation invalidates candidate;
+   - 301/302/303/307/308 redirects cannot promote intermediate attempt data;
+   - a transport error after an intermediate non-success response cannot reuse stale captured body/status as a valid MCP receipt;
+   - a late HTTP/SSE response after TTL expiry cannot revive a retired handle.
+
+6. Health projection and Android compatibility:
+   - HTTP receipt exposes only bounded endpoint-generation digest, method/state, source observed_at, accepted flag and delivered_at;
+   - no raw JSON-RPC ID, opaque handle, cursor, session ID, headers, token, body or server payload appears in health;
+   - absent fields, old schema snapshots, stale generations, partial/limited catalogs, and unaccepted pages remain NOT_READY;
+   - stdio same_child and REA stdio checks retain their existing semantics and regression tests.
+
+**Audit conclusion:** the current observer already tests important epoch/revision races, but HTTP introduces a second commit boundary (remote response delivery) that those tests cannot cover. The test plan must exercise both invalidation before publication and invalidation after staging but before delivery confirmation. This is a coverage plan derived from source inspection, not a claim that these HTTP tests exist or have been run.
+
+Pinned test source:
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/protocol_observation_test.go
