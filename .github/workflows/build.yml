@@ -41,8 +41,8 @@ jobs:
         env:
           NDK_VERSION: 27.2.12479018
 
-      # Release signing is optional: add the BUDDY_KEYSTORE_BASE64 and BUDDY_KEYSTORE_PASSWORD
-      # repository secrets to get a signed APK; otherwise the APK is unsigned.
+      # Release signing is optional: configure all four permanent signing secrets.
+      # If the keystore is absent the workflow can still produce an unsigned development artifact.
       - name: Decode signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.BUDDY_KEYSTORE_BASE64 }}
@@ -51,11 +51,12 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "BUDDY_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
-      # github: the release here. fdroid: F-Droid builds it from this source too, and ships this signed copy when its
-      # own build comes out identical (reproducible builds), so users can switch between the two.
+      # GitHub flavor is the update-capable package; F-Droid flavor is for reproducible-build verification.
       - name: Build release APKs (GitHub and F-Droid)
         env:
           BUDDY_KEYSTORE_PASSWORD: ${{ secrets.BUDDY_KEYSTORE_PASSWORD }}
+          BUDDY_KEY_ALIAS: ${{ secrets.BUDDY_KEY_ALIAS }}
+          BUDDY_KEY_PASSWORD: ${{ secrets.BUDDY_KEY_PASSWORD }}
         run: ./gradlew --no-daemon assembleGithubRelease assembleFdroidRelease
 
       - name: Collect APK
@@ -63,10 +64,8 @@ jobs:
           mkdir -p dist
           apk=$(find app/build/outputs/apk/github/release -name '*.apk' | head -1)
           cp "$apk" "dist/buddy-${GITHUB_REF_NAME//\//-}.apk"
-          # fixed name too, so releases/latest/download/buddy.apk always gets the newest version
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then cp "$apk" dist/buddy.apk; fi
           fd=$(find app/build/outputs/apk/fdroid/release -name '*.apk' | head -1)
-          # named so nobody picks it by mistake: it doesn't update itself (F-Droid's Binaries line must match this name)
           cp "$fd" "dist/fdroid-check-only-${GITHUB_REF_NAME//\//-}.apk"
           echo "FDROID_APK=$PWD/dist/fdroid-check-only-${GITHUB_REF_NAME//\//-}.apk" >> "$GITHUB_ENV"
           ls -l dist
@@ -80,32 +79,27 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        # a release made by hand first (with its own notes) just gets the CI-built APKs attached
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" dist/*.apk --clobber
           else
             gh release create "$GITHUB_REF_NAME" dist/*.apk --title "Buddy $GITHUB_REF_NAME" --generate-notes
           fi
-          # which of the APKs to download, at the end of the notes (once)
           notes=$(gh release view "$GITHUB_REF_NAME" --json body -q .body)
           case "$notes" in
             *"Which file?"*) ;;
-            *) printf '%s\n\n%s\n' "$notes" "**Which file?** Download \`buddy.apk\`: it updates itself. Buddy is also on [F-Droid](https://f-droid.org/packages/app.buddy.assistant/), where each version arrives a few days after it is released here. \`fdroid-check-only-$GITHUB_REF_NAME.apk\` is only there for F-Droid's reproducible-build check, and doesn't update itself." \
-                 | gh release edit "$GITHUB_REF_NAME" --notes-file - ;;
+            *) printf '%s\n\n%s\n' "$notes" "**Which file?** Download `buddy.apk`: it updates itself. Buddy is also on [F-Droid](https://f-droid.org/packages/app.buddy.assistant/). `fdroid-check-only-$GITHUB_REF_NAME.apk` is only for F-Droid's reproducible-build check and does not update itself." | gh release edit "$GITHUB_REF_NAME" --notes-file - ;;
           esac
 
-      # What F-Droid will do: build the fdroid APK again, unsigned, somewhere else, and check it matches the signed one
-      # above but for the signature. After publishing, so a mismatch shows up red without holding the release back.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: true
-          path: rebuild-check # a second copy at another path, as F-Droid's build machine would have
+          path: rebuild-check
 
       - name: Check the F-Droid APK is reproducible
         run: |
           pip install --quiet apksigcopier
-          export PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1):$PATH" # apksigner
+          export PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1):$PATH"
           cd rebuild-check
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" native/build.sh
           env -u BUDDY_KEYSTORE ./gradlew --no-daemon assembleFdroidRelease
