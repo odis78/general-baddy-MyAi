@@ -166,7 +166,7 @@ After Bridge is proven stable, verify:
 - `624d62d76dd3262606398179032b1f9357c6d2af`: default auto-recovery test.
 - `94db6490fe28f61d87c8741499d03039a03093c6`: updated consolidation ledger.
 
-Tests are committed but have not yet been executed by CI for this branch. The repository's inspected Build workflow runs on main pushes and pull requests, not on this feature-branch push. A draft pull request or an authorized workflow dispatch is needed to obtain CI evidence.
+Tests are committed. The repository's Build workflow is running on draft PR #25, but it does not execute unit tests. A branch-scoped workflow `.github/workflows/buddy-2.7.28-targeted-tests.yml` has been added to run `testGithubDebugUnitTest` and compile `assembleGithubDebug` on this candidate branch. Its run result is still pending.
 
 ## 7. Release gate
 
