@@ -67,6 +67,8 @@ The captured log says Node failed in `node::ResetStdio()` at `node.cc:683` with 
 
 Therefore this is a native file-descriptor failure during Node's stdio reset, not a JavaScript exception thrown by the Bridge handler. A successful `fstat` followed by EBADF from `fcntl` is consistent with the descriptor becoming invalid between those operations or with an OS/PRoot descriptor emulation issue. The log alone does not distinguish those causes.
 
+The same Node source also shows that POSIX `SignalExit` calls `ResetStdio()` from the signal handler before re-raising the signal. Tunnel Client v0.0.19's `stdioCommandTransport.stop()` closes its parent-side stdin/stdout pipe handles and then sends SIGTERM to the child; `retireChild()` uses the same close-then-signal order. This makes shutdown ordering a credible reproduction target, but closing the parent's pipe ends does not itself close the child's descriptor table. Therefore it is not proof that this ordering caused EBADF. The test must distinguish EOF, SIGTERM, PRoot tracing and Node's own teardown.
+
 Source reference:
 - https://github.com/nodejs/node/blob/v26.13.1/src/node.cc
 
