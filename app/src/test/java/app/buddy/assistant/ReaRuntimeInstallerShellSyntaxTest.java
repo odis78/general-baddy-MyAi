@@ -58,7 +58,7 @@ public class ReaRuntimeInstallerShellSyntaxTest {
         try {
             ReaRuntimeInstaller.markerValueForProbe(null, false);
             fail("Missing REA runtime marker was accepted outside the fresh-install path");
-        } catch (java.io.IOException expected) {
+        } catch (IllegalArgumentException expected) {
             assertTrue(expected.getMessage().contains("marker"));
         }
     }
