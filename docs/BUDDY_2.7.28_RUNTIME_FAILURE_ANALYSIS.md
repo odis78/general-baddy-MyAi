@@ -1,0 +1,181 @@
+# Buddy 2.7.28 runtime failure analysis
+
+Date: 2026-12-25
+Scope: read-only source analysis plus two narrow 2.7.28 fail-closed corrections.
+No APK was built or installed. No phone runtime, key, profile YAML, or user preference was changed on the device.
+
+## Executive findings
+
+| Symptom | Confirmed source finding | Root cause status | 2.7.28 action |
+|---|---|---|---|
+| Buddy Tunnel showed READY while MCP was unknown | Android health parser explicitly accepted `http-streamable + unsupported_transport + startup_probe=succeeded` as MCP discovery when expected tool count was zero | False-positive readiness is confirmed | Removed this exception; now NOT_READY and fail-fast |
+| Node `ResetStdio` assertion | Node aborts in its native stdio reset path at the `fcntl(F_GETFL)` check; Tunnel Client owns the child stdin/stdout pipes and forwards stderr | Exact trigger remains unproven | No speculative stdio change; isolate PRoot/Node pipe shutdown |
+| Bridge supervisor exits after Node abort | Tunnel Client v0.0.19 stdio child lifecycle treats child loss according to configured failure policy; Buddy sets policy to `exit` | Failure chain is plausible and consistent with source; causal ordering needs a correlated device trace | Keep fail-closed `exit` policy until reproduction proves safe alternative |
+| Buddy MCP intermittent connection refusal on 8766 | Authenticated probe is strict and uses 700 ms connect / 1500 ms read timeouts; endpoint identity and catalog checks are separate | Service lifecycle/port owner cause not established | Preserve strict probe; add per-attempt timing and lifecycle correlation before tuning |
+| PID identity mismatch | Controller checks PID, /proc start time, executable, UID, cmdline and config path; it refuses to signal when identity is unverifiable | Specific mismatch field not captured in current generic failure message | Preserve refusal; improve field-by-field diagnostic without weakening checks |
+| DroidMCP blocked | Startup sequence gates DroidMCP on full Bridge READY | This is correct dependency behavior, not a bug | Preserve Bridge prerequisite |
+
+## 1. Buddy Tunnel: confirmed false-positive readiness
+
+### Source evidence
+
+The 2.7.27 Android `RuntimeHealthProbe.isMcpComponent` had a special branch for `http-streamable`. It returned true when all of the following were true:
+
+- expected tool count was zero;
+- MCP state was `unknown/not_observed`;
+- evidence was `unsupported_transport`;
+- the independent startup probe reported `succeeded`.
+
+That branch promoted a reachable/authenticated HTTP endpoint into MCP discovery even though initialize/server-discover/tools/list had not been observed on the active Tunnel Client session. This matches the 2026-12-25 device report: transport `http-streamable`, MCP `unknown/not_observed`, evidence `unsupported_transport`, startup probe succeeded, delivery accepted.
+
+The pinned Tunnel Client v0.0.19 source confirms why: `ProtocolObservation` is a passive same-child observer. Its constructor sets `unsupported_transport` for non-stdio transport. The startup probe is deliberately a separate signal. The health model comment says discovery is historical evidence from forwarded traffic, not an active MCP probe.
+
+Source references:
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/protocol_observation.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/healthstate/mcp.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/transport_provider.go
+
+### Correction committed
+
+- The HTTP Streamable exception was removed from Android `isMcpComponent`.
+- A dedicated `isMcpTransportUnsupported` predicate recognizes the explicit unsupported state.
+- `awaitReady` now records NOT_READY immediately with a message that endpoint startup is not MCP readiness.
+- A regression test covers successful startup probe plus unobserved MCP state.
+
+This is a correctness fix, not a transport implementation. Buddy Tunnel will now honestly remain NOT_READY until Tunnel Client can expose a real protocol observation for the active HTTP Streamable session.
+
+### Required next implementation
+
+Extend the pinned Tunnel Client's observation layer to record, for the active HTTP Streamable session:
+- a stable session/generation identity;
+- initialize or modern server/discover evidence;
+- complete tools/list traversal with names/count and pagination completion;
+- the same-session relationship for each observation;
+- an accepted terminal tools/call response for the same session.
+
+Do not label HTTP session evidence as `same_child`; use an explicit evidence value such as `same_session` and update the Android validator to require that exact transport-specific contract. Keep startup probe, MCP discovery and Control Plane delivery as separate fields. Test reconnect/session replacement, stale observations, partial pagination and accepted responses from an older session.
+
+## 2. Node ResetStdio assertion and Bridge exit chain
+
+### What the assertion means
+
+The captured log says Node failed in `node::ResetStdio()` at `node.cc:683` with errno 9 (EBADF). In the Node source corresponding to this code path, ResetStdio:
+1. inspects descriptors 0, 1 and 2 with `fstat`;
+2. if the descriptor still appears to be the original file, calls `fcntl(fd, F_GETFL)`;
+3. aborts if that `fcntl` fails.
+
+Therefore this is a native file-descriptor failure during Node's stdio reset, not a JavaScript exception thrown by the Bridge handler. A successful `fstat` followed by EBADF from `fcntl` is consistent with the descriptor becoming invalid between those operations or with an OS/PRoot descriptor emulation issue. The log alone does not distinguish those causes.
+
+Source reference:
+- https://github.com/nodejs/node/blob/v26.13.1/src/node.cc
+
+### Tunnel Client child lifecycle
+
+Pinned v0.0.19 source shows:
+- `stdio_command.go` creates a child with `exec.Command`;
+- it obtains `StdinPipe` and `StdoutPipe`;
+- child stderr is assigned to the Tunnel Client's stderr;
+- when the child is lost, the client closes its pipe handles and follows the configured stdio failure policy;
+- Buddy explicitly sets `MCP_STDIO_FAILURE_POLICY=exit`.
+
+This makes the observed chain plausible:
+Node aborts → Tunnel Client observes the stdio child exit → configured exit policy shuts down the Tunnel Client supervisor → Buddy records the supervisor as exited.
+
+The source does not prove what first invalidated the Node descriptor. Do not change `exit` to `restart` merely to hide the failure. A restart loop would mask the crash and could leave the profile flapping.
+
+Source reference:
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/stdio_command.go
+
+### Bridge script review
+
+The embedded Bridge handler reads newline-delimited JSON-RPC from `process.stdin` and writes responses to stdout. The inspected entrypoint does not explicitly close descriptors 0/1/2. That makes a deliberate close in the Bridge request handler less likely, but does not rule out an indirect library, PRoot, signal or process-lifecycle interaction.
+
+### Reproduction required before a fix
+
+Add a controlled test matrix using the exact pinned Alpine Node binary and the exact PRoot command shape:
+1. Node process with ordinary stdin/stdout pipes, no PRoot.
+2. Same Node process under PRoot, with stdin/stdout pipes.
+3. Same process with stdout/stderr redirected exactly as Tunnel Client does.
+4. Normal EOF shutdown.
+5. SIGTERM shutdown while the pipes remain open.
+6. SIGTERM after parent-side pipe closure.
+7. Repeated start/stop cycles with child PID, exit status, signal and bounded stderr captured.
+
+Record the exact command, Node version, PRoot version, fd state, process start identity, exit code/signal and timestamps. Do not use a production Bridge process as a destructive experiment. The first failing matrix row will identify whether the fault is PRoot, Node, or lifecycle ordering.
+
+## 3. Buddy MCP port 8766 intermittent refusal
+
+The source probe does more than test whether the port is open:
+- POST initialize with Bearer authentication;
+- verify server identity and app version;
+- paginate tools/list up to 32 pages;
+- compare the full base catalog;
+- perform authenticated ping.
+
+The current network timeouts are 700 ms connect and 1500 ms read. A refusal is not the same as a timeout. It can mean the listener is not bound yet, the Accessibility host/service has restarted, or another lifecycle event temporarily removed the listener. The current report does not include enough correlated service/port-owner evidence to choose among these.
+
+Next diagnostic:
+- timestamp service onCreate/onDestroy and listener bind/unbind;
+- record probe start/end, stage, exception class and elapsed time;
+- capture whether port 8766 is listening at the exact failed probe instant;
+- preserve authenticated identity/catalog checks;
+- do not restart Buddy or rebind the port from a failed read-only probe.
+
+## 4. PID identity mismatch
+
+The process ownership implementation is intentionally strict:
+- saved PID;
+- /proc process start time;
+- executable canonical path;
+- UID;
+- command line arguments;
+- exact config path.
+
+A PID that exists is not automatically considered owned. The controller refuses SIGTERM if the recorded identity cannot be re-established. This is correct safety behavior.
+
+The current helper collapses several causes into a generic null/mismatch result. The next safe improvement is a structured read-only identity diagnostic with distinct codes:
+- PID marker missing/malformed;
+- identity marker missing/malformed;
+- PID differs between markers;
+- /proc PID missing;
+- UID mismatch;
+- executable mismatch;
+- process start time mismatch (PID reuse);
+- argv/config path mismatch;
+- /proc data unreadable.
+
+The diagnostic must never delete markers, signal the process, or accept a partial match. Preserve the existing strict matcher.
+
+## 5. DroidMCP
+
+DroidMCP launch is correctly withheld unless Bridge reaches full READY. The 2026-12-25 report had Bridge NOT_READY and DroidMCP STOPPED. This is a dependency block, not a reason to bypass the gate.
+
+After Bridge is proven stable, verify:
+- all seven expected tools;
+- both configured roots;
+- read-only behavior;
+- sensitive-path and symlink rejection;
+- root boundaries after canonical path resolution.
+
+## 6. 2.7.28 code changes already committed
+
+- `16af50a9b7e6d83fc13f2eb502c0e10f376b7683`: automatic recovery defaults to OFF on fresh install; explicit saved preference remains authoritative.
+- `065e49b4906f2e3703e8cce582e7ee53717f6664`: HTTP Streamable without protocol observation is no longer MCP-ready; unsupported transport can be identified explicitly.
+- `8a277b942cafb90b3b7e41ada2f04ba09f63907b`: fail-fast NOT_READY handling in the lifecycle wait.
+- `3abd753a59e4f606de814ddbab549747c414f53e` and `4e01114d09e020883ca98d17cffc4f79bf664e70`: regression test for HTTP startup probe versus MCP readiness.
+- `624d62d76dd3262606398179032b1f9357c6d2af`: default auto-recovery test.
+- `94db6490fe28f61d87c8741499d03039a03093c6`: updated consolidation ledger.
+
+Tests are committed but have not yet been executed by CI for this branch. The repository's inspected Build workflow runs on main pushes and pull requests, not on this feature-branch push. A draft pull request or an authorized workflow dispatch is needed to obtain CI evidence.
+
+## 7. Release gate
+
+Do not call 2.7.28 stable until:
+- Android unit tests and pinned Tunnel Client tests pass;
+- the HTTP Streamable protocol observer proves initialize/discover/tools/list and accepted delivery on one live session;
+- Bridge survives the controlled Node/PRoot stdio reproduction and repeated physical-device start/stop;
+- Buddy MCP passes authenticated 47/47 checks during repeated lifecycle probes;
+- Bridge passes 6/6 and DroidMCP passes 7/7 plus both roots;
+- all profiles reach READY in one physical-device run with process identity verified;
+- APK package identity and permanent signing certificate are unchanged and verified;
+- auto-recovery remains OFF unless explicitly enabled by the user.
