@@ -945,3 +945,58 @@ Inspected the pinned v0.0.19 `pkg/mcpclient/protocol_observation_test.go`. Exist
 
 Pinned test source:
 - https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/protocol_observation_test.go
+
+
+### Android health-validator boundary, aggregate snapshots and READY promotion audit (2026-12-25)
+
+Inspected the candidate branch's `RuntimeHealthProbe.java`, both health-probe test classes, and the `JitiRuntimeController` startup, cached-READY, periodic-check and monitor paths. This pass focused on whether a future HTTP receipt contract can be consumed without combining unrelated evidence or briefly promoting a partial snapshot.
+
+**1. Current Android behavior is fail-closed for HTTP, but the future HTTP path is not implemented**
+
+- `isMcpComponent` rejects `transport=http-streamable` before evaluating initialize, tools/list or startup-probe fields. Therefore the current Buddy HTTP channel cannot become MCP-discovered or remote-connected through the existing validator.
+- `isControlPlaneSnapshotPolling` requires root `schema_version=1`, `live=true`, `ready=true`, a valid MCP component, and a healthy/recent Control Plane polling component. Since it delegates to `isMcpComponent`, it also currently rejects HTTP.
+- The current HTTP `unsupported_transport` diagnostic is intentionally narrower: it identifies the explicit unsupported transport/evidence pair. Missing or malformed HTTP evidence remains NOT_READY through the ordinary predicate; it must not be interpreted as a positive startup result.
+- The stdio contract remains strict: running child, `same_child`, non-empty `child_generation`, successful initialize or modern server-discover, and complete non-partial/non-limited tools/list with a retained name array matching the retained count and expected count (when configured).
+
+**2. The current delivery freshness comparison is not request correlation**
+
+The existing `isRemoteSnapshotConnected` requires response-delivery status OK and aggregate `accepted >= 1`, then accepts when global `last_accepted >= tools_list.observed_at`. That comparison blocks an accepted timestamp older than the current discovery timestamp, but it does not prove that the accepted upload was the terminal response for that tools/list request. A later accepted notification, progress/acknowledgement, unrelated command response, OAuth/session response, or locally generated error can advance the aggregate timestamp. The current two delivery-freshness tests cover only older-versus-newer timestamps; they do not cover a later unrelated accepted response. This is a confirmed semantic gap, not merely missing test coverage.
+
+**3. Aggregate health is not an atomic cross-component event snapshot**
+
+The Tunnel Client health endpoint projects MCP, Control Plane and response-delivery as separate component snapshots. The aggregate response is assembled from those independent providers; it does not join their underlying request events. Consequently:
+- Do not infer request correlation because MCP and response-delivery appear under the same root JSON object.
+- For future HTTP readiness, all protocol-receipt fields needed to prove one discovery result must be contained in the single MCP component snapshot: transport, `same_endpoint`, endpoint generation, initialize/server-discover evidence, complete tools/list traversal, and per-receipt delivery confirmation/timestamp.
+- The separate response-delivery component remains a pipeline-health signal only (for example status OK and no delivery backlog/failure condition required by policy). Its aggregate `accepted` counter or `last_accepted` timestamp must never substitute for the per-receipt accepted flag.
+- A missing, limited, truncated, partial or malformed MCP component must fail closed even if the root aggregate says `ready=true`. Root readiness is necessary context, not a substitute for the component-specific contract.
+
+**4. Required HTTP validator branch and fail-closed schema rules**
+
+When the Tunnel Client implementation eventually emits the HTTP observer contract, Android should add a distinct HTTP branch rather than weakening the stdio predicate:
+- Require root schema version 1, `live=true`, the expected MCP component identity, MCP status OK/state discovered, and component `limited=false`.
+- Require `transport=http-streamable`, `evidence=same_endpoint`, and a non-empty opaque `endpoint_generation`. Never require or fabricate `child_state` or `child_generation` for HTTP.
+- Require successful initialize or server-discover evidence, complete tools/list, `partial=false`, `limited=false`, retained count greater than zero, a names array whose length equals retained count, and an explicit positive expected catalog count for the selected profile. The current Buddy main profile passes `expectedTools=0`; before HTTP can be enabled, resolve this intentionally dynamic count to a documented exact contract or a separately authenticated catalog policy. Do not silently treat zero as an exact count or as permission to accept any non-empty catalog.
+- Require a current per-receipt delivery confirmation in the MCP component itself: `accepted=true`, `delivered_at` valid and recent, `observed_at` valid, and `delivered_at >= observed_at`; require that the receipt belongs to the current endpoint generation and the current complete tools/list traversal. A future implementation may use an explicit receipt state/method field, but it must not expose raw JSON-RPC IDs, opaque handles, HTTP session identifiers, cursors, headers, tokens or bodies.
+- Require the independent Control Plane polling and response-delivery pipeline health checks as separate operational gates, without using their aggregate timestamps as protocol proof.
+- Missing fields, unknown evidence values, old schema payloads without the new receipt fields, endpoint-generation mismatch, stale/future-invalid timestamps, incomplete pagination, partial/limited data, count mismatch, or unconfirmed receipt all remain NOT_READY. Additive unknown fields may be ignored; absence of required new fields must not fall back to legacy timestamp semantics.
+- Keep the REA channel validator unchanged: REA remains stdio, same-child, exact 207-tool catalog and same-child accepted tools/call evidence. The HTTP main-channel extension must not weaken or generalize the REA contract.
+
+**5. Snapshot read sequencing and controller consumers**
+
+- `checkProfileState` checks process identity, then `/readyz`, `/health/mcp`, and `/health?details=true` through separate reads. `startProfile`'s cached-READY reconciliation similarly checks live process identity/readiness and separately calls MCP discovery and remote connectivity.
+- The separate MCP discovery read is not itself sufficient for READY: `isRemoteConnected` independently validates the MCP component again inside its own aggregate snapshot before checking Control Plane and delivery. Thus the current sequence does not rely solely on a potentially older standalone MCP read. The `/readyz` read is a separate process-liveness signal, not protocol evidence.
+- `awaitReady` also requires the live process to remain alive and both MCP discovery and remote connectivity predicates to pass before recording READY. Periodic `checkAllInternal` re-evaluates the profile; `monitorCycle` only considers recovery after that check and does not skip a failed profile into READY.
+- Do not add a synthetic global snapshot ID merely to correlate independent component providers. It would not create event-level correlation. The required per-request delivery proof belongs inside the MCP observer's own snapshot, while process readiness and Control Plane health remain separate gates.
+- Diagnostics currently display transport, child identity, initialize/server-discover, tools count/completeness, startup probe, Control Plane status, aggregate delivery count/time, queue and dispatcher. They do not display HTTP endpoint generation or per-receipt delivery state. Add redacted endpoint-generation prefix and receipt state/timestamps only when the source contract exists; never log raw IDs or handles.
+
+**6. Required Android regression matrix before enabling HTTP READY**
+
+1. Valid HTTP `same_endpoint` receipt with current endpoint generation, exact positive catalog count, complete tools/list and recent `delivered_at >= observed_at` passes.
+2. Missing endpoint generation, receipt, accepted flag, observed/delivered timestamp, wrong evidence, old schema, limited root/component, partial list, incomplete pagination or wrong tool count fails.
+3. An aggregate `last_accepted` later than tools/list observation, while the per-receipt flag is absent/false or receipt is for another method, fails.
+4. An endpoint-generation change invalidates prior receipts; a stale receipt cannot restore READY.
+5. A separately healthy Control Plane and response-delivery aggregate cannot make an unconfirmed MCP receipt READY.
+6. Existing stdio/same-child tests continue to pass unchanged; REA rejects HTTP and still requires its exact 207-tool/same-child tools/call contract.
+7. Cached READY reconciliation, fresh `awaitReady`, periodic `checkProfileState` and monitor-driven checks all exercise the same HTTP predicate and cannot preserve a cached READY when the live receipt becomes missing, stale or invalidated.
+
+**Audit conclusion:** the present Android validator is correctly fail-closed for HTTP and its controller consumers re-check remote connectivity before retaining READY. The unresolved weakness is the legacy stdio/global-delivery timestamp comparison, which is not request-correlated, plus the absence of the future HTTP receipt validator and exact positive catalog-count policy. The aggregate JSON envelope must not be mistaken for an atomic event join. This pass changed documentation only; no source, tests, workflow, APK, device state, keys or runtime configuration were changed. No tests were run for this documentation-only update.
