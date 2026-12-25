@@ -1329,3 +1329,72 @@ The existing stdio path must retain its `same_child` and `child_generation` requ
 - Keep diagnostics privacy-limited: show transport/evidence, a short redacted endpoint-generation prefix, contract version, receipt state and delivered/observed page counts. Never print handles, IDs, cursor values or payloads.
 
 **Audit conclusion:** the current Android validator correctly blocks HTTP readiness until protocol observation exists, but the positive HTTP contract must be specified before implementation. The global `last_accepted` timestamp is not request-correlated and cannot prove delivery of a discovery response. The safe design is an additive versioned MCP-local receipt projection, with a separate strict `same_endpoint` validator branch and no changes to stdio or REA semantics. This pass changed documentation only; no source, tests, patcher, Tunnel Client checkout, APK, device state, keys or runtime configuration were changed. No tests were run.
+
+
+### End-to-end health projection and JITI consumer audit (2026-12-25)
+
+This pass traced the proposed HTTP receipt contract across the pinned Tunnel Client health projection, aggregate health endpoint, Android validator and JITI lifecycle consumers. It was source inspection only.
+
+**Pinned source inspected**
+- Tunnel Client v0.0.19 `pkg/healthstate/mcp.go`, blob `e268b59307d6f855db5e1dffe5d51ce9fe87c70b`.
+- Tunnel Client v0.0.19 `pkg/runtimehealth/components.go`, blob `d05674e821cf1c7e71a5874908a38a42693d8333`.
+- Tunnel Client v0.0.19 `pkg/controlplane/health.go`, blob `df6a5bdaa3bcfe26fe2026e6eb7d256d279aa4b9`.
+- Tunnel Client v0.0.19 `pkg/healthstate/operations.go`, blob `a2b48c1e85754766cb54e72e37fa4efd4da68ba9`.
+- Buddy candidate `RuntimeHealthProbe.java`, blob `f32436d2a7143632235b4e6e039f1236ba8e06e9`.
+- Buddy candidate `JitiRuntimeController.java` and its cached-ready/startup paths; the branch's existing controller implementation was inspected without modification.
+- Buddy candidate `RuntimeHealthProbeDeliveryFreshnessTest.java`, blob `51c0626fb2bd59fe797284a8e4678f37f33a4c6e`.
+
+**1. Health component ownership is explicit and currently insufficient for HTTP correlation**
+
+The current `MCPDetails` projection owns:
+- channel and transport;
+- child state/generation and evidence;
+- initialize and server-discover observations;
+- tools/list names, count, completeness, partial/limited flags and observation time;
+- startup-probe state.
+
+It has no endpoint generation, HTTP observation contract version, per-receipt accepted flag, delivered timestamp, or page-level delivery summary. Those additions belong inside the MCP component's own details, because only that observer can atomically validate its local endpoint generation, catalog revision and request-scoped receipt before publishing the projection.
+
+The `response-delivery` component owns aggregate upload counters and timestamps only. Its `accepted` and `last_accepted` values are intentionally global counters, not a receipt for a specific JSON-RPC method or response. `control-plane` independently owns polling health. Neither component can manufacture an MCP receipt.
+
+**2. Aggregate health is bounded but not an atomic cross-component transaction**
+
+The `/health?details=true` handler obtains each component snapshot by iterating the registered components and calling each component's `Snapshot(now)` separately. The same wall-clock `now` is supplied, but component locks are acquired independently. There is no shared transaction or cross-component event sequence. MCP, Control Plane and response-delivery values can therefore reflect different state transitions around the same aggregate response.
+
+This is not a reason to invent a global snapshot ID. Keep every protocol observation and its delivery confirmation together inside the MCP component's own lock-protected snapshot. Treat Control Plane polling and aggregate response-delivery as separate liveness gates only. Android must never infer that values in one aggregate JSON document were updated atomically.
+
+The component and aggregate serializers are size bounded. If one component projection exceeds its budget, its details are removed and the component is marked limited. If the aggregate exceeds its total budget, the handler strips component details and marks them limited until the aggregate fits. Therefore additive HTTP receipts can be omitted under pressure. This is safe only if the Android HTTP branch fails closed whenever details are absent or `limited=true`; no fallback to global timestamps or startup-probe success is permitted. Keep the MCP-local projection compact and bounded, especially tool names and receipt summaries.
+
+**3. The current Android remote predicate has a coupled HTTP blocker**
+
+The current `isControlPlaneSnapshotPolling` first calls `isMcpComponent`. That MCP predicate rejects `http-streamable` unconditionally and accepts only stdio with `same_child` and a non-empty `child_generation`. Consequently, merely adding an HTTP branch to `isRemoteSnapshotConnected` would not work: the earlier control-plane predicate would reject the aggregate before the remote-delivery branch is reached.
+
+When HTTP support is eventually implemented, the validator needs a shared root/control-plane envelope check followed by a transport-specific MCP validation:
+- stdio: preserve the existing `same_child` / `child_generation` contract unchanged;
+- main HTTP: require the complete versioned `same_endpoint` receipt contract described above;
+- REA: keep its independent `mcp-rea` stdio-only, same-child, exact-207-tools and accepted `tools/call` contract.
+
+The HTTP path must also explicitly require `components.mcp.details.channel == "main"`. Do not accidentally accept a non-main channel or use the `mcp-rea` component as main Buddy evidence.
+
+The existing delivery-freshness regression test only compares global `last_accepted` against `tools_list.observed_at`. It proves ordering, not correlation. Add the previously specified negative case where an unrelated later accepted upload advances the global timestamp while the MCP-local tools/list receipt remains unaccepted; HTTP readiness must remain false.
+
+**4. JITI lifecycle does not bypass the validator, but cached READY is only a cache**
+
+The controller's persisted READY path rechecks process identity, `/readyz`, MCP discovery and remote accepted-delivery predicates before trusting the cached state. Fresh startup uses `awaitReady` and requires both MCP discovery and remote connectivity. The existing monitor/manual reconciliation paths route through the same health predicates rather than treating startup-probe success as READY. The explicit unsupported-HTTP branch fails fast with NOT_READY.
+
+Thus the current controller is fail-closed for HTTP, but the validator API shape needs care: `isControlPlaneSnapshotPolling` currently embeds stdio-specific MCP validation. Refactor that dependency only when the new HTTP receipt contract and tests exist. Do not loosen the current stdio predicate as a shortcut.
+
+Current diagnostics display transport, child state/generation, evidence, initialize/server-discover, tools status/count, startup probe, Control Plane status, aggregate delivery counters and global last-accepted time. They do not display endpoint generation or MCP-local receipt delivery state because those fields do not yet exist. When implemented, add only a short redacted endpoint-generation prefix, contract version, receipt state and delivered/observed page counts. Never display raw handles, JSON-RPC IDs, cursors, headers, credentials or payloads.
+
+**5. Correct implementation sequence and gates**
+
+1. Implement and test the HTTP observer's endpoint-generation/revision ownership and request-scoped staged receipts in the pinned Tunnel Client checkout.
+2. Confirm only the exact matching terminal JSON-RPC response after its own successful Control Plane post. Keep POST-SSE commands concurrent.
+3. Publish compact MCP-local receipt details under the MCP observer's snapshot lock; keep the aggregate delivery component independent.
+4. Add aggregate-size/limited projection tests proving missing details fail closed.
+5. Refactor Android root/control-plane checks away from the stdio-only MCP predicate, then add a separate main-channel HTTP validator.
+6. Add regression tests for unrelated later delivery, mixed component snapshot timing, old endpoint generation, missing/truncated details, page-count mismatch, and preservation of stdio/REA contracts.
+7. Exercise cached READY, fresh startup, periodic monitoring and manual reconciliation against the same positive/negative fixtures.
+8. Only after Go and Android tests pass, run the real HTTP POST-SSE integration test and then physical-device validation.
+
+**Audit conclusion:** the health projection has a clean ownership boundary for the proposed contract, but the current aggregate is not atomic and may intentionally strip details under size pressure. The Android remote predicate also has an upstream stdio-only dependency that must be separated before HTTP can ever pass. The correct design keeps per-request observation and delivery proof together in MCP details, while treating global Control Plane and response-delivery components as independent health gates. No source, tests, patcher, Tunnel Client checkout, APK, device state, key or runtime configuration was changed in this pass. No tests were run.
