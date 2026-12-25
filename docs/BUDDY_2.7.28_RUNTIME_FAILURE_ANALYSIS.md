@@ -197,3 +197,28 @@ The SDK's `mcp/streamable_client.go` documents that each Connect creates a conne
 Implementation gate: first verify the actual Buddy MCP host's session behavior with a controlled integration test. Then bind observations to the real session lifecycle, invalidate on termination, and correlate the accepted disposition with the exact terminal request. Do not persist raw session IDs or payloads. Include tests for different sessions, termination, stale responses, sessionless behavior, and JSON/SSE. No observer implementation or device validation has been completed by this audit.
 
 Sources: https://github.com/modelcontextprotocol/go-sdk/blob/v1.7.0/mcp/streamable_client.go and https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/forwarding_transport_impl.go .
+
+
+### Buddy HTTP host inspection (2026-12-25)
+
+Inspected the actual candidate-branch source `app/src/main/java/app/buddy/assistant/McpServer.java` (blob `d02a03a4af7a75a84ff1c70dcdd907a0b4339b85`). This resolves the previously open question about server-side session semantics:
+
+- `serveMcp` accepts MCP JSON-RPC through independent HTTP POST requests and returns JSON for ordinary replies.
+- `initialize` returns protocolVersion, capabilities, serverInfo and instructions, but does not issue `Mcp-Session-Id`.
+- `tools/list` is handled independently on a later POST; there is no server-side session object tying it to initialize.
+- `DELETE` returns HTTP 200 without session lookup or teardown. The implementation does not maintain MCP session state.
+- The socket handler closes each accepted TCP connection in its `finally` block. HTTP keep-alive is not used.
+- The implementation can emit SSE for the special tools-changed path, but ordinary MCP replies are JSON. It is not a general persistent SSE response stream.
+
+Conclusion: Buddy's current HTTP endpoint is intentionally **sessionless/stateless**, not a stateful Streamable HTTP session. Requiring a stable `Mcp-Session-Id` would be the wrong readiness criterion and would incorrectly reject this host. Conversely, a successful TCP/HTTP probe still proves nothing about MCP protocol readiness.
+
+The correct evidence contract for this implementation is request/response based:
+1. Observe an authenticated successful `initialize` response with the expected Buddy server identity and negotiated protocol version.
+2. Observe a subsequent authenticated successful `tools/list` response with a complete catalog.
+3. Correlate each response to the exact request ID and transport connection/request context; reject mismatched IDs, errors, notifications, incomplete bodies, and stale observations.
+4. Mark the observation epoch invalid when the tunnel child/process generation changes or the observer loses its connection to the active forwarding path.
+5. Require an accepted delivery disposition for the exact observed `tools/list` response (not merely a later timestamp or an unrelated accepted request).
+
+No persistent session ID should be fabricated or persisted. The server's no-op DELETE is compatible with a sessionless endpoint, but does not provide session-termination evidence. A sessionless observer therefore needs an explicit local observation epoch bound to the active tunnel child generation, plus request/response ID correlation. If the tunnel forwarding layer cannot expose that relationship, readiness must remain false.
+
+Still not implemented or validated: the observer hook in Tunnel Client's active HTTP forwarding path, request-ID delivery correlation from that hook into Buddy health, and a live integration test exercising the real host and forwarding path. The source inspection is static evidence only; it is not a runtime test.
