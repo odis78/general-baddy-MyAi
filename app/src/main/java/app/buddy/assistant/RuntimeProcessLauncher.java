@@ -7,6 +7,7 @@ import android.os.Build;
 import android.os.Environment;
 
 import app.jiti.controlcenter.core.ProcessIdentity;
+import app.jiti.controlcenter.core.SecretRedactor;
 
 import java.io.File;
 import java.io.FileDescriptor;
