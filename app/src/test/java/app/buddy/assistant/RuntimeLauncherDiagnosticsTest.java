@@ -23,6 +23,21 @@ public class RuntimeLauncherDiagnosticsTest {
         }
     }
 
+    @Test public void launcherLogTailRedactsBearerCredentials() throws Exception {
+        File directory = Files.createTempDirectory("buddy-launcher-secret").toFile();
+        try {
+            Files.write(new File(directory, "launcher.log").toPath(),
+                    "Authorization: Bearer sensitive-value\\n".getBytes(StandardCharsets.UTF_8));
+            String tail = RuntimeProcessLauncher.readLauncherLogTail(directory, 8192);
+            assertTrue(tail.contains("[REDACTED]"));
+            org.junit.Assert.assertFalse(tail.contains("sensitive-value"));
+        } finally {
+            File log = new File(directory, "launcher.log");
+            if (log.exists()) assertTrue(log.delete());
+            assertTrue(directory.delete());
+        }
+    }
+
     @Test public void missingLauncherLogProducesNoDiagnosticNoise() throws Exception {
         File directory = Files.createTempDirectory("buddy-launcher-empty").toFile();
         try {
