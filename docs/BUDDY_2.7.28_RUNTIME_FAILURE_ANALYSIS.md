@@ -1117,3 +1117,14 @@ A field addition is likely the smallest data path, but it is not automatically b
 - Android tests remain a separate required layer: the new HTTP receipt must be parsed and checked as `same_endpoint` with per-receipt accepted/delivered timestamps; the dispatcher change alone cannot make Android READY.
 
 **Audit conclusion:** the upstream dispatcher already has the exact correlation and delivery-success boundary needed. The missing piece is a request-local opaque handle carried from `conn.Write` through `forwardResponses`, with observer confirmation immediately after the matching terminal response's successful Control Plane post. The design can be implemented without serializing HTTP or rewriting the existing parser. The public-struct compatibility check and comprehensive early-return invalidation tests are mandatory before source changes. This pass changed documentation only; no source, tests, patcher, Tunnel Client checkout, APK, device state, keys or runtime configuration were changed. No tests were run.
+
+
+**6. Follow-up compatibility check against pinned in-repository test implementations**
+
+A targeted scan of the pinned v0.0.19 implementations/tests found:
+- All visible `ForwardingWriteResult` composite literals in `pkg/dispatcher/internal/processor_test.go` and `pkg/mcpclient/serialized_forwarding_transport_test.go` use keyed fields; the remaining matches are zero-value literals. No unkeyed composite literal was found in the inspected call sites.
+- Test connections frequently implement `ForwardingConnection` directly or embed it in wrappers. Adding a required method to that interface would therefore require broad changes across production and test implementations and remains the higher-risk option.
+- Adding an optional interface implemented only by the HTTP observer wrapper does not change the required method set and is the safer extension seam.
+- Adding an opaque field to the public `ForwardingWriteResult` would not break the keyed literals inspected here, but external consumers may use unkeyed literals and cannot be ruled out from this repository scan. If strict external source compatibility is required, prefer a package-private/internal carrier or an optional request-observation interface that returns a handle from the concrete connection without extending the public result struct. The dispatcher must still capture that handle per logical request before entering `forwardResponses`; it must not read shared mutable "current request" state after another command can run.
+
+This narrows the recommendation: preserve `ForwardingConnection` unchanged; first evaluate a small optional observer interface and explicit per-request handle capture. Only extend `ForwardingWriteResult` if the upstream maintainers accept the public struct compatibility trade-off. This is still an implementation design recommendation, not an applied change.
