@@ -1052,3 +1052,68 @@ The REA observation tests also do not directly exercise its ten-minute freshness
 The next Tunnel Client implementation unit is a separate, non-serializing HTTP observer for the Buddy main channel. It should reuse the existing bounded `ProtocolObservation` parser but add request-scoped opaque handles and a stable endpoint generation. A receipt must remain staged until the dispatcher posts the exact matching terminal JSON-RPC response successfully; every tools/list page in the active cursor traversal must independently receive confirmation. A locally observed `tools/list_changed`, endpoint rebuild, cancellation, timeout, failed post, mismatched response or stale traversal must invalidate the relevant pending receipt. Do not route Buddy HTTP through the REA stdio wrapper and do not use the aggregate delivery timestamp as a substitute.
 
 **Audit conclusion:** the current patcher advances process hardening and REA stdio delivery evidence, but it does not yet bridge Buddy's main HTTP MCP discovery to exact Control Plane delivery. The earlier HTTP observer design remains unimplemented. This pass changed documentation only; no source, tests, patcher execution, Tunnel Client checkout, APK, device state, keys or runtime configuration were changed. No tests were run in this documentation-only pass.
+
+
+### Exact Tunnel Client HTTP observer integration seam audit (2026-12-25)
+
+Inspected the pinned upstream Tunnel Client v0.0.19 interfaces and dispatcher call path directly:
+- `pkg/mcpclient/forwarding_transport.go` (blob `f8e031c26a954bf8215143baf018e2a66f0d7aa6`)
+- `pkg/mcpclient/forwarding_transport_impl.go` (blob `2eebd1760bc94e2f1485f019ce8585738a95cf1e`)
+- `pkg/mcpclient/serialized_forwarding_transport.go` (blob `6ecfba1a9fd35da4b050c30b40b9f2e3169a9a43`)
+- `pkg/dispatcher/internal/processor.go` (blob `0f4a5e0274883ece9d54e098404fdb749d587460`)
+- `pkg/dispatcher/fxmodule.go` (blob `da50670546f806b1bf5204b0f0472cd91dac130e`)
+- `pkg/mcpclient/fxmodule.go` (pinned v0.0.19 source).
+
+This is a read-only source audit. No upstream or candidate source was edited, no patcher was run, and no tests were executed.
+
+**1. The narrow request-scoped seam already exists**
+
+- `ForwardingTransport.Connect(ctx)` returns one `ForwardingConnection` for the logical command. In `processJsonRpcCommand`, the dispatcher calls `Connect(ctx)`, then exactly one `conn.Write(ctx, headers, req)`; the resulting `ForwardingWriteResult` is retained in that command's stack frame.
+- `ForwardingWriteResult` currently contains HTTP status/headers, preserved MCP error, and write start/completion times. It has no observation handle.
+- After a successful non-notification write, `processJsonRpcCommand` passes the same connection to `forwardResponses`, along with the original command and write start time. This is the clean request-local handoff. A handle can be added to the result or exposed through a narrow optional interface, then passed as an explicit additional argument to `forwardResponses`. Avoid a package-global map keyed by request ID or a "last observed request" field.
+- `forwardResponses` reads decoded messages from that same connection. It forwards notifications separately, requires the terminal `jsonrpc.Response` to have a valid ID equal to the original request ID, encodes that exact response, and calls `postTunnelResponse`. Only after that call returns without error does it set `terminalResponseDelivered=true` and return successful delivery.
+- Therefore the correct promotion point is immediately after the successful `postTunnelResponse` for that validated terminal response. The observer confirmation must receive the request-local handle and the exact terminal response context. A successful POST of a notification, notification acknowledgement, generated transport/protocol error, OAuth response or session-termination response is not a discovery receipt.
+
+**2. Important early-return paths must invalidate, not confirm**
+
+The same processor has several paths before the normal terminal response:
+- failed `Connect`, failed `Write`, non-success HTTP status and locally preserved MCP error;
+- notification requests, which receive an acknowledgement without waiting for a JSON-RPC response;
+- response read error, EOF, nil message, non-response message, invalid/mismatched response ID, encoding failure;
+- terminal locally generated error response after a read/protocol failure;
+- failed or expired Control Plane post, cancellation and connection TTL expiry.
+
+None of these paths may promote an initialize/tools/list observation to delivered. The observer handle needs an explicit bounded terminal state (for example pending/staged/delivered/invalidated/expired), and all exits that do not reach the exact matching terminal-response post-success must leave it unconfirmed or invalidate it. In particular, do not treat `PreservedError` or the generated error-response upload as successful protocol discovery.
+
+**3. HTTP and stdio transport assembly are already deliberately distinct**
+
+- `newProcessorChannelBindings` starts with `NewForwardingTransport(binding.Transport)`.
+- The stdio branch wraps it in `NewStdioForwardingTransportWithOptions`; only canonical main stdio receives `ObserveStdioForwardingTransport`.
+- Harpoon receives its own serialized wrapper.
+- Canonical main HTTP currently remains the plain non-serialized `ForwardingTransport`. This is required for Buddy's POST-SSE behavior: a tools/list_changed notification may be delivered while the first POST remains open and the server waits for a subsequent tools/list request. Do not apply a serialized lifecycle wrapper to main HTTP.
+- The HTTP observer should be attached during channel binding/runtime assembly to the canonical main HTTP transport only, with one stable endpoint-generation owner per long-lived wrapper. Per-command `Connect`/connection `Close` must not create or retire endpoint generations.
+
+**4. API compatibility and minimal implementation shape**
+
+The current `ForwardingWriteResult` is a public struct and `ForwardingConnection` is an interface. Adding a field to the result is source-compatible for keyed literals but can break unkeyed composite literals in downstream packages; changing the required methods of `ForwardingConnection` would break every implementation. Before choosing the API shape, search all repository call sites and tests for unkeyed literals and alternate connection implementations.
+
+Preferred low-coupling design:
+1. Add an opaque, unexported-to-consumers observation handle field to `ForwardingWriteResult` (or an exported opaque interface with no inspectable payload), created by the HTTP observer for a discovery request.
+2. Keep the existing `ForwardingConnection` method set unchanged. Add an optional observer/confirmation interface implemented by the HTTP wrapper or its connection; dispatcher uses a type assertion and no-op fallback for transports without it.
+3. Pass the handle explicitly from `writeResult` into `forwardResponses`. Do not retrieve it from mutable connection-global state because concurrent requests may share the same long-lived transport.
+4. Stage parsed protocol evidence in the observer when the matching response is read; confirm only after the dispatcher successfully posts the exact terminal response. Keep endpoint generation and catalog revision fencing inside the observer.
+5. Keep notification observation immediate: a locally read `notifications/tools/list_changed` invalidates the catalog even if forwarding that notification to the Control Plane later fails.
+6. Do not use the stdio serialized wrapper or alter the existing REA observer.
+
+A field addition is likely the smallest data path, but it is not automatically binary/source compatibility safe for external unkeyed struct literals. A private internal carrier or optional interface can avoid changing the public struct if repository-wide call-site review shows a clean route. This compatibility question is now an explicit pre-implementation check, not an assumption.
+
+**5. Required focused tests at the seam**
+
+- Dispatcher test: a successful matching terminal response post confirms exactly once; a failed post does not.
+- Dispatcher negative tests: notification ACK, preserved MCP error, generated terminal error, mismatched response ID, read failure, TTL/cancellation and unrelated later post never confirm.
+- Concurrency test: two HTTP commands on the same long-lived transport retain distinct handles; interleaved SSE notification and response cannot cross-promote.
+- Observer test: endpoint generation survives per-command Connect/Close, changes only on transport rebuild; late confirmation from the old generation is ignored.
+- Existing stdio/REA tests remain unchanged and continue to validate their own same-child contracts.
+- Android tests remain a separate required layer: the new HTTP receipt must be parsed and checked as `same_endpoint` with per-receipt accepted/delivered timestamps; the dispatcher change alone cannot make Android READY.
+
+**Audit conclusion:** the upstream dispatcher already has the exact correlation and delivery-success boundary needed. The missing piece is a request-local opaque handle carried from `conn.Write` through `forwardResponses`, with observer confirmation immediately after the matching terminal response's successful Control Plane post. The design can be implemented without serializing HTTP or rewriting the existing parser. The public-struct compatibility check and comprehensive early-return invalidation tests are mandatory before source changes. This pass changed documentation only; no source, tests, patcher, Tunnel Client checkout, APK, device state, keys or runtime configuration were changed. No tests were run.
