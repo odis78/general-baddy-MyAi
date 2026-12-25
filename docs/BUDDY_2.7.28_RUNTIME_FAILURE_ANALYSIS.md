@@ -222,3 +222,24 @@ The correct evidence contract for this implementation is request/response based:
 No persistent session ID should be fabricated or persisted. The server's no-op DELETE is compatible with a sessionless endpoint, but does not provide session-termination evidence. A sessionless observer therefore needs an explicit local observation epoch bound to the active tunnel child generation, plus request/response ID correlation. If the tunnel forwarding layer cannot expose that relationship, readiness must remain false.
 
 Still not implemented or validated: the observer hook in Tunnel Client's active HTTP forwarding path, request-ID delivery correlation from that hook into Buddy health, and a live integration test exercising the real host and forwarding path. The source inspection is static evidence only; it is not a runtime test.
+
+
+### Tunnel Client HTTP interception-point audit (2026-12-25)
+
+Inspected the pinned v0.0.19 ChannelTransportFactory, dispatcher binding construction, forwarding interfaces, and processor path.
+
+**Confirmed insertion point:** pkg/mcpclient/channel_transport_factory.go, specifically runtimeHTTPClientForBinding and the HTTP client's Transport (http.RoundTripper). The factory creates and caches one HTTP client per channel, then passes it to the selected Streamable HTTP SDK transport. This is the narrowest passive interception point for the actual HTTP request and response bytes. It is upstream of the SDK's JSON/SSE decoding and does not require changing Buddy's HTTP server.
+
+**Important distinction:** this HTTP path is not the stdio path. newProcessorChannelBindings wraps stdio with the serialized forwarding transport and attaches the existing observer only to the canonical stdio channel. HTTP receives NewForwardingTransport(binding.Transport) but does not receive that serialized wrapper or the stdio child-generation token. The current REA observation patch therefore cannot simply be enabled for HTTP by changing a channel condition.
+
+**What a correct HTTP observer would need to do:**
+- Wrap the existing RoundTripper without replacing its proxy, TLS, mTLS, redirect, timeout, or metrics behavior.
+- Inspect only bounded, authenticated MCP POSTs for the configured Buddy channel. Preserve request and response bodies byte-for-byte for the SDK; do not log credentials or payloads.
+- Parse bounded JSON response bodies (and correctly handle supported SSE responses) only after the underlying RoundTrip completes. Verify JSON-RPC version, response ID equality, no JSON-RPC error, HTTP success, and complete body before recording evidence.
+- Record initialize identity/protocol evidence and a later complete tools/list catalog as separate request/response observations. Never infer one from a port probe.
+- Carry an opaque local observation epoch and exact request ID through to the dispatcher's terminal response upload path. The current HTTP forwarding connection does not expose a stdio-like physical child generation, so the epoch must be invalidated when the configured transport/client is rebuilt or the observer is detached.
+- Mark delivery accepted only for the exact tools/list request whose response was observed and whose matching terminal response was confirmed accepted by the Control Plane. A later accepted tools/call, timestamp ordering, or unrelated response is not equivalent.
+
+**Current limitation / design decision:** the dispatcher validates the terminal JSON-RPC response ID before posting, but the current Buddy delivery-disposition hook is attached to the stdio serialized connection and records tools/call. The HTTP path needs a separate request-scoped evidence carrier between the RoundTripper observer and processJsonRpcCommand's response-post completion. A global last-observed-request variable would be unsafe under concurrent HTTP commands and must not be used. Prefer a bounded concurrency-safe map keyed by an opaque per-command correlation token, with strict single-consumption and expiry, or an explicit context-carried observation handle if the SDK/transport API can preserve context across Connect/Write/Read. This requires a focused concurrency test before implementation.
+
+**Audit conclusion:** there is a feasible passive interception point, but no verified exact request-scoped bridge from that point to the accepted upload yet. No code was changed for this finding. Keep Buddy HTTP readiness fail-closed until that bridge and integration tests exist. This is static source analysis, not a runtime validation.
