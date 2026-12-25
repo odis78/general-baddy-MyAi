@@ -10,6 +10,8 @@ on:
       - fix/jiti-readiness-panel-20261225
       - feature/buddy-control-center-2.7.24-consolidation
       - feature/buddy-control-center-2.7.25-stability
+      - feature/buddy-control-center-2.7.26-audit-stability
+      - feature/buddy-control-center-2.7.27-stability-candidate
   workflow_dispatch:
 
 permissions:

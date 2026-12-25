@@ -7,10 +7,12 @@ import android.os.Build;
 import android.os.Environment;
 
 import app.jiti.controlcenter.core.ProcessIdentity;
+import app.jiti.controlcenter.core.SecretRedactor;
 
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
+import java.io.RandomAccessFile;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -206,6 +208,26 @@ final class RuntimeProcessLauncher {
         builder.redirectErrorStream(true);
         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(runtimeDir, "launcher.log")));
         return builder;
+    }
+
+    /** Bounded, secret-redacted tail of the combined stdout/stderr log for post-exit diagnosis. */
+    static String readLauncherLogTail(File runtimeDir, int maxBytes) {
+        if (runtimeDir == null || maxBytes < 1) return "";
+        File log = new File(runtimeDir, "launcher.log");
+        if (!log.isFile()) return "";
+        int limit = Math.min(maxBytes, 8192);
+        try (RandomAccessFile file = new RandomAccessFile(log, "r")) {
+            long length = file.length();
+            long start = Math.max(0L, length - limit);
+            byte[] bytes = new byte[(int) (length - start)];
+            file.seek(start);
+            file.readFully(bytes);
+            String value = new String(bytes, StandardCharsets.UTF_8);
+            value = value.replaceAll("[\\p{Cntrl}&&[^\\r\\n\\t]]", "");
+            return SecretRedactor.redact(value).trim();
+        } catch (Exception ignored) {
+            return "launcher.log could not be read";
+        }
     }
 
     private static void cleanupFailedLaunch(Process process, File runtimeDir) {

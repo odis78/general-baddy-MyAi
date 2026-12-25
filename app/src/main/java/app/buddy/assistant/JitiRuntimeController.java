@@ -522,7 +522,10 @@ public final class JitiRuntimeController {
         while (!closed && !cancelRequested && System.currentTimeMillis() < deadline) {
             Process process = ownedProcesses.get(id);
             if (process != null && !process.isAlive()) {
-                record(id, ComponentStatus.ERROR, readPid(runtimeDir), "Tunnel Client process exited before READY");
+                int exitCode = -1;
+                try { exitCode = process.exitValue(); } catch (IllegalThreadStateException ignored) { }
+                record(id, ComponentStatus.ERROR, readPid(runtimeDir), "Tunnel Client process exited before READY; exit_code="
+                        + exitCode + ". " + profileDiagnostics(runtimeDir));
                 return false;
             }
             if (RuntimeHealthProbe.isReady(health)
@@ -680,7 +683,10 @@ public final class JitiRuntimeController {
     }
 
     private String profileDiagnostics(File runtimeDir) {
-        return SecretRedactor.redact(RuntimeHealthProbe.diagnostics(new File(runtimeDir, "health.url")));
+        String health = RuntimeHealthProbe.diagnostics(new File(runtimeDir, "health.url"));
+        String logTail = RuntimeProcessLauncher.readLauncherLogTail(runtimeDir, 8192);
+        return SecretRedactor.redact(health
+                + (logTail.isEmpty() ? "" : "; launcher_log_tail=" + logTail));
     }
 
     static boolean shouldAttachReaChannel(boolean enabled, boolean legacyConflict,
