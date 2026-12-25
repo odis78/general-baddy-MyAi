@@ -54,7 +54,7 @@ Extend the pinned Tunnel Client's observation layer to record, for the active HT
 - the same-session relationship for each observation;
 - an accepted terminal tools/call response for the same session.
 
-Do not label HTTP session evidence as `same_child`; use an explicit evidence value such as `same_session` and update the Android validator to require that exact transport-specific contract. Keep startup probe, MCP discovery and Control Plane delivery as separate fields. Test reconnect/session replacement, stale observations, partial pagination and accepted responses from an older session.
+This was the provisional session-oriented design before inspection of Buddy's actual host. It is superseded by the sessionless-host correction below: do not invent `same_session`; use `same_endpoint`, with a local endpoint observation epoch and exact request/response correlation. Keep startup probe, MCP discovery and Control Plane delivery separate. Test endpoint-generation replacement, stale observations, partial pagination and accepted responses from an older epoch.
 
 ## 2. Node ResetStdio assertion and Bridge exit chain
 
@@ -219,7 +219,7 @@ The correct evidence contract for this implementation is request/response based:
 4. Mark the observation epoch invalid when the tunnel child/process generation changes or the observer loses its connection to the active forwarding path.
 5. Require an accepted delivery disposition for the exact observed `tools/list` response (not merely a later timestamp or an unrelated accepted request).
 
-No persistent session ID should be fabricated or persisted. The server's no-op DELETE is compatible with a sessionless endpoint, but does not provide session-termination evidence. A sessionless observer therefore needs an explicit local observation epoch bound to the active tunnel child generation, plus request/response ID correlation. If the tunnel forwarding layer cannot expose that relationship, readiness must remain false.
+No persistent session ID should be fabricated or persisted. The server's no-op DELETE is compatible with a sessionless endpoint, but does not provide session-termination evidence. A sessionless observer therefore needs an explicit local endpoint observation epoch, created for the active forwarding-transport instance and invalidated when that transport is rebuilt or the observer is detached, plus exact request/response ID correlation. Do not describe this epoch as a child/process generation. If the forwarding layer cannot expose that relationship, readiness must remain false.
 
 Still not implemented or validated: the observer hook in Tunnel Client's active HTTP forwarding path, request-ID delivery correlation from that hook into Buddy health, and a live integration test exercising the real host and forwarding path. The source inspection is static evidence only; it is not a runtime test.
 
