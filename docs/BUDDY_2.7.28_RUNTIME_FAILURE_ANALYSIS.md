@@ -1000,3 +1000,55 @@ When the Tunnel Client implementation eventually emits the HTTP observer contrac
 7. Cached READY reconciliation, fresh `awaitReady`, periodic `checkProfileState` and monitor-driven checks all exercise the same HTTP predicate and cannot preserve a cached READY when the live receipt becomes missing, stale or invalidated.
 
 **Audit conclusion:** the present Android validator is correctly fail-closed for HTTP and its controller consumers re-check remote connectivity before retaining READY. The unresolved weakness is the legacy stdio/global-delivery timestamp comparison, which is not request-correlated, plus the absence of the future HTTP receipt validator and exact positive catalog-count policy. The aggregate JSON envelope must not be mistaken for an atomic event join. This pass changed documentation only; no source, tests, workflow, APK, device state, keys or runtime configuration were changed. No tests were run for this documentation-only update.
+
+
+### Tunnel Client runtime patcher and bundled Go regression tests audit (2026-12-25)
+
+Inspected the candidate branch's `scripts/patch_tunnel_client_runtime.py` and every bundled Go test/source file installed by that patcher. This was a source-reading audit only; the patcher was not executed and no Tunnel Client checkout was modified.
+
+**1. The current patcher does not implement the Buddy main-channel HTTP observer**
+
+The patcher currently installs:
+- process dumpability hardening and its Linux tests;
+- a FIFO-backed file-secret reference test;
+- a separate `REAChannelObservation` for the REA stdio channel;
+- optional Control Plane delivery-disposition reporting, used only for the validated REA JSON-RPC response path;
+- tests for the above.
+
+It does **not** install or construct an HTTP observer for Buddy's canonical `main` channel. It does not add endpoint-generation ownership, per-write observation handles, staged HTTP discovery receipts, per-page tools/list delivery confirmation, or HTTP health projection fields such as `same_endpoint`, `endpoint_generation`, `delivered_at` and per-receipt `accepted`. Therefore the Android HTTP readiness design documented above is still a future implementation, not a feature already delivered by this patcher.
+
+**2. The existing delivery-disposition extension is specifically REA-scoped**
+
+- The optional `DeliveryDispositionResponder` preserves the legacy `Responder` interface and makes one logical HTTP POST; the compatibility wrapper delegates to the disposition-aware method rather than posting twice.
+- The dispatcher selects this optional interface only for channel `rea` and `ResponseTypeJSONRPCResponse`; other channels and notification acknowledgements retain the legacy path.
+- The serialized REA connection records accepted delivery only when method is `tools/call`, request and response JSON-RPC IDs are both valid and equal, the HTTP response is successful, the JSON-RPC response has no protocol error, and the Control Plane disposition is explicitly Accepted.
+- The REA observation then requires the accepted receipt to belong to the current running child generation and remain within its ten-minute freshness window. Its health projection suppresses raw tool names and exposes only bounded request/response evidence.
+- This is a useful precedent for generation-bound delivery evidence, but it is not reusable as-is for Buddy HTTP: REA uses a serialized stdio child and one accepted `tools/call`, while Buddy HTTP requires concurrent per-request handles and a fully delivered paginated `tools/list` traversal.
+
+**3. Important limits in the bundled REA tests**
+
+The bundled tests cover independent REA observer construction, no implicit READY, transport rejection, accepted versus failed/wrong-method delivery, matching versus mismatched JSON-RPC IDs, child-generation changes, and raw-name suppression. The disposition tests cover HTTP 200 versus 404 classification, exactly one POST, compatibility-wrapper behavior, and keeping non-REA/ack paths on the legacy responder.
+
+They do not establish the Buddy HTTP observer contract. In particular, they do not cover:
+- two concurrent HTTP discovery requests or out-of-order page responses;
+- endpoint replacement while a response is being parsed or uploaded;
+- `notifications/tools/list_changed` invalidation racing with a pending page or completed upload;
+- cursor-chain mixing, duplicate/late confirmation, or pagination where only some pages were accepted;
+- cancellation, command TTL expiry, OAuth retry and redirect attempt isolation for an HTTP receipt;
+- a stale aggregate `last_accepted` being rejected when a later unrelated notification/acknowledgement is uploaded;
+- Android parsing of the new HTTP receipt fields and fail-closed behavior on missing/limited data.
+
+The REA observation tests also do not directly exercise its ten-minute freshness boundary or concurrent generation-transition/receipt-recording interleaving. The implementation compares the stored generation with the current generation again during snapshot, which is an important guard, but a focused race test is still warranted for the REA path.
+
+**4. Patcher safety and idempotency observations**
+
+- The patcher uses exact source anchors and refuses unexpected source shapes, which is safer than blind textual replacement.
+- Installed source files are copied only when absent or byte-identical; conflicting destinations are rejected. This avoids silently overwriting local modifications.
+- Some patch stages are independently idempotent, but the `TunnelServiceClient` stage uses the presence of the string `PostResponseWithDisposition(` as its skip condition. That is a coarse partial-install sentinel: if a checkout contains that symbol but lacks one of the intended companion edits, this stage will skip repair rather than verify the complete transformed structure. Treat a failed/partial patch as requiring a clean disposable checkout and full post-patch diff/test validation, not an automatic rerun that assumes repair.
+- The patcher writes source files in place and has no transactional rollback. Its safety depends on running against the exact pinned disposable checkout, checking the pre/post diff, and discarding the checkout if any stage fails. It must not be run against the user's active REA source tree or any production runtime checkout.
+
+**5. Required next implementation boundary**
+
+The next Tunnel Client implementation unit is a separate, non-serializing HTTP observer for the Buddy main channel. It should reuse the existing bounded `ProtocolObservation` parser but add request-scoped opaque handles and a stable endpoint generation. A receipt must remain staged until the dispatcher posts the exact matching terminal JSON-RPC response successfully; every tools/list page in the active cursor traversal must independently receive confirmation. A locally observed `tools/list_changed`, endpoint rebuild, cancellation, timeout, failed post, mismatched response or stale traversal must invalidate the relevant pending receipt. Do not route Buddy HTTP through the REA stdio wrapper and do not use the aggregate delivery timestamp as a substitute.
+
+**Audit conclusion:** the current patcher advances process hardening and REA stdio delivery evidence, but it does not yet bridge Buddy's main HTTP MCP discovery to exact Control Plane delivery. The earlier HTTP observer design remains unimplemented. This pass changed documentation only; no source, tests, patcher execution, Tunnel Client checkout, APK, device state, keys or runtime configuration were changed. No tests were run in this documentation-only pass.
