@@ -254,8 +254,21 @@ public class RuntimeHealthProbeTest {
                                 .put("state", "succeeded")
                                 .put("observed_at", Instant.now().toString())))
                 .toString();
-        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
-            Thread responder = respondOnce(server, body);
+        try (ServerSocket server = new ServerSocket(0, 2, InetAddress.getByName("127.0.0.1"))) {
+            Thread responder = new Thread(() -> {
+                for (int i = 0; i < 2; i++) {
+                    try (Socket socket = server.accept()) {
+                        socket.getInputStream().read(new byte[2048]);
+                        byte[] payload = body.getBytes(StandardCharsets.UTF_8);
+                        socket.getOutputStream().write(("HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nContent-Length: "
+                                + payload.length + "\\r\\nConnection: close\\r\\n\\r\\n")
+                                .getBytes(StandardCharsets.US_ASCII));
+                        socket.getOutputStream().write(payload);
+                        socket.getOutputStream().flush();
+                    } catch (Exception ignored) { return; }
+                }
+            });
+            responder.start();
             File url = new File(dir, "health.url");
             Files.write(url.toPath(), ("http://127.0.0.1:" + server.getLocalPort())
                     .getBytes(StandardCharsets.UTF_8));
