@@ -240,12 +240,20 @@ public class RuntimeHealthProbeTest {
 
     @Test public void rejectsHttpStreamableStartupProbeAsMcpReadiness() throws Exception {
         File dir = Files.createTempDirectory("buddy-http-streamable-health-test").toFile();
-        String body = "{\\"schema_version\\":1,\\"component\\":\\"mcp\\",\\"status\\":\\"unknown\\","
-                + "\\"state\\":\\"not_observed\\",\\"limited\\":false,\\"details\\":{"
-                + "\\"transport\\":\\"http-streamable\\",\\"channel\\":\\"main\\","
-                + "\\"evidence\\":\\"unsupported_transport\\","
-                + "\\"startup_probe\\":{\\"state\\":\\"succeeded\\","
-                + "\\"observed_at\\":\\""+Instant.now().toString()+"\\"}}}";
+        String body = new JSONObject()
+                .put("schema_version", 1)
+                .put("component", "mcp")
+                .put("status", "unknown")
+                .put("state", "not_observed")
+                .put("limited", false)
+                .put("details", new JSONObject()
+                        .put("transport", "http-streamable")
+                        .put("channel", "main")
+                        .put("evidence", "unsupported_transport")
+                        .put("startup_probe", new JSONObject()
+                                .put("state", "succeeded")
+                                .put("observed_at", Instant.now().toString())))
+                .toString();
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
             Thread responder = respondOnce(server, body);
             File url = new File(dir, "health.url");
