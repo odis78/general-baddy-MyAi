@@ -621,3 +621,59 @@ Source references:
 - https://github.com/odis78/general-baddy-MyAi/blob/feature/buddy-control-center-2.7.28-evidence-consolidation/app/src/main/java/app/buddy/assistant/RuntimeHealthProbe.java
 - https://github.com/odis78/general-baddy-MyAi/blob/feature/buddy-control-center-2.7.28-evidence-consolidation/app/src/test/java/app/buddy/assistant/RuntimeHealthProbeDeliveryFreshnessTest.java
 - https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/healthstate/mcp.go
+
+
+
+### Android readiness-consumer and JITI propagation audit (2026-12-25)
+
+Inspected the complete candidate-branch call graph in `JitiRuntimeController.java` and the relevant validator methods/tests. This closes the next audit item: where the main HTTP MCP proof is consumed, whether it is isolated from REA, and whether a future transport-specific validator result reaches the actual JITI state machine.
+
+**1. Main Buddy readiness has one central validator path, but several consumers**
+
+The following paths all converge on the same three predicates:
+- Cached READY reconciliation in `startProfile`: `isReady`, `isMcpDiscovered`, and `isRemoteConnected` are all rechecked before a persisted READY snapshot is trusted.
+- Fresh process startup in `awaitReady`: the same live-health, MCP-discovery and remote-delivery gates are required before recording READY.
+- Periodic/manual health reconciliation in `checkProfileState`: the same predicates determine RUNNING, NOT_READY or READY.
+- `monitorCycle` calls `checkAllInternal`, which calls `checkProfileState`; it does not have a separate permissive Buddy readiness shortcut.
+
+Therefore a future `same_endpoint` branch in `RuntimeHealthProbe.isMcpComponent` and exact per-receipt validation in `isRemoteSnapshotConnected` will flow through the normal start, cached-state, manual-check and monitor paths. There is no separate JITI path that currently upgrades HTTP startup-probe success directly to READY.
+
+**2. REA remains separately guarded**
+
+The optional REA channel is checked through `isReaChannelReady`, not through the main Buddy HTTP discovery predicate. Its current validator requires:
+- channel `rea`;
+- transport `stdio`;
+- running child and non-empty child generation;
+- initialize identity completeness;
+- exactly 207 retained tools;
+- a confirmed `tools/call` response belonging to the same child generation, with a recent accepted timestamp.
+
+The controller uses this predicate when deciding whether to attach/reconcile REA and when reporting `rea-android` readiness. Keep this path unchanged. Do not let the new HTTP main-channel branch make REA accept HTTP, endpoint-generation-only evidence, or a global delivery timestamp.
+
+**3. The global-delivery timestamp check is shared by Buddy's main profile, not by REA**
+
+`isRemoteSnapshotConnected` is used by the main profile's `isRemoteConnected` path and is combined with `isMcpComponent` for the overall control-plane health gate. REA has its own request-response receipt check. This separation is useful: implement exact HTTP receipt semantics in the main profile validator without replacing or weakening REA's stricter same-child response correlation.
+
+**4. Diagnostics are a consumer that must be updated alongside the validator**
+
+`RuntimeHealthProbe.diagnostics` currently prints transport, child state/generation, evidence, initialize/server-discover state, tools completeness/count, startup probe, Control Plane polling, response-delivery status/count and global last-accepted time. It does not read or display an `endpoint_generation`, nor per-receipt `accepted`/`delivered_at` fields.
+
+When the HTTP evidence schema is implemented, update diagnostics to show the endpoint generation in a short redacted form and the initialize/tools-list receipt delivery state separately. Otherwise a correctly accepted HTTP endpoint may still display `child=unknown/unknown`, hiding the relevant evidence, and operators will be unable to distinguish an unaccepted discovery receipt from a healthy global delivery pipeline. Do not display raw request IDs, session identifiers, tokens, or response payloads.
+
+**5. Schema compatibility and fail-closed boundaries**
+
+The health readers already require schema version 1 for the full control-plane snapshot and tolerate additive detail fields. The new HTTP fields can therefore be additive under schema version 1, provided their absence remains NOT_READY. Do not reinterpret legacy `same_child`, `child_generation`, or global `last_accepted` fields as HTTP evidence. Keep the existing stdio positive path intact and add an explicit transport-specific HTTP path.
+
+**6. Test gaps and required regression coverage**
+
+The current delivery-freshness test proves only timestamp ordering. Add tests at the snapshot-level helper boundary for:
+- HTTP main Buddy accepted exact tools/list receipt succeeds;
+- missing/mismatched endpoint generation and missing/unaccepted per-receipt delivery fail;
+- unrelated later global `last_accepted` cannot satisfy the HTTP receipt;
+- diagnostics distinguish HTTP endpoint evidence from child evidence without leaking opaque identifiers;
+- stdio same-child path remains green;
+- REA still rejects HTTP and continues requiring same-child `tools/call`.
+
+The current `JitiRuntimeController` flow should also be covered by the existing predicate-level/cached-ready tests so the new HTTP result cannot bypass process-identity verification or the separate response-delivery health gate.
+
+**Audit conclusion:** the JITI controller does not need a new parallel readiness state machine. The correct implementation seam is the existing central `RuntimeHealthProbe` predicates, plus its diagnostics projection and focused tests. Main Buddy HTTP and optional REA stdio are already separate at the controller level. No source, test, workflow, APK or device state was changed in this audit; this is static source analysis only. The 2.7.27 approved baseline remains untouched, and PR #25 remains draft.
