@@ -571,3 +571,53 @@ Pinned sources:
 - https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/forwarding_transport.go
 - https://github.com/modelcontextprotocol/go-sdk/blob/v1.7.0/mcp/streamable.go
 - https://github.com/odis78/general-baddy-MyAi/blob/feature/buddy-control-center-2.7.28-evidence-consolidation/app/src/main/java/app/buddy/assistant/McpServer.java
+
+
+### Android health-validator compatibility audit (2026-12-25)
+
+The Tunnel Client HTTP observer is not the only required change. The Buddy-side validator on the current candidate branch independently hardcodes the stdio evidence contract, so adding `same_endpoint` to Tunnel Client alone would still leave Buddy permanently NOT_READY.
+
+Pinned candidate source: `app/src/main/java/app/buddy/assistant/RuntimeHealthProbe.java` (blob `f32436d2a7143632235b4e6e039f1236ba8e06e9`).
+
+**1. Current validator explicitly rejects HTTP**
+
+- `isMcpComponent` returns false immediately when `transport == "http-streamable"`.
+- Its positive path then requires `transport == "stdio"`, `child_state == "running"`, `evidence == "same_child"`, and a non-empty `child_generation`.
+- Those are correct requirements for the separate REA stdio channel, but they are not valid requirements for Buddy's sessionless HTTP endpoint.
+- `isReaChannelReady` independently checks the REA channel as stdio/same-child. That contract must remain strict; do not weaken it to make the main HTTP channel pass.
+
+**2. Current delivery freshness is temporal, not request-correlated**
+
+`isRemoteSnapshotConnected` currently requires response-delivery status OK, accepted count at least one, valid `last_accepted` and `tools_list.observed_at`, then accepts when the global `last_accepted >= tools_list.observed_at`.
+
+That blocks an old accepted upload from before the latest tools/list observation, but it does not prove that the accepted upload was the response to that tools/list request. An unrelated later tools/call or another command can satisfy the timestamp comparison. The existing `RuntimeHealthProbeDeliveryFreshnessTest` has only two timestamp-order tests (older accepted timestamp rejected, later accepted timestamp accepted); it has no test for an unrelated later accepted response.
+
+**3. Required Buddy-side compatibility change**
+
+Keep the current stdio path unchanged. Add a separate, strict HTTP branch for the main Buddy tunnel that requires:
+- `transport == "http-streamable"` and `evidence == "same_endpoint"`;
+- a non-empty opaque `endpoint_generation` (additive health field; never a session ID);
+- valid initialize or server-discover receipt, plus a complete, non-partial, non-limited tools/list catalog with the expected tool count;
+- per-receipt delivery confirmation from the new Tunnel Client observation handle, including a `delivered_at` timestamp that is not earlier than the source response's `observed_at`;
+- the response-delivery component still healthy and accepted count positive as a separate delivery-pipeline health signal.
+
+For HTTP, do not use the global `last_accepted` timestamp as a substitute for the per-receipt delivery confirmation. The Tunnel Client must set the per-receipt accepted flag/timestamp only after the exact `postTunnelResponse` for that same observation handle succeeds. A later unrelated upload must not make an unaccepted tools/list receipt ready.
+
+If the endpoint generation changes, or any required receipt is missing, stale, limited, incomplete or unaccepted, the HTTP branch stays NOT_READY. Do not populate `child_state` or `child_generation` with invented process semantics. The existing stdio and REA validation remains exactly as strict as before.
+
+**4. Focused Buddy validator tests**
+
+Extend `RuntimeHealthProbeDeliveryFreshnessTest` and `RuntimeHealthProbeTest` with:
+- valid HTTP `same_endpoint` evidence plus a matching per-receipt accepted flag and `delivered_at >= observed_at` succeeds;
+- HTTP `same_endpoint` without endpoint generation, without delivery confirmation, or with delivery before observation fails;
+- a later global `last_accepted` from an unrelated command does not make an unaccepted tools/list receipt pass;
+- old endpoint generation, incomplete/partial/limited catalog, or wrong tool count fails;
+- stdio `same_child` still passes its existing contract;
+- REA `isReaChannelReady` continues to reject HTTP and require its current child generation.
+
+**Audit conclusion:** the end-to-end change has two distinct implementation layers: (1) Tunnel Client's non-serializing HTTP observer and exact accepted-post receipt; (2) Buddy's explicit `same_endpoint` validator branch and per-receipt delivery check. Changing only one side is insufficient. No Android source or Tunnel Client source was changed in this audit; the finding is based on pinned source and existing tests. The approved 2.7.27 baseline remains untouched, and HTTP readiness remains NOT_READY.
+
+Source references:
+- https://github.com/odis78/general-baddy-MyAi/blob/feature/buddy-control-center-2.7.28-evidence-consolidation/app/src/main/java/app/buddy/assistant/RuntimeHealthProbe.java
+- https://github.com/odis78/general-baddy-MyAi/blob/feature/buddy-control-center-2.7.28-evidence-consolidation/app/src/test/java/app/buddy/assistant/RuntimeHealthProbeDeliveryFreshnessTest.java
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/healthstate/mcp.go
