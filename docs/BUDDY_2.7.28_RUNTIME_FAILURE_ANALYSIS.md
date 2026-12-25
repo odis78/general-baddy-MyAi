@@ -167,7 +167,7 @@ After Bridge is proven stable, verify:
 - `624d62d76dd3262606398179032b1f9357c6d2af`: default auto-recovery test.
 - `94db6490fe28f61d87c8741499d03039a03093c6`: updated consolidation ledger.
 
-Tests are committed. The repository's Build workflow is running on draft PR #25, but it does not execute unit tests. A branch-scoped workflow `.github/workflows/buddy-2.7.28-targeted-tests.yml` has been added to run `testGithubDebugUnitTest` and compile `assembleGithubDebug` on this candidate branch. Its run result is still pending.
+Tests are committed. The repository's Build workflow is running on draft PR #25, but it does not execute unit tests. A branch-scoped workflow `.github/workflows/buddy-2.7.28-targeted-tests.yml` runs `testGithubDebugUnitTest` and compiles `assembleGithubDebug` on this candidate branch. Its first run was blocked by Maven Central HTTP 429 while resolving JUnit and org.json, not by a Java compile/test assertion. The workflow now retries transient dependency failures up to three times; the next run is pending.
 
 ## 7. Release gate
 
