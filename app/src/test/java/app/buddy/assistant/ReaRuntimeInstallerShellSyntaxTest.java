@@ -49,6 +49,20 @@ public class ReaRuntimeInstallerShellSyntaxTest {
         assertTrue(command.contains("buddy-rea-tools-probe-failure.json"));
     }
 
+    @Test public void freshlyInstalledRuntimeMayProbeBeforePublishingItsMarker() throws Exception {
+        String expected = ReaRuntimeInstaller.markerValueForProbe(null, true);
+        assertTrue(expected.startsWith("6.5.0\nv26.13.1\n"));
+    }
+
+    @Test public void missingRuntimeMarkerIsRejectedOutsideFreshInstallPath() {
+        try {
+            ReaRuntimeInstaller.markerValueForProbe(null, false);
+            fail("Missing REA runtime marker was accepted outside the fresh-install path");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("marker"));
+        }
+    }
+
     @Test public void probeInstallerRejectsMalformedExpectedDigest() {
         try {
             ReaRuntimeInstaller.buildProbeInstallCommand("not-a-sha256");
@@ -57,6 +71,18 @@ public class ReaRuntimeInstallerShellSyntaxTest {
             assertTrue(expected.getMessage().contains("SHA-256"));
         }
     }
+    @Test public void probeFailureDiagnosticsAreBoundedAndRedactBearerTokens() {
+        StringBuilder output = new StringBuilder();
+        for (int i = 0; i < 800; i++) output.append('x');
+        output.append(" Authorization: Bearer super-secret-value token=private-token\n");
+        String detail = ReaRuntimeInstaller.diagnosticTail(output.toString());
+        assertTrue(detail.length() <= 600);
+        assertTrue(detail.contains("<redacted>"));
+        assertTrue(!detail.contains("super-secret-value"));
+        assertTrue(!detail.contains("private-token"));
+        assertTrue(!detail.contains("\n"));
+    }
+
     @Test public void generatedApkBootstrapCommandPassesPosixShellSyntaxCheck() throws Exception {
         String command = ReaRuntimeInstaller.buildApkBootstrapCommand();
         Process process = new ProcessBuilder("sh", "-n").start();

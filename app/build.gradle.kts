@@ -28,18 +28,28 @@ android {
 
     // The GitHub distribution must always use the project's permanent signing identity.
     // CI supplies the keystore only through GitHub Actions secrets; never commit it.
+    // The F-Droid reproducibility rebuild is explicitly unsigned and may not request any GitHub variant.
+    val requestedTaskNames = gradle.startParameter.taskNames
+    val unsignedFdroidBuild = providers.gradleProperty("buddy.fdroid.unsigned").orNull == "true"
+    if (unsignedFdroidBuild) {
+        require(requestedTaskNames.isNotEmpty() && requestedTaskNames.all { it.contains("fdroid", ignoreCase = true) }) {
+            "buddy.fdroid.unsigned=true is only allowed for F-Droid-only Gradle tasks"
+        }
+    }
     val keystorePath = System.getenv("BUDDY_KEYSTORE")
     signingConfigs {
         create("release") {
-            storeFile = file(requireNotNull(keystorePath) { "BUDDY_KEYSTORE is required for signed GitHub releases" })
-            storePassword = requireNotNull(System.getenv("BUDDY_KEYSTORE_PASSWORD")) { "BUDDY_KEYSTORE_PASSWORD is required" }
-            keyAlias = requireNotNull(System.getenv("BUDDY_KEY_ALIAS")) { "BUDDY_KEY_ALIAS is required" }
-            keyPassword = requireNotNull(System.getenv("BUDDY_KEY_PASSWORD")) { "BUDDY_KEY_PASSWORD is required" }
+            if (!unsignedFdroidBuild) {
+                storeFile = file(requireNotNull(keystorePath) { "BUDDY_KEYSTORE is required for signed GitHub releases" })
+                storePassword = requireNotNull(System.getenv("BUDDY_KEYSTORE_PASSWORD")) { "BUDDY_KEYSTORE_PASSWORD is required" }
+                keyAlias = requireNotNull(System.getenv("BUDDY_KEY_ALIAS")) { "BUDDY_KEY_ALIAS is required" }
+                keyPassword = requireNotNull(System.getenv("BUDDY_KEY_PASSWORD")) { "BUDDY_KEY_PASSWORD is required" }
+            }
         }
     }
 
     // github: the release on GitHub, which updates itself from GitHub releases.
-    // fdroid: built and signed by F-Droid from this source; the same app without the self-updater (F-Droid updates it).
+    // fdroid: built from this source and signed by F-Droid; the same app without the self-updater (F-Droid updates it).
     // This isolated recovery branch uses a distinct GitHub-flavor package so it can coexist with installed Buddy.
     flavorDimensions += "store"
     productFlavors {
@@ -61,7 +71,7 @@ android {
         release {
             isMinifyEnabled = false
             vcsInfo.include = false
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (unsignedFdroidBuild) null else signingConfigs.getByName("release")
         }
     }
 
