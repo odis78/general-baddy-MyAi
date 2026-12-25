@@ -677,3 +677,88 @@ The current delivery-freshness test proves only timestamp ordering. Add tests at
 The current `JitiRuntimeController` flow should also be covered by the existing predicate-level/cached-ready tests so the new HTTP result cannot bypass process-identity verification or the separate response-delivery health gate.
 
 **Audit conclusion:** the JITI controller does not need a new parallel readiness state machine. The correct implementation seam is the existing central `RuntimeHealthProbe` predicates, plus its diagnostics projection and focused tests. Main Buddy HTTP and optional REA stdio are already separate at the controller level. No source, test, workflow, APK or device state was changed in this audit; this is static source analysis only. The 2.7.27 approved baseline remains untouched, and PR #25 remains draft.
+
+
+
+### Tunnel Client health projection and response-delivery semantics audit (2026-12-25)
+
+Inspected the pinned Tunnel Client v0.0.19 health-state types, component registration, HTTP health handler, protocol observer, dispatcher response path, and control-plane responder. This establishes exactly what the current health JSON proves and, just as importantly, what it does not prove.
+
+**1. `/health/mcp` and `/health/response-delivery` are independent component snapshots**
+
+- `pkg/mcpclient/fxmodule.go` registers one `ProtocolObservation` as the `mcp` runtime-health component.
+- `pkg/controlplane/fx/fxmodule.go` separately registers `DeliveryHealth` as `response-delivery`.
+- `pkg/runtimehealth/components.go` serves each component directly from its own provider snapshot. `GET /health/mcp` returns the MCP component; `GET /health/response-delivery` returns the delivery component. Neither endpoint triggers discovery or delivery.
+- The aggregate `/health?details=true` copies both independent components into the schema-version-1 snapshot. Component payloads are bounded to 24 KiB (including envelope reserve); the aggregate is bounded to 64 KiB and may drop component details and mark them limited when the aggregate exceeds its cap.
+
+This means Android must not infer a per-request relationship merely because both components are present in one aggregate health response. They are independently sampled snapshots, not a transaction or joined receipt.
+
+**2. Current MCP health projection has no HTTP endpoint generation or delivery receipt**
+
+Pinned `pkg/healthstate/mcp.go` exposes transport, child state/generation, evidence, initialize/server-discover receipts, tools/list names/count/completeness and startup-probe status. It has no endpoint-generation field and no per-receipt accepted/delivered timestamp.
+
+Pinned `ProtocolObservation`:
+- defaults to `evidence: same_child` only for stdio;
+- sets non-stdio transport to `evidence: unsupported_transport` with reason `same_child_evidence_unavailable`;
+- creates random child generation only when the stdio child starts;
+- records initialize/server-discover/tools/list after successful physical write and matching decoded response;
+- validates JSON-RPC response IDs in the stdio observation wrapper before calling the parser;
+- keeps bounded names/cursors and invalidates catalog state on reinitialize, list-changed, bad cursor, stale revision, or child closure.
+
+Its published `ObservedAt` means the protocol response was observed by the local tunnel process. It does not mean that the matching response was accepted by the Control Plane. The parser is passive and does not receive a delivery receipt.
+
+**3. Global response-delivery health is deliberately aggregate**
+
+Pinned `pkg/healthstate/operations.go` defines `DeliveryDetails` with aggregate counters and fields: in-progress, last accepted/completed/failure timestamps, disposition, failure category, HTTP status, attempts, retries, accepted, completed and terminal failures. It has no command request ID, JSON-RPC method, channel, response type, or link to an MCP observation token.
+
+Pinned `pkg/controlplane/health.go` increments `Accepted` and updates `LastAccepted` whenever `DeliveryHealth.Finish` receives disposition `accepted`.
+
+Pinned `TunnelServiceClient.PostResponse` assigns disposition `accepted` for HTTP 200 and calls `Finish` for every response payload type. The same responder handles:
+- terminal JSON-RPC responses;
+- JSON-RPC notifications/progress;
+- notification acknowledgements;
+- OAuth discovery responses;
+- session-termination responses;
+- locally generated terminal error responses.
+
+HTTP 404 is reported as `already_fulfilled_or_unknown`, not accepted. A successful 200 upload is a successful upload, but the aggregate health record does not say which MCP command or protocol receipt it delivered.
+
+**Consequence:** `accepted >= 1` and `last_accepted >= tools_list.observed_at` cannot establish that the exact tools/list response was delivered. A later unrelated notification, OAuth response, session-termination acknowledgement, or locally generated error can advance the global timestamp. This is a confirmed semantic limitation of the current health schema, not merely a missing Android condition.
+
+**4. Dispatcher has the exact success boundary, but no receipt handoff yet**
+
+In `pkg/dispatcher/internal/processor.go`:
+- `conn.Write` returns `ForwardingWriteResult` with HTTP status/headers and timing only; there is no opaque observation handle.
+- `forwardResponses` reads decoded messages, requires a valid terminal JSON-RPC response ID equal to the original request ID, encodes that exact response, then calls `postTunnelResponse`.
+- Only after `postTunnelResponse` returns without error does the dispatcher mark the terminal response delivered and return success.
+- Notifications are posted independently before the terminal response and can therefore advance aggregate delivery health without satisfying the terminal-response contract.
+- Generated transport/protocol errors are also posted through the same responder and can advance aggregate accepted health if the Control Plane returns HTTP 200.
+
+This confirms the minimal integration seam from the previous audit: keep the HTTP observation handle request-scoped from `conn.Write`, correlate it with the matching response in `forwardResponses`, and commit it only after that exact terminal response's `postTunnelResponse` succeeds. Do not infer this from `DeliveryHealth.LastAccepted`.
+
+**5. Concurrency and health snapshot rules**
+
+The existing observer protects its mutable state with a mutex and returns defensive copies from `Snapshot`. Health reads do not perform I/O or wait for fresh evidence. Any HTTP extension should preserve those properties.
+
+However, the current stdio observer's token is tied to one child generation and catalog revision. It is not a suitable cross-request HTTP receipt by itself. The HTTP wrapper needs its own opaque per-write handle and endpoint observation epoch; concurrent HTTP requests must never share a mutable “current request” slot. The final health projection should remain bounded and privacy-limited, exposing only endpoint generation (or a safe digest), receipt method/state, source observation time, and exact delivery confirmation/time. Do not expose raw JSON-RPC IDs, HTTP session IDs, headers, tokens, bodies, or server payloads.
+
+**6. Confirmed implementation contract**
+
+The source audit confirms the following two independent signals must be joined only by the dispatcher-owned opaque receipt handle:
+- protocol observation: exact decoded JSON-RPC response, matching request ID, valid parser result, current endpoint generation/revision;
+- delivery confirmation: exact terminal response upload returned success from `PostResponse`.
+
+A receipt must not be published as delivered if the response is a notification, a generated local error, an unrelated command, a mismatched response, an HTTP error, a canceled/expired post, or a stale endpoint generation. A complete paginated tools/list catalog is delivered only when every page response in that traversal has its own confirmed delivery.
+
+**Audit conclusion:** the current health architecture is safely passive and bounded, but it exposes only aggregate Control Plane delivery health. It cannot represent request-correlated HTTP discovery acceptance. The exact dispatcher success boundary exists and is suitable for the missing handoff. No Tunnel Client source, tests, Android source, APK, device state, keys or runtime configuration were changed; this section is static source analysis only.
+
+Pinned source references:
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/healthstate/mcp.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/healthstate/operations.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/protocol_observation.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/forwarding_transport.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/forwarding_transport_impl.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/dispatcher/internal/processor.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/controlplane/health.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/controlplane/internal/tunnel_service_client.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/runtimehealth/components.go
