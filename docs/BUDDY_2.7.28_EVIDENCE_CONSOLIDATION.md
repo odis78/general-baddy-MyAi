@@ -1,6 +1,6 @@
 # Buddy Control Center 2.7.28 evidence-based consolidation
 
-Status: planning ledger committed on an isolated branch. This document does not claim that runtime defects are fixed or that a 2.7.28 APK exists.
+Status: isolated 2.7.28 engineering candidate. The first fail-closed readiness correction and opt-in recovery default are committed; the transport implementation, Node/PRoot root cause and physical-device validation remain open. No 2.7.28 APK exists.
 
 ## Branch anchor
 
@@ -150,6 +150,16 @@ The candidate must preserve proven strengths and fix observability gaps before c
 - CI, APK package/version/signature/hash, and physical Infinix validation all pass.
 - Auto-recovery remains OFF unless the user explicitly enables it.
 
+## Changes implemented in the 2.7.28 branch so far
+
+1. `JitiRuntimeController.DEFAULT_AUTO_RECOVERY` is now false and is used as the fallback for both normal controller initialization and boot-resume eligibility. An existing explicit user preference is still respected. This matches the user's required OFF state for fresh installs and does not silently enable background recovery.
+2. `RuntimeHealthProbe.isMcpComponent` no longer treats an HTTP Streamable startup probe as MCP discovery. A successful endpoint startup probe is not initialize/server-discover/tools/list evidence.
+3. `JitiRuntimeController.awaitReady` now fails fast with an explicit NOT_READY diagnostic when the active profile reports `http-streamable + unsupported_transport`. It no longer waits the full 120-second window and cannot publish READY from endpoint reachability plus delivery acceptance alone.
+4. Added a regression test that supplies a successful HTTP startup probe while MCP state remains `unknown/not_observed`, and verifies that the profile is rejected as MCP READY.
+5. Added a regression test that verifies automatic recovery remains opt-in by default.
+
+These changes are deliberately fail-closed. They do not yet add protocol observation for HTTP Streamable; until that is implemented in the pinned Tunnel Client runtime and proven on-device, Buddy Tunnel should remain NOT_READY rather than show a false success.
+
 ## Current decision
 
-The 2.7.28 branch is an isolated evidence-based consolidation branch. This first commit records the verified transfer plan only. No runtime implementation has yet been transplanted because the current evidence does not establish the root causes of the Bridge Node assertion, Buddy Tunnel transport mismatch, supervisor exits, intermittent Buddy MCP refusal, or process identity mismatch. Making speculative lifecycle changes would risk damaging the strongest proven safeguards.
+The 2.7.28 branch now contains two narrow code corrections with regression tests. The Node `ResetStdio` abort, Bridge/Tunnel Client termination chain, Buddy HTTP Streamable protocol observation, process identity mismatch, and intermittent Buddy MCP refusal are not yet fixed. Their root causes are not fully established. The next implementation gate is a channel-specific HTTP Streamable MCP observation in the pinned Tunnel Client plus an isolated PRoot/Node stdio reproduction; do not change stdio failure policy or weaken PID identity checks to hide these failures. No APK has been built or installed, and no physical-device runtime change has been made.
