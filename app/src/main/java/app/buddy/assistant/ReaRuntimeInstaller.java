@@ -31,6 +31,7 @@ final class ReaRuntimeInstaller {
     static final String REA_PROBE_SHA256 = "f07c976c693e933a7c8b7e418fb609e1c4f7be231c0381bc81f31e5aa5368ec4";
     static final String REA_SOURCE_COMMIT = "3b79af28e80785afce9f5998d8f03289402a1847";
     private static volatile String verifiedRuntimeMarker;
+    private static volatile String lastProbeFailure = "";
     private static volatile String repairAttemptedForMarker;
 
     interface ProgressListener {
@@ -87,7 +88,8 @@ final class ReaRuntimeInstaller {
         ensureBundledSkill(app);
         ensureReaProbeInstalled(app);
         if (!verifyReaMcpRuntime(app)) {
-            throw new IOException("Installed REA MCP did not pass the live 207-tool startup probe");
+            throw new IOException("Installed REA MCP did not pass the live 207-tool startup probe: "
+                    + diagnosticTail(lastProbeFailure));
         }
         publishRuntimeMarker(app);
         verifiedRuntimeMarker = readRuntimeMarker(app);
@@ -248,6 +250,7 @@ final class ReaRuntimeInstaller {
     }
 
     static synchronized boolean verifyReaMcpRuntime(Context context) {
+        lastProbeFailure = "";
         Context app = context.getApplicationContext();
         File marker = new File(Linux.root(app), "root/.buddy-rea-runtime-version");
         String markerValue;
@@ -256,8 +259,8 @@ final class ReaRuntimeInstaller {
                     java.nio.charset.StandardCharsets.UTF_8);
         } catch (Exception error) {
             verifiedRuntimeMarker = null;
-            Log.w(TAG, "REA live probe skipped: runtime marker unreadable: "
-                    + error.getClass().getSimpleName());
+            lastProbeFailure = "runtime marker unreadable: " + error.getClass().getSimpleName();
+            Log.w(TAG, "REA live probe skipped: " + diagnosticTail(lastProbeFailure));
             return false;
         }
         if (markerValue.equals(verifiedRuntimeMarker)) {
@@ -280,23 +283,26 @@ final class ReaRuntimeInstaller {
             boolean exitZero = output.trim().endsWith("[exit 0]");
             if (readyMarker && exitZero) {
                 verifiedRuntimeMarker = markerValue;
+                lastProbeFailure = "";
                 Log.i(TAG, "REA live probe passed: elapsedMs=" + elapsedMs
                         + " outputChars=" + output.length());
                 return true;
             }
+            lastProbeFailure = diagnosticTail(output);
             Log.w(TAG, "REA live probe failed: elapsedMs=" + elapsedMs
                     + " readyMarker=" + readyMarker + " exitZero=" + exitZero
-                    + " outputChars=" + output.length() + " tail=" + diagnosticTail(output));
+                    + " outputChars=" + output.length() + " tail=" + lastProbeFailure);
         } catch (Exception error) {
             long elapsedMs = (System.nanoTime() - startedNanos) / 1_000_000L;
-            Log.w(TAG, "REA live probe threw: elapsedMs=" + elapsedMs + " type="
-                    + error.getClass().getSimpleName() + " message=" + safeDiagnostic(error.getMessage()));
+            lastProbeFailure = safeDiagnostic(error.getClass().getSimpleName() + ": " + error.getMessage());
+            Log.w(TAG, "REA live probe threw: elapsedMs=" + elapsedMs + " detail="
+                    + diagnosticTail(lastProbeFailure));
         }
         verifiedRuntimeMarker = null;
         return false;
     }
 
-    private static String diagnosticTail(String output) {
+    static String diagnosticTail(String output) {
         if (output == null) return "<null>";
         String value = output.trim();
         if (value.length() > 600) value = value.substring(value.length() - 600);
@@ -305,8 +311,8 @@ final class ReaRuntimeInstaller {
 
     private static String safeDiagnostic(String value) {
         if (value == null) return "<none>";
-        return value.replaceAll("(?i)(authorization|api[_-]?key|token)(\\s*[:=]\\s*)[^\\s,;]+",
-                "$1$2<redacted>");
+        return value.replaceAll("(?i)(authorization\\s*[:=]\\s*(?:bearer\\s+)?|api[_-]?key\\s*[:=]\\s*|token\\s*[:=]\\s*)[^\\s,;]+",
+                "$1<redacted>");
     }
 
     /** Repairs only the pinned source checkout; it never replaces the installed REA runtime. */
