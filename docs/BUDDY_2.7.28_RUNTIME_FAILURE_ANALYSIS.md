@@ -167,9 +167,12 @@ After Bridge is proven stable, verify:
 - `8a277b942cafb90b3b7e41ada2f04ba09f63907b`: fail-fast NOT_READY handling in the lifecycle wait.
 - `3abd753a59e4f606de814ddbab549747c414f53e` and `4e01114d09e020883ca98d17cffc4f79bf664e70`: regression test for HTTP startup probe versus MCP readiness.
 - `624d62d76dd3262606398179032b1f9357c6d2af`: default auto-recovery test.
-- `94db6490fe28f61d87c8741499d03039a03093c6`: updated consolidation ledger.
+- `e21f49440e2f1d5b14f9d32db64d3f29468d3d53`: require accepted delivery to be timestamped at or after the current tools/list observation.
+- `33bf1585a35a676eab70fc78f36be204c7c7c6f8`: positive/negative delivery-freshness regression tests.
+- `94db6490fe28f61d87c8741499d03039a03093c6` and later documentation commits: updated consolidation and runtime-failure ledgers.
+- `27830fbffcf74198a7fb3b73a0f6ee2ec8292c55`: branch-scoped targeted unit-test workflow; `9779c6338f07a27fda9b1808606368bd4d4b4dd2` adds signing inputs; `2e39b61ee1ea76119ec3f753291306d3e8a54000` adds retries for transient Maven Central 429 responses.
 
-Tests are committed. The repository's Build workflow is running on draft PR #25, but it does not execute unit tests. A branch-scoped workflow `.github/workflows/buddy-2.7.28-targeted-tests.yml` runs `testGithubDebugUnitTest` and compiles `assembleGithubDebug` on this candidate branch. Its first run was blocked by Maven Central HTTP 429 while resolving JUnit and org.json, not by a Java compile/test assertion. The workflow now retries transient dependency failures up to three times; the next run is pending.
+Tests are committed. The draft PR Build workflow run #51800569517 passed APK assembly and F-Droid reproducibility for the earlier PR head `e3664bfb3134b72b9e7467fe2793d06edae8a66e`; that artifact predates the delivery-freshness correction and is not a 2.7.28 release APK. It did not execute unit tests. The branch-scoped unit workflow's first run was blocked by Maven Central HTTP 429 while resolving JUnit and org.json, not by a Java compile/test assertion. A retry of that run is currently in progress; no test result is claimed yet.
 
 ## 7. Release gate
 
