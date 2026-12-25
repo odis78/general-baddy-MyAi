@@ -189,3 +189,11 @@ Do not call 2.7.28 stable until:
 ## Follow-up audit: HTTP delivery correlation
 
 The v0.0.19 dispatcher forwardResponses path validates the terminal JSON-RPC response ID against the request ID before posting it. The existing Buddy patch only records accepted disposition for REA stdio, not the HTTP main channel. Do not infer a live HTTP session from the startup probe, a matching timestamp, or an arbitrary accepted upload. The next implementation must first identify the actual HTTP session lifecycle and ensure that observation and delivery disposition refer to the same session and request; if the transport cannot expose that identity, keep readiness false. No HTTP observer implementation or physical-device fix is claimed here.
+
+### HTTP lifecycle findings (SDK v1.7.0)
+
+The SDK's `mcp/streamable_client.go` documents that each Connect creates a connection, initialize captures the server-assigned Mcp-Session-Id, and Close sends DELETE when a session exists. Sessionless servers are also supported. POST responses can be JSON or SSE; standalone SSE is separate. The tunnel's `pkg/mcpclient/forwarding_transport_impl.go` delegates Connect/Write/Read/Close to the SDK; `pkg/dispatcher/internal/processor.go` checks the terminal response ID before posting it. Therefore a per-command connection or a timestamp is not sufficient evidence of a persistent live session. In particular, a sessionless server needs a separately defined evidence contract, not a fabricated session ID.
+
+Implementation gate: first verify the actual Buddy MCP host's session behavior with a controlled integration test. Then bind observations to the real session lifecycle, invalidate on termination, and correlate the accepted disposition with the exact terminal request. Do not persist raw session IDs or payloads. Include tests for different sessions, termination, stale responses, sessionless behavior, and JSON/SSE. No observer implementation or device validation has been completed by this audit.
+
+Sources: https://github.com/modelcontextprotocol/go-sdk/blob/v1.7.0/mcp/streamable_client.go and https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/forwarding_transport_impl.go .
