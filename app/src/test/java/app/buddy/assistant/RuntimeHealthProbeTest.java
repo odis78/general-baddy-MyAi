@@ -238,6 +238,29 @@ public class RuntimeHealthProbeTest {
         }
     }
 
+    @Test public void rejectsHttpStreamableStartupProbeAsMcpReadiness() throws Exception {
+        File dir = Files.createTempDirectory("buddy-http-streamable-health-test").toFile();
+        String body = "{\\"schema_version\\":1,\\"component\\":\\"mcp\\",\\"status\\":\\"unknown\\","
+                + "\\"state\\":\\"not_observed\\",\\"limited\\":false,\\"details\\":{"
+                + "\\"transport\\":\\"http-streamable\\",\\"channel\\":\\"main\\","
+                + "\\"evidence\\":\\"unsupported_transport\\","
+                + "\\"startup_probe\\":{\\"state\\":\\"succeeded\\","
+                + "\\"observed_at\\":\\""+Instant.now().toString()+"\\"}}}";
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Thread responder = respondOnce(server, body);
+            File url = new File(dir, "health.url");
+            Files.write(url.toPath(), ("http://127.0.0.1:" + server.getLocalPort())
+                    .getBytes(StandardCharsets.UTF_8));
+            assertTrue(RuntimeHealthProbe.isMcpTransportUnsupported(url));
+            assertFalse("HTTP endpoint startup is not an MCP initialize/discovery proof",
+                    RuntimeHealthProbe.isMcpDiscovered(url, 0));
+            responder.join(2000);
+        } finally {
+            new File(dir, "health.url").delete();
+            dir.delete();
+        }
+    }
+
     @Test public void requiresAtLeastOneToolWhenNoExactCountIsRequested() throws Exception {
         File dir = Files.createTempDirectory("buddy-mcp-health-test").toFile();
         String body = "{\"schema_version\":1,\"component\":\"mcp\",\"status\":\"ok\",\"state\":\"discovered\",\"limited\":false,"
