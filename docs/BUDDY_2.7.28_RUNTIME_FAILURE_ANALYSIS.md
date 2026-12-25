@@ -432,7 +432,7 @@ Add table-driven tests with a scripted RoundTripper that returns:
 - redirect-policy failure and redirect limit failure;
 - concurrent requests with independent contexts/carriers.
 
-For every sequence, assert the finalized status, headers, body bytes, attempt number and error all belong to the same final logical attempt. Also assert that the successful-body tee is initially empty, does not read ahead, preserves every byte for the caller, marks complete only at EOF, and becomes ineligible on read error, early close or cap overflow. Keep the existing non-success replay tests intact because upstream error preservation is separate behavior.
+For every sequence, assert the finalized status, headers, body bytes, attempt number and error all belong to the same final logical attempt. Do not introduce a successful-body tee. Assert that the SDK-decoded `jsonrpc.Response.Result` remains unchanged, is correlated to the matching request ID, and is only committed after Control Plane acceptance. Keep the existing non-success replay tests intact because upstream error preservation is separate behavior.
 
 **2. SDK HTTP integration tests**
 
@@ -456,7 +456,7 @@ go test -race -trimpath ./...
 
 Run the focused packages after each implementation slice; run the full race gate before proposing a merge. The full command is intentionally last because it covers unrelated packages and should not obscure a narrowly failing test.
 
-**Audit result:** the test harness is already present; no new test framework or Android test fixture is needed. The missing coverage is specifically attempt replacement across retries/redirects, successful-body tee semantics, SDK OAuth retry integration, and delivery acceptance gating. These tests have not been added or executed. This remains a test-design audit only; no Tunnel Client source, tests, Android runtime, APK or production configuration was changed. HTTP readiness remains NOT_READY until implementation and all relevant tests pass.
+**Audit result:** the test harness is already present; no new test framework or Android test fixture is needed. The missing coverage is specifically the HTTP observer wrapper, per-Write observation handles, delivery acceptance gating, sessionless endpoint epochs, OAuth retry/redirect outcomes, and Buddy's tools-changed SSE sequence. Successful-body tee coverage is not required. These tests have not been added or executed. This remains a test-design audit only; no Tunnel Client source, tests, Android runtime, APK or production configuration was changed. HTTP readiness remains NOT_READY until implementation and all relevant tests pass.
 
 Pinned source references:
 - https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/internal/roundtripper_test.go
@@ -486,3 +486,88 @@ Sources:
 - https://github.com/modelcontextprotocol/go-sdk/blob/v1.7.0/mcp/streamable_client_test.go
 
 This closes the OAuth test-harness question at the design level. The fixture and tests have not been implemented or executed; all previous implementation and device-validation gates remain open.
+
+
+### HTTP observation architecture correction: reuse the existing protocol observer (2026-12-25)
+
+This finding supersedes the earlier proposal to tee successful HTTP response bodies. The pinned source audit found an existing, substantially complete protocol-observation subsystem that is deliberately wired only to stdio. The correct HTTP extension should observe decoded JSON-RPC messages at the forwarding-connection Read boundary, not duplicate the parser or capture successful HTTP bodies in the RoundTripper.
+
+**1. Existing ProtocolObservation already implements the hard protocol work**
+
+Pinned Tunnel Client v0.0.19 contains:
+- `pkg/mcpclient/protocol_observation.go`: request tokens, initialize/server-discover receipts, bounded tools/list parsing, cursor-chain validation, page accumulation, list-changed invalidation, stale-token rejection, and privacy-limited health projection.
+- `pkg/mcpclient/serialized_forwarding_transport.go`: the existing stdio wrapper calls `requestWritten` only after a successful write, observes matching responses from `Read`, and observes `notifications/tools/list_changed`.
+- `pkg/mcpclient/protocol_observation_test.go`: 14 test functions covering lifecycle, legacy and modern discovery, pagination, cursor mismatch/cycles, stale response invalidation, bounds, privacy, Unicode, concurrency, deadline retirement, and response-ID matching.
+
+The parser already retains only bounded tool names and counts. It caps result bytes at 1 MiB, request metadata at 8 KiB, cursors at 4 KiB, traversal at 32 pages, retained names at 256, each name at 128 UTF-8 bytes, and the encoded name array at 16 KiB. It hashes cursors rather than retaining their raw values. Tests assert that private descriptions, schemas, cursor values, and raw error details do not leak into health output.
+
+The gap is explicit in the constructor: `NewProtocolObservation` marks non-stdio transports as `unsupported_transport` with reason `same_child_evidence_unavailable`. `ObserveStdioForwardingTransport` only attaches to the stdio serialized wrapper. In `newProcessorChannelBindings`, stdio receives that wrapper and observer; the main HTTP Streamable transport receives only `NewForwardingTransport(binding.Transport)`. This is the direct source-level reason the HTTP MCP health component remains unknown even when its separate startup probe succeeds.
+
+**2. Successful-body tee is unnecessary**
+
+The SDK's JSON path already reads the complete HTTP body, decodes it into a `jsonrpc.Response`, and places that message on the connection's incoming channel. The existing observer consumes `response.Result` as `json.RawMessage`; its tests also verify that observing the result does not mutate the forwarded bytes.
+
+The SDK's SSE path parses each event and places each decoded JSON-RPC message on the same incoming channel. Therefore a wrapper at `ForwardingConnection.Read` can observe both JSON responses and POST-SSE events without pre-reading, teeing, buffering or changing the HTTP body. It can correlate a response by exact JSON-RPC ID and hand the unchanged decoded response to the existing parser. This also handles the Buddy tools-changed notification at the protocol-message layer.
+
+**3. The actual Buddy host is sessionless, with one important SSE exception**
+
+The candidate branch's `app/src/main/java/app/buddy/assistant/McpServer.java` was re-read directly:
+- `initialize` returns protocol version, server identity and capabilities, but does not emit `Mcp-Session-Id`.
+- `tools/list` returns the tool array without a `nextCursor` today.
+- `serveMcp` accepts POST and DELETE; DELETE returns 200. Other methods, including GET, return 405.
+- Each request handler closes its socket in `finally`; ordinary responses include `Connection: close`. No persistent server-side MCP session object is maintained.
+- Ordinary POST responses are JSON. However, the source comment saying “JSON responses only” is incomplete: when the Lite tool catalog changes and the client accepts SSE, `toolsChanged` sends a POST response with `Content-Type: text/event-stream`, first emits `notifications/tools/list_changed`, waits up to three seconds for a subsequent tools/list request, then emits the original request's JSON-RPC response.
+
+The SDK v1.7.0 default behavior for Buddy's legacy protocol version may attempt a standalone GET SSE after initialize. The SDK explicitly treats HTTP 405 as “the server does not offer a standalone SSE stream” and closes that response without failing the session. This is compatible with the host's POST-only behavior. The POST-SSE tools-changed path is separate and must still be observed.
+
+This source evidence resolves the earlier open question about Buddy session semantics: no session ID should be invented or persisted. The observer should use a local endpoint observation epoch and label its evidence `same_endpoint`, not `same_child`. It must not claim that a load-balanced endpoint proves one physical server process.
+
+**4. Do not serialize HTTP requests**
+
+The Buddy `toolsChanged` SSE path deliberately waits for a new tools/list request while the original POST response is still open. The follow-up request must be able to reach the server concurrently with the pending SSE response. Wrapping the HTTP transport in `NewSerializedForwardingTransport` would hold a lifecycle slot until the old response completes and could prevent the follow-up tools/list from being processed; the server would then time out and return the old response.
+
+The HTTP observer must therefore be a non-serializing wrapper. It must preserve concurrent HTTP commands and maintain distinct request-scoped state. The existing stdio serialized wrapper remains stdio-only.
+
+**5. Revised minimal architecture**
+
+Reuse `ProtocolObservation` and its parser. Add an HTTP-specific, non-serializing `ForwardingTransport` wrapper for the canonical main HTTP channel:
+
+1. At runtime/transport assembly, create a stable opaque endpoint-generation token. Keep `child_state` and `child_generation` empty for HTTP; expose `evidence: same_endpoint` and, if needed, a separate optional endpoint-generation field. A process restart or transport rebuild creates a new generation and invalidates prior receipts.
+2. On each successful logical HTTP Write, create a distinct opaque observation handle containing the existing protocol token and exact request identity. Return that handle in `ForwardingWriteResult`. OAuth retries and same-origin redirects remain internal HTTP attempts of one logical Write; only the final SDK Write outcome is considered.
+3. On `Read`, observe `notifications/tools/list_changed` immediately. For a JSON-RPC response, require the exact matching request ID before passing its unchanged `response.Result` to the existing `ProtocolObservation` parser. Keep the handle alive through response delivery. Read failures, non-2xx outcomes, invalid JSON-RPC results and mismatched IDs fail closed.
+4. Add a two-stage publication path for HTTP: stage a bounded parsed candidate on the opaque handle, but do not publish it as accepted discovery evidence yet. Pass the same handle from `processJsonRpcCommand` into `forwardResponses`.
+5. Only after `postTunnelResponse` succeeds for the exact matching terminal JSON-RPC response should the dispatcher confirm that handle. The observer then commits that initialize/discover receipt or tools/list page. A generated local error, progress notification, mismatched response, failed post, timeout or unrelated later accepted request must not commit it.
+6. Each accepted tools/list page advances the existing bounded cursor accumulator. A page is not counted as delivered until its own exact Control Plane post succeeds. A list-changed notification, reinitialize, bad cursor, new first page or endpoint-generation transition invalidates stale pending handles through the existing revision checks.
+
+The handle belongs in the individual `ForwardingWriteResult`; do not introduce a package-global “last request”, global mutable carrier, or unbounded map. The dispatcher already retains `writeResult` in scope. It currently passes only `writeResult.StartedAt` into `forwardResponses`, so the minimal handoff is to pass the opaque observation handle alongside that timing value and confirm it after the successful post branch. The existing JSON-RPC ID check at `forwardResponses` is the required protocol correlation gate.
+
+**6. Error-attempt state remains a separate required fix**
+
+The earlier `HeaderCarrier` stale-body finding still matters for non-2xx error preservation: OAuth/redirect attempts can leave an earlier captured error body beside a later status or transport failure. Keep the bounded non-success body replay behavior, but reset or scope its capture per RoundTripper attempt and make a final transport error ineligible for preserved-MCP-error classification. This is separate from successful discovery observation. Do not add a successful-body tee.
+
+**7. Updated test plan**
+
+Reuse the existing ProtocolObservation tests; do not duplicate parser/pagination tests. Add focused HTTP wrapper and dispatcher integration coverage:
+- sessionless initialize followed by tools/list on separate Connect calls; no `Mcp-Session-Id` required and HTTP health evidence is `same_endpoint`;
+- complete and empty tools/list results, plus multi-page cursor traversal across separate HTTP commands;
+- final OAuth 401-to-200 retry and same-origin redirect-to-200; only the final logical response can stage a receipt;
+- failed OAuth, second-attempt transport error, rejected redirect and non-2xx response; no receipt is committed;
+- Buddy tools-changed POST-SSE sequence: observe list_changed, allow a concurrent follow-up tools/list request, then ignore the stale response from the earlier SSE request;
+- standalone GET returning 405 is non-fatal and does not create MCP discovery evidence;
+- mismatched JSON-RPC ID, SDK Read error, malformed/oversized result, Control Plane post failure and local generated error; none commits a receipt;
+- concurrent HTTP Writes receive distinct handles, and the HTTP wrapper does not serialize the follow-up list request behind a pending SSE response;
+- unexpected `Mcp-Session-Id` response header is rejected for cross-Connect aggregation rather than silently treated as stateless.
+
+The existing test suite already covers most parser, privacy, pagination and stale-token behavior. The new tests should focus on the HTTP lifecycle, endpoint-generation semantics, SSE concurrency, opaque-handle handoff and accepted-post commit.
+
+**Updated audit conclusion:** the HTTP observer is now a concrete, low-surface extension of existing code, not a new parser or a successful-body tee. The Buddy host's sessionless behavior and its POST-SSE invalidation handshake are source-confirmed. The exact accepted-delivery handoff is feasible through `ForwardingWriteResult` and `forwardResponses`, but it is not implemented or tested. No Tunnel Client source, tests, APK, Android runtime or production configuration were changed in this audit. HTTP readiness remains NOT_READY until implementation, targeted/race tests and physical-device validation pass.
+
+Pinned sources:
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/protocol_observation.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/serialized_forwarding_transport.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/protocol_observation_test.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/dispatcher/fxmodule.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/dispatcher/internal/processor.go
+- https://github.com/openai/tunnel-client/blob/v0.0.19/pkg/mcpclient/forwarding_transport.go
+- https://github.com/modelcontextprotocol/go-sdk/blob/v1.7.0/mcp/streamable.go
+- https://github.com/odis78/general-baddy-MyAi/blob/feature/buddy-control-center-2.7.28-evidence-consolidation/app/src/main/java/app/buddy/assistant/McpServer.java
