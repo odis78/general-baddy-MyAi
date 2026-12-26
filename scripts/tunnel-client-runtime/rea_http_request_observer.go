@@ -133,7 +133,10 @@ func (o *REAChannelObservation) acceptHTTPResponse(
 
 	if !accepted {
 		if method == "tools/list" {
-			o.RecordAcceptedResponse(generation, method, false)
+			o.ProtocolObservation.mu.Lock()
+			current := o.ProtocolObservation.tokenMatchesLocked(token)
+			o.ProtocolObservation.mu.Unlock()
+			if current { o.clearAcceptedResponse() }
 		}
 		return false
 	}
