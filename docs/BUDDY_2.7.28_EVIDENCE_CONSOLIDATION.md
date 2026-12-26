@@ -166,3 +166,17 @@ These changes are deliberately fail-closed. They do not yet add protocol observa
 ## Current decision
 
 The 2.7.28 branch now contains three narrow readiness/safety corrections with regression tests. The Node `ResetStdio` abort, Bridge/Tunnel Client termination chain, Buddy HTTP Streamable protocol observation, process identity mismatch, and intermittent Buddy MCP refusal are not yet fixed. Their root causes are not fully established. The next implementation gate is a channel-specific HTTP Streamable MCP observation in the pinned Tunnel Client plus an isolated PRoot/Node stdio reproduction; do not change stdio failure policy or weaken PID identity checks to hide these failures. No APK has been built or installed, and no physical-device runtime change has been made.
+
+
+## 2026-12-26: HTTP integration seam and isolated test plan
+
+Read-only review of openai/tunnel-client v0.0.19:
+- pkg/mcpclient/forwarding_transport.go: ForwardingTransport.Connect returns ForwardingConnection; Write can be concurrent and returns ForwardingWriteResult; Read returns decoded JSON-RPC messages. Keep the existing public interface compatible.
+- pkg/mcpclient/forwarding_transport_impl.go: forwardingConnection delegates to SDK connection. An HTTP-specific wrapper can decorate this interface without serializing requests.
+- pkg/dispatcher/fxmodule.go: newProcessorChannelBindings constructs the transport and applies the stdio observer only to the default channel. Attach an HTTP observer only to the main HTTP binding, retaining REA and Harpoon behavior.
+- pkg/dispatcher/internal/processor.go: processJsonRpcCommand calls Write then forwardResponses. Pass an optional per-write observation handle through this call. Promote only after the matching terminal JSON-RPC response is successfully posted in forwardResponses, not from its generic boolean return. Local error and notification paths also post responses.
+- Keep generation at long-lived transport scope, not per Connect. A handle must survive until the exact response post and must not be shared across concurrent commands. Preserve POST-SSE concurrency.
+
+Pinned source blob IDs: forwarding_transport_impl.go 2eebd1760bc94e2f1485f019ce8585738a95cf1e, dispatcher/fxmodule.go da50670546f806b1bf5204b0f0472cd91dac130e, dispatcher/internal/processor.go 0f4a5e0274883ece9d54e098404fdb749d587460.
+
+Proposed isolated harness (not executed): use a disposable checkout of the pinned upstream tag, never the active installation. Start with existing mcpclient and dispatcher fixtures, add a fake concurrent transport and responder with explicit barriers; verify exact post success, failed post, mismatch, notification and local error paths. Then use httptest with the real SDK for POST-SSE list_changed plus concurrent tools/list, and run targeted Go tests with race detection. Project MCP-local health receipts and test truncation before Android integration. No patcher execution, production changes, or device testing in this audit.
