@@ -313,7 +313,7 @@ replace_once(p,
         return
     }
     if method == "tools/list" {
-        c.transport.reaObservation.RecordAcceptedResponse(generation, method, true)
+        c.transport.reaObservation.RecordAcceptedToken(token, true)
     }
 }""")
 replace_once(p,
