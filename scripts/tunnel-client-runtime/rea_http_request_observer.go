@@ -1,0 +1,145 @@
+package mcpclient
+
+import (
+	"sync"
+
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+)
+
+// reaHTTPResponseHandle is scoped to one JSON-RPC request on one forwarding
+// connection. It is never stored as a transport-wide "last request".
+type reaHTTPResponseHandle struct {
+	mu        sync.Mutex
+	generation string
+	method    string
+	requestID jsonrpc.ID
+	token     protocolObservationToken
+	response  *jsonrpc.Response
+	completed bool
+}
+
+func (o *REAChannelObservation) beginHTTPTransport() string {
+	if o == nil || o.ProtocolObservation == nil {
+		return ""
+	}
+	generation := o.ProtocolObservation.beginChild()
+	o.ProtocolObservation.childStarted(generation)
+	return generation
+}
+
+func (o *REAChannelObservation) protocolVersion() string {
+	if o == nil || o.ProtocolObservation == nil {
+		return ""
+	}
+	o.ProtocolObservation.mu.Lock()
+	defer o.ProtocolObservation.mu.Unlock()
+	return o.ProtocolObservation.details.Initialize.ProtocolVersion
+}
+
+func (o *REAChannelObservation) beginHTTPRequest(generation string, req *jsonrpc.Request, protocolVersion string) *reaHTTPResponseHandle {
+	if o == nil || o.ProtocolObservation == nil || req == nil || !req.ID.IsValid() {
+		return nil
+	}
+	if req.Method != "initialize" && req.Method != "tools/list" {
+		return nil
+	}
+	if protocolVersion == "" && req.Method == "tools/list" {
+		protocolVersion = o.protocolVersion()
+	}
+	token := o.ProtocolObservation.requestWritten(generation, req, protocolVersion)
+	if token.generation == "" {
+		return nil
+	}
+	return &reaHTTPResponseHandle{
+		generation: generation,
+		method: req.Method,
+		requestID: req.ID,
+		token: token,
+	}
+}
+
+func (o *REAChannelObservation) observeHTTPMessage(handle *reaHTTPResponseHandle, msg jsonrpc.Message) {
+	if o == nil || o.ProtocolObservation == nil || msg == nil {
+		return
+	}
+	if notification, ok := msg.(*jsonrpc.Request); ok && notification != nil &&
+		!notification.ID.IsValid() && notification.Method == "notifications/tools/list_changed" {
+		o.ProtocolObservation.listChanged(o.currentGeneration())
+		o.clearAcceptedResponse()
+		return
+	}
+	response, ok := msg.(*jsonrpc.Response)
+	if !ok || response == nil || handle == nil {
+		return
+	}
+	handle.mu.Lock()
+	defer handle.mu.Unlock()
+	if handle.completed || !response.ID.IsValid() || response.ID != handle.requestID {
+		return
+	}
+	copy := *response
+	copy.Result = append([]byte(nil), response.Result...)
+	handle.response = &copy
+}
+
+func (o *REAChannelObservation) currentGeneration() string {
+	if o == nil || o.ProtocolObservation == nil {
+		return ""
+	}
+	o.ProtocolObservation.mu.Lock()
+	defer o.ProtocolObservation.mu.Unlock()
+	return o.ProtocolObservation.details.ChildGeneration
+}
+
+func (o *REAChannelObservation) clearAcceptedResponse() {
+	if o == nil {
+		return
+	}
+	o.deliveryMu.Lock()
+	o.acceptedGeneration = ""
+	o.acceptedMethod = ""
+	o.acceptedAt = nil
+	o.deliveryMu.Unlock()
+}
+
+// acceptHTTPResponse publishes protocol evidence only after the exact terminal
+// response has been accepted by the Control Plane. A failed, cancelled,
+// incomplete, or mismatched request can never produce a receipt.
+func (o *REAChannelObservation) acceptHTTPResponse(
+	handle *reaHTTPResponseHandle,
+	method string,
+	requestID, responseID jsonrpc.ID,
+	accepted bool,
+) bool {
+	if o == nil || o.ProtocolObservation == nil || handle == nil {
+		return false
+	}
+	handle.mu.Lock()
+	if handle.completed {
+		handle.mu.Unlock()
+		return false
+	}
+	if method != handle.method || !requestID.IsValid() || !responseID.IsValid() ||
+		requestID != handle.requestID || responseID != handle.requestID ||
+		handle.response == nil || handle.response.ID != handle.requestID {
+		handle.mu.Unlock()
+		return false
+	}
+	handle.completed = true
+	token := handle.token
+	response := handle.response
+	generation := handle.generation
+	handle.mu.Unlock()
+
+	if !accepted {
+		if method == "tools/list" {
+			o.RecordAcceptedResponse(generation, method, false)
+		}
+		return false
+	}
+	o.ProtocolObservation.response(token, response)
+	if method == "tools/list" {
+		return o.RecordAcceptedResponse(generation, method, true)
+	}
+	return true
+}
