@@ -47,11 +47,11 @@ func newREAHTTPTestConnection(t *testing.T, server *httptest.Server) (*REAChanne
 func reaHTTPInitialize(t *testing.T, conn ForwardingConnection) jsonrpc.ID {
 	t.Helper()
 	id := reaHTTPTestID(t, "rea-initialize")
-	request := &jsonrpc.Request{ID: id, Method: "initialize", Params: json.RawMessage(\`{
+	request := &jsonrpc.Request{ID: id, Method: "initialize", Params: json.RawMessage(`{
 		"protocolVersion":"2025-06-18",
 		"capabilities":{},
 		"clientInfo":{"name":"buddy-http-observer-test","version":"1"}
-	}\`)}
+	}`)}
 	if _, err := conn.Write(context.Background(), nil, request); err != nil {
 		t.Fatal(err)
 	}
@@ -93,8 +93,8 @@ func writeREAHTTPJSON(w http.ResponseWriter, id json.RawMessage, result any) {
 func readREAHTTPRequest(r *http.Request) (string, json.RawMessage, error) {
 	defer r.Body.Close()
 	var request struct {
-		Method string          \`json:"method"\`
-		ID     json.RawMessage \`json:"id"\`
+		Method string          `json:"method"`
+		ID     json.RawMessage `json:"id"`
 	}
 	err := json.NewDecoder(r.Body).Decode(&request)
 	return request.Method, request.ID, err
@@ -180,14 +180,14 @@ func TestREAHTTPObserverKeepsParallelPOSTSSERequestHandlesIndependent(t *testing
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.WriteHeader(http.StatusOK)
 			flusher, _ := w.(http.Flusher)
-			_, _ = io.WriteString(w, "event: message\\ndata: {\\"jsonrpc\\":\\"2.0\\",\\"method\\":\\"notifications/progress\\",\\"params\\":{}}\\n\\n")
+			_, _ = io.WriteString(w, "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{}}\n\n")
 			if flusher != nil { flusher.Flush() }
 			select {
 			case <-releaseCall:
 			case <-r.Context().Done():
 				return
 			}
-			_, _ = fmt.Fprintf(w, "event: message\\ndata: {\\"jsonrpc\\":\\"2.0\\",\\"id\\":%s,\\"result\\":{\\"content\\":[]}}\\n\\n", id)
+			_, _ = fmt.Fprintf(w, "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"content\":[]}}\n\n", id)
 			if flusher != nil { flusher.Flush() }
 		default:
 			http.Error(w, "unexpected method", http.StatusBadRequest)
@@ -204,7 +204,7 @@ func TestREAHTTPObserverKeepsParallelPOSTSSERequestHandlesIndependent(t *testing
 	go func() {
 		_, err := conn.Write(context.Background(), nil, &jsonrpc.Request{
 			ID: callID, Method: "tools/call",
-			Params: json.RawMessage(\`{"name":"rea_tool_001","arguments":{}}\`),
+			Params: json.RawMessage(`{"name":"rea_tool_001","arguments":{}}`),
 		})
 		callWriteDone <- err
 	}()
@@ -265,7 +265,7 @@ func TestREAHTTPObserverRejectsForeignIDAndFailedControlPlaneDelivery(t *testing
 					writeREAHTTPJSON(w, id, map[string]any{"protocolVersion":"2025-06-18","capabilities":map[string]any{"tools":map[string]any{}},"serverInfo":map[string]any{"name":"rea-test","version":"1"}})
 				case "tools/list":
 					responseID := id
-					if test.responseID == "different-id" { responseID = json.RawMessage(\`"different-id"\`) }
+					if test.responseID == "different-id" { responseID = json.RawMessage(`"different-id"`) }
 					writeREAHTTPJSON(w, responseID, map[string]any{"tools": reaHTTPTools(t)})
 				default:
 					http.Error(w, "unexpected method", http.StatusBadRequest)
@@ -300,7 +300,7 @@ func TestREAHTTPObserverCancellationAndIncompleteSSENeverProduceReceipt(t *testi
 				method,id,err:=readREAHTTPRequest(r);if err!=nil{http.Error(w,err.Error(),400);return}
 				if method=="initialize"{writeREAHTTPJSON(w,id,map[string]any{"protocolVersion":"2025-06-18","capabilities":map[string]any{"tools":map[string]any{}},"serverInfo":map[string]any{"name":"rea-test","version":"1"}});return}
 				w.Header().Set("Content-Type","text/event-stream");w.WriteHeader(http.StatusOK)
-				_,_=io.WriteString(w,"event: message\\ndata: {\\"jsonrpc\\":\\"2.0\\",\\"method\\":\\"notifications/progress\\",\\"params\\":{}}\\n\\n")
+				_,_=io.WriteString(w,"event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{}}\n\n")
 				if f,ok:=w.(http.Flusher);ok{f.Flush()}
 				if test.closeStream{return}
 				<-r.Context().Done()
