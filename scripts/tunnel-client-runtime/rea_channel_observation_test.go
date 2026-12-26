@@ -11,12 +11,19 @@ func TestREAHealthSnapshotDoesNotExposeRawToolNames(t *testing.T){o,_:=readyREA(
 
 func TestREAControlPlaneDeliveryRequiresMatchingIDAndCurrentGeneration(t *testing.T) {
 	o, generation := readyREA(t)
-	transport := &serializedForwardingTransport{reaObservation: o, generation: 11, generationKnown: true}
-	connection := &serializedForwardingConnection{transport: transport, observationGeneration: generation, physicalGeneration: 11, generationKnown: true}
-	requestID, err := jsonrpc.MakeID("rea-call")
+	transport := &serializedForwardingTransport{reaObservation: o, observation: o.ProtocolObservation, generation: 11, generationKnown: true}
+	requestID := mustMakeID(t, "rea-list")
+	token := o.ProtocolObservation.requestWritten(generation, &jsonrpc.Request{ID: requestID, Method: "tools/list"}, "")
+	result, err := json.Marshal(map[string]any{"tools": reaHTTPTools(t)})
 	if err != nil { t.Fatal(err) }
-	wrongID, err := jsonrpc.MakeID("different-call")
-	if err != nil { t.Fatal(err) }
+	connection := &serializedForwardingConnection{
+		transport: transport, observationGeneration: generation, physicalGeneration: 11, generationKnown: true,
+		pendingObservationResponse: &jsonrpc.Response{ID: requestID, Result: result},
+		pendingObservationToken: token, pendingObservationMethod: "tools/list",
+		pendingObservationCallerID: requestID, pendingObservationExpectedID: requestID,
+		pendingObservationGeneration: generation,
+	}
+	wrongID := mustMakeID(t, "different-list")
 	connection.RecordAcceptedControlPlaneResponse("tools/list", requestID, wrongID, true)
 	if o.Snapshot(time.Now()).Status == healthstate.StatusOK { t.Fatal("mismatched JSON-RPC response ID was accepted") }
 	connection.RecordAcceptedControlPlaneResponse("tools/list", requestID, requestID, true)
