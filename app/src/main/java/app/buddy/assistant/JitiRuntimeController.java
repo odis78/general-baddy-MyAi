@@ -47,6 +47,8 @@ public final class JitiRuntimeController {
 
     private static final String PREFS = "jiti_control_center";
     private static final String AUTO_RECOVERY = "auto_recovery";
+    // Recovery is opt-in. A fresh install must never enable background process recovery by default.
+    static final boolean DEFAULT_AUTO_RECOVERY = false;
     private static final String DESIRED_RUNNING = "desired_running";
     private static final String DESIRED_PROFILE_PREFIX = "desired_profile.";
     private static final long PROFILE_WAIT_MS = 120_000L;
@@ -62,7 +64,7 @@ public final class JitiRuntimeController {
         boolean buddy = preferences.getBoolean(DESIRED_PROFILE_PREFIX + "buddy-tunnel", desiredRunning);
         boolean bridge = preferences.getBoolean(DESIRED_PROFILE_PREFIX + "rea-bridge", desiredRunning);
         boolean droid = preferences.getBoolean(DESIRED_PROFILE_PREFIX + "droidmcp", desiredRunning);
-        return shouldResumeAfterBoot(preferences.getBoolean(AUTO_RECOVERY, true),
+        return shouldResumeAfterBoot(preferences.getBoolean(AUTO_RECOVERY, DEFAULT_AUTO_RECOVERY),
                 buddy, bridge, droid);
     }
 
@@ -97,7 +99,7 @@ public final class JitiRuntimeController {
                 "stop.rea-bridge", "stop.droidmcp", "stop.buddy-tunnel"));
         commandGate = new CommandGate(operations);
         SharedPreferences preferences = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        autoRecovery = preferences.getBoolean(AUTO_RECOVERY, true);
+        autoRecovery = preferences.getBoolean(AUTO_RECOVERY, DEFAULT_AUTO_RECOVERY);
         desiredRunning = preferences.getBoolean(DESIRED_RUNNING, false);
     }
 
@@ -528,11 +530,18 @@ public final class JitiRuntimeController {
                         + exitCode + ". " + profileDiagnostics(runtimeDir));
                 return false;
             }
-            if (RuntimeHealthProbe.isReady(health)
-                    && RuntimeHealthProbe.isMcpDiscovered(health, expectedTools)
-                    && RuntimeHealthProbe.isRemoteConnected(health, expectedTools)) {
-                record(id, ComponentStatus.READY, readPid(runtimeDir), SecretRedactor.redact(RuntimeHealthProbe.diagnostics(health)));
-                return true;
+            if (RuntimeHealthProbe.isReady(health)) {
+                if (RuntimeHealthProbe.isMcpTransportUnsupported(health)) {
+                    record(id, ComponentStatus.NOT_READY, readPid(runtimeDir),
+                            "Tunnel Client transport has no verified MCP initialize/discovery evidence; endpoint startup probe is not MCP readiness. "
+                                    + profileDiagnostics(runtimeDir));
+                    return false;
+                }
+                if (RuntimeHealthProbe.isMcpDiscovered(health, expectedTools)
+                        && RuntimeHealthProbe.isRemoteConnected(health, expectedTools)) {
+                    record(id, ComponentStatus.READY, readPid(runtimeDir), SecretRedactor.redact(RuntimeHealthProbe.diagnostics(health)));
+                    return true;
+                }
             }
             record(id, ComponentStatus.RUNNING, readPid(runtimeDir), "Waiting for dynamic health URL, complete MCP discovery and accepted remote delivery");
             progress(listener, id + ": ожидание health/MCP/Control Plane подтверждения");

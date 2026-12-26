@@ -1,0 +1,45 @@
+name: Tunnel Client v0.0.19 Go preflight
+
+on:
+  push:
+    branches:
+      - feature/buddy-control-center-2.7.28-evidence-consolidation
+    paths:
+      - ".github/workflows/tunnel-client-v0.0.19-go-preflight.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tunnel-client-v019-preflight
+  cancel-in-progress: false
+
+jobs:
+  upstream-package-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Buddy audit branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Checkout pinned Tunnel Client source
+        run: |
+          git clone --depth 1 --branch v0.0.19 https://github.com/openai/tunnel-client.git "$RUNNER_TEMP/tunnel-client"
+          test "$(git -C "$RUNNER_TEMP/tunnel-client" describe --tags --exact-match)" = "v0.0.19"
+      - name: Set up pinned Go toolchain
+        uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.3"
+          check-latest: false
+      - name: Verify module toolchain declaration
+        working-directory: ${{ runner.temp }}/tunnel-client
+        run: |
+          grep -Fx 'go 1.27' go.mod
+          grep -Fx 'toolchain go1.27.3' go.mod
+          go version
+      - name: Run upstream MCP and dispatcher tests with race detector
+        working-directory: ${{ runner.temp }}/tunnel-client
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go test -race -count=1 ./pkg/mcpclient ./pkg/dispatcher/internal

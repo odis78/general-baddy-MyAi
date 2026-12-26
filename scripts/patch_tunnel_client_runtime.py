@@ -334,3 +334,10 @@ install_exact(
 )
 
 print("Applied process hardening and generation-bound REA channel readiness evidence")
+
+# P1-5D: add request-scoped HTTP Streamable observation after the stdio baseline.
+import subprocess
+subprocess.run(
+    [sys.executable, str(Path(__file__).with_name("patch_tunnel_client_http_observer.py")), str(root)],
+    check=True,
+)

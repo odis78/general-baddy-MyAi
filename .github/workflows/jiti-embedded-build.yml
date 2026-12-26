@@ -12,10 +12,12 @@ on:
       - feature/buddy-control-center-2.7.25-stability
       - feature/buddy-control-center-2.7.26-audit-stability
       - feature/buddy-control-center-2.7.27-stability-candidate
+      - feature/buddy-control-center-2.7.28-evidence-consolidation
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: buddy-jiti-embedded-${{ github.ref }}
@@ -32,7 +34,7 @@ jobs:
       - name: Static source and secret-boundary audit
         run: |
           set -euo pipefail
-          python3 -m py_compile scripts/patch_tunnel_client_runtime.py
+          python3 -m py_compile scripts/patch_tunnel_client_runtime.py scripts/patch_tunnel_client_http_observer.py
           node --check scripts/mcp_stdio_smoke.mjs
           node --check app/src/main/assets/runtime/droidmcp-filesystem-0.4.0.mjs
           node --check scripts/verify_rea_mcp_doctor.mjs
@@ -187,8 +189,15 @@ jobs:
           repository: openai/tunnel-client
           ref: 01d67bb4da0d8359b808b4761f8db171ab682cd7
           path: tunnel-client
-      - name: Apply runtime hardening patch
+      - name: Apply runtime hardening and HTTP observer patches
         run: python3 scripts/patch_tunnel_client_runtime.py tunnel-client
+      - name: Race-test pinned MCP forwarding and delivery packages
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD/tunnel-client:/src" -w /src golang:1.27.3 sh -c '
+            set -eux
+            go test -race -count=1 ./pkg/mcpclient ./pkg/dispatcher/internal ./pkg/controlplane/internal
+          '
       - name: Test and build static Linux ARM64 runtime
         run: |
           set -euo pipefail
@@ -206,7 +215,7 @@ jobs:
           readelf -h dist/tunnel-client-runtime | grep -E 'Class:.*ELF64|Machine:.*AArch64'
           ! readelf -l dist/tunnel-client-runtime | grep -q INTERP
           sha256sum dist/tunnel-client-runtime
-          echo '63e199266db4d086c9c49323ccf0e54385976b2f1492aac869f6100c14adcf91  dist/tunnel-client-runtime' | sha256sum --check
+          echo 'e1c6fd1310191e2ed68f85b1eccd4c145d6fe9f7c91f686014aeab8f463cd6b3  dist/tunnel-client-runtime' | sha256sum --check
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: tunnel-client-0.0.19-arm64
@@ -261,7 +270,7 @@ jobs:
           grep -E 'Shared library: \[libc\.so\]' dist/android-elf-dynamic.txt
           test -x dist/tunnel-client-android-arm64
           sha256sum dist/tunnel-client-android-arm64
-          echo '0cdf05275ed3a2d64b097f7dfa65481390b8b216ddfd002b0342506664fc060f  dist/tunnel-client-android-arm64' | sha256sum --check
+          echo '8cf44c86dcb61e30e6e29d2c7923300292593dff56e3a3ecd9c7403b7cfc7e06  dist/tunnel-client-android-arm64' | sha256sum --check
           cp dist/tunnel-client-android-arm64 dist/tunnel-client-runtime
           chmod 755 dist/tunnel-client-runtime
           echo 'ANDROID_CGO_RUNTIME=ELF_AND_SHA256_VERIFIED'
@@ -366,7 +375,7 @@ jobs:
           set -euo pipefail
           mkdir -p app/src/main/assets/runtime app/src/main/jniLibs/arm64-v8a
           echo '531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699  rea-dist/rea-agents-6.5.0.tgz' | sha256sum --check
-          echo '0cdf05275ed3a2d64b097f7dfa65481390b8b216ddfd002b0342506664fc060f  dist/tunnel-client-runtime' | sha256sum --check
+          echo '8cf44c86dcb61e30e6e29d2c7923300292593dff56e3a3ecd9c7403b7cfc7e06  dist/tunnel-client-runtime' | sha256sum --check
           readelf -l dist/tunnel-client-runtime | grep -F '/system/bin/linker64'
           readelf -d dist/tunnel-client-runtime | grep -F 'Shared library: [libc.so]'
           cp rea-dist/rea-agents-6.5.0.tgz app/src/main/assets/runtime/
@@ -427,6 +436,7 @@ jobs:
           test -n "$DEBUG_APK" && test -s "$DEBUG_APK"
           TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           "$TOOLS/aapt" dump badging "$APK" | grep -F "package: name='app.buddy.assistant.internal'"
+          "$TOOLS/aapt" dump badging "$APK" | grep -F "versionCode='451' versionName='2.7.28'"
           "$TOOLS/apksigner" verify --verbose "$APK"
           APKSIGNER_CERT_OUTPUT="$("$TOOLS/apksigner" verify --print-certs "$APK")"
           printf '%s\n' "$APKSIGNER_CERT_OUTPUT"
@@ -441,7 +451,7 @@ jobs:
           unzip -Z1 "$APK" | grep -Fx 'lib/arm64-v8a/libtunnel-client.so'
           unzip -Z1 "$APK" | grep -Fx 'assets/runtime/rea-agents-6.5.0.tgz'
           unzip -p "$APK" lib/arm64-v8a/libtunnel-client.so > dist/apk-tunnel-client
-          sha256sum dist/apk-tunnel-client | grep -F '0cdf05275ed3a2d64b097f7dfa65481390b8b216ddfd002b0342506664fc060f'
+          sha256sum dist/apk-tunnel-client | grep -F '8cf44c86dcb61e30e6e29d2c7923300292593dff56e3a3ecd9c7403b7cfc7e06'
           readelf -l dist/apk-tunnel-client | grep -F '/system/bin/linker64'
           readelf -d dist/apk-tunnel-client | grep -F 'Shared library: [libc.so]'
           unzip -p "$APK" assets/runtime/rea-agents-6.5.0.tgz | sha256sum | grep -F '531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699'
@@ -676,6 +686,58 @@ jobs:
           test -n "$APP_CERT" && test "$APP_CERT" = "$TEST_CERT"
           echo "EMULATOR_TEST_CERT_SHA256=$APP_CERT" | tee dist/emulator-test-signature.txt
           echo "EMULATOR_TEST_APKS_NATIVE_PAYLOAD=EXCLUDED"
+      - name: Download 2.7.27 baseline and prepare signed package-update fixtures
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUDDY_KEYSTORE_BASE64: ${{ secrets.BUDDY_KEYSTORE_BASE64 }}
+          BUDDY_KEYSTORE_PASSWORD: ${{ secrets.BUDDY_KEYSTORE_PASSWORD }}
+          BUDDY_KEY_ALIAS: ${{ secrets.BUDDY_KEY_ALIAS }}
+          BUDDY_KEY_PASSWORD: ${{ secrets.BUDDY_KEY_PASSWORD }}
+          BUDDY_SIGNING_CERT_SHA256: ${{ secrets.BUDDY_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/baseline dist/update-test
+          gh run download 51763007683 --repo odis78/general-baddy-MyAi --name buddy-control-center-apk --dir dist/baseline
+          BASELINE_APK="$(find dist/baseline -type f -name 'buddy-control-center.apk' -print -quit)"
+          CANDIDATE_APK="dist/buddy-control-center.apk"
+          test -n "$BASELINE_APK" && test -s "$BASELINE_APK"
+          test -s "$CANDIDATE_APK"
+          TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          EXPECTED_CERT="$(printf '%s' "$BUDDY_SIGNING_CERT_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
+          printf '%s' "$BUDDY_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/buddy-release.jks"
+          chmod 600 "$RUNNER_TEMP/buddy-release.jks"
+          test -s "$RUNNER_TEMP/buddy-release.jks"
+          "$TOOLS/aapt" dump badging "$BASELINE_APK" | grep -F "package: name='app.buddy.assistant.internal'"
+          "$TOOLS/aapt" dump badging "$BASELINE_APK" | grep -F "versionCode='450' versionName='2.7.27'"
+          "$TOOLS/aapt" dump badging "$CANDIDATE_APK" | grep -F "package: name='app.buddy.assistant.internal'"
+          "$TOOLS/aapt" dump badging "$CANDIDATE_APK" | grep -F "versionCode='451' versionName='2.7.28'"
+          for original in "$BASELINE_APK" "$CANDIDATE_APK"; do
+            "$TOOLS/apksigner" verify --verbose "$original"
+            cert="$("$TOOLS/apksigner" verify --print-certs "$original" | sed -nE 's/^.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\1/p' | head -n 1 | tr -d ':')"
+            test -n "$cert" && test "$(printf '%s' "$cert" | tr '[:upper:]' '[:lower:]')" = "$EXPECTED_CERT"
+          done
+          make_update_fixture() {
+            local name="$1" source="$2" directory="dist/update-test/$1"
+            mkdir -p "$directory"
+            unzip -q "$source" -d "$directory"
+            rm -rf "$directory/lib" "$directory/META-INF"
+            (cd "$directory" && zip -q -r -0 "$RUNNER_TEMP/$name-unaligned.apk" .)
+            "$TOOLS/zipalign" -f 4 "$RUNNER_TEMP/$name-unaligned.apk" "$RUNNER_TEMP/$name-aligned.apk"
+            "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/buddy-release.jks" --ks-key-alias "$BUDDY_KEY_ALIAS" \
+              --ks-pass env:BUDDY_KEYSTORE_PASSWORD --key-pass env:BUDDY_KEY_PASSWORD \
+              --out "dist/update-test/$name.apk" "$RUNNER_TEMP/$name-aligned.apk"
+            "$TOOLS/apksigner" verify --verbose "dist/update-test/$name.apk"
+            "$TOOLS/zipalign" -c -v 4 "dist/update-test/$name.apk"
+          }
+          make_update_fixture baseline "$BASELINE_APK"
+          make_update_fixture candidate "$CANDIDATE_APK"
+          {
+            echo "baseline=2.7.27 versionCode=450 package=app.buddy.assistant.internal"
+            echo "candidate=2.7.28 versionCode=451 package=app.buddy.assistant.internal"
+            echo "release_certificate_sha256=$EXPECTED_CERT"
+            echo "update_test_apks_native_payload=STRIPPED_FOR_X86_64_PACKAGE_MANAGER_TEST_ONLY"
+          } | tee dist/package-update-signature.txt
       - name: Install emulator-only APKs and run existing UI/credential instrumentation
         shell: bash
         run: |
@@ -690,6 +752,22 @@ jobs:
             | tee dist/instrumentation-results.txt
           grep -E 'OK \([0-9]+ tests?\)' dist/instrumentation-results.txt
           ! grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' dist/instrumentation-results.txt
+      - name: Verify package-manager update over approved 2.7.27
+        shell: bash
+        run: |
+          set -euo pipefail
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" uninstall app.buddy.assistant.internal.test || true
+          "$ADB" uninstall app.buddy.assistant.internal || true
+          "$ADB" install dist/update-test/baseline.apk | tee dist/package-update-baseline-install.txt
+          "$ADB" shell dumpsys package app.buddy.assistant.internal | tee dist/package-update-baseline-state.txt
+          grep -E 'versionCode=450([[:space:]]|$)' dist/package-update-baseline-state.txt
+          grep -F 'versionName=2.7.27' dist/package-update-baseline-state.txt
+          "$ADB" install -r dist/update-test/candidate.apk | tee dist/package-update-candidate-install.txt
+          "$ADB" shell dumpsys package app.buddy.assistant.internal | tee dist/package-update-candidate-state.txt
+          grep -E 'versionCode=451([[:space:]]|$)' dist/package-update-candidate-state.txt
+          grep -F 'versionName=2.7.28' dist/package-update-candidate-state.txt
+          echo "PACKAGE_MANAGER_UPGRADE_2.7.27_450_TO_2.7.28_451=PASS" | tee dist/package-update-validation.txt
       - name: Capture emulator diagnostics
         if: always()
         timeout-minutes: 2
@@ -716,6 +794,12 @@ jobs:
             dist/android-abilist.txt
             dist/android-readiness.txt
             dist/emulator-test-signature.txt
+            dist/package-update-signature.txt
+            dist/package-update-validation.txt
+            dist/package-update-baseline-install.txt
+            dist/package-update-baseline-state.txt
+            dist/package-update-candidate-install.txt
+            dist/package-update-candidate-state.txt
             dist/emulator-app-install.txt
             dist/emulator-test-install.txt
             dist/instrumentation-results.txt

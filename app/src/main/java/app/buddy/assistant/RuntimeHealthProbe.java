@@ -275,6 +275,19 @@ final class RuntimeHealthProbe {
         }
     }
 
+    /** True when the current HTTP transport has no MCP protocol-observation contract. */
+    static boolean isMcpTransportUnsupported(File urlFile) {
+        try {
+            JSONObject root = getHealthJson(urlFile, "/health/mcp");
+            JSONObject details = root.optJSONObject("details");
+            return details != null
+                    && "http-streamable".equals(details.optString("transport", ""))
+                    && "unsupported_transport".equals(details.optString("evidence", ""));
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     static boolean isMcpDiscoveredAtPort(int port, int expectedTools) {
         if (expectedTools < 0) return false;
         try {
@@ -520,36 +533,33 @@ final class RuntimeHealthProbe {
         JSONObject components = root.optJSONObject("components");
         JSONObject delivery = components == null ? null : components.optJSONObject("response-delivery");
         JSONObject deliveryDetails = delivery == null ? null : delivery.optJSONObject("details");
-        if (delivery == null || deliveryDetails == null
+        JSONObject mcp = components == null ? null : components.optJSONObject("mcp");
+        JSONObject mcpDetails = mcp == null ? null : mcp.optJSONObject("details");
+        JSONObject tools = mcpDetails == null ? null : mcpDetails.optJSONObject("tools_list");
+        if (delivery == null || deliveryDetails == null || tools == null
                 || !"ok".equals(delivery.optString("status", ""))
                 || deliveryDetails.optLong("accepted", 0) < 1) return false;
-        // A successful upload proves the remote path once per process. Do not disconnect an idle
-        // but healthy tunnel merely because the user has not sent another message recently.
-        return isValidTimestamp(deliveryDetails.optString("last_accepted", ""));
+        String acceptedAt = deliveryDetails.optString("last_accepted", "");
+        String toolsObservedAt = tools.optString("observed_at", "");
+        if (!isValidTimestamp(acceptedAt) || !isValidTimestamp(toolsObservedAt)) return false;
+        // Delivery evidence must belong to the current discovery epoch, not merely be
+        // an old accepted response left over from an earlier stdio child generation.
+        try {
+            return !Instant.parse(acceptedAt).isBefore(Instant.parse(toolsObservedAt));
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private static boolean isMcpComponent(JSONObject root, int expectedTools) {
         JSONObject details = root.optJSONObject("details");
         if (details == null) return false;
 
-        // HTTP Streamable MCP has no owned stdio child, so v0.0.19 reports
-        // unsupported same-child evidence and exposes its independent startup probe.
-        // The local Buddy MCP initialize/tools/list/ping probe is required before
-        // the tunnel is launched; here we validate the Tunnel Client's own HTTP probe.
-        if ("http-streamable".equals(details.optString("transport", ""))) {
-            JSONObject startupProbe = details.optJSONObject("startup_probe");
-            return expectedTools == 0
-                    && root.optInt("schema_version", 1) == 1
-                    && (!root.has("component") || "mcp".equals(root.optString("component", "")))
-                    && "unknown".equals(root.optString("status", ""))
-                    && "not_observed".equals(root.optString("state", ""))
-                    && !root.optBoolean("limited", true)
-                    && "main".equals(details.optString("channel", ""))
-                    && "unsupported_transport".equals(details.optString("evidence", ""))
-                    && startupProbe != null
-                    && "succeeded".equals(startupProbe.optString("state", ""))
-                    && isValidTimestamp(startupProbe.optString("observed_at", ""));
-        }
+        // A successful HTTP transport startup probe proves only that the configured
+        // endpoint answered. In v0.0.19 the main HTTP Streamable channel has no
+        // protocol observation (initialize/server-discover/tools/list) bound to the
+        // active tunnel session. Never promote it to MCP READY on endpoint reachability.
+        if ("http-streamable".equals(details.optString("transport", ""))) return false;
 
         JSONObject initialize = details.optJSONObject("initialize");
         JSONObject serverDiscover = details.optJSONObject("server_discover");
