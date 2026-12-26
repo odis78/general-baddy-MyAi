@@ -102,6 +102,8 @@ func readREAHTTPRequest(r *http.Request) (string, json.RawMessage, error) {
 
 func TestREAHTTPObserverUsesSDK17AndConfirmsInitializeAndToolsListAfterDelivery(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet { w.WriteHeader(http.StatusMethodNotAllowed); return }
+		if r.Method == http.MethodDelete { w.WriteHeader(http.StatusNoContent); return }
 		method, id, err := readREAHTTPRequest(r)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -163,6 +165,8 @@ func TestREAHTTPObserverKeepsParallelPOSTSSERequestHandlesIndependent(t *testing
 	releaseCall := make(chan struct{})
 	var once sync.Once
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet { w.WriteHeader(http.StatusMethodNotAllowed); return }
+		if r.Method == http.MethodDelete { w.WriteHeader(http.StatusNoContent); return }
 		method, id, err := readREAHTTPRequest(r)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -258,7 +262,9 @@ func TestREAHTTPObserverRejectsForeignIDAndFailedControlPlaneDelivery(t *testing
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				method, id, err := readREAHTTPRequest(r)
+				if r.Method == http.MethodGet { w.WriteHeader(http.StatusMethodNotAllowed); return }
+		if r.Method == http.MethodDelete { w.WriteHeader(http.StatusNoContent); return }
+		method, id, err := readREAHTTPRequest(r)
 				if err != nil { http.Error(w, err.Error(), http.StatusBadRequest); return }
 				switch method {
 				case "initialize":
@@ -297,6 +303,8 @@ func TestREAHTTPObserverCancellationAndIncompleteSSENeverProduceReceipt(t *testi
 	for _, test := range tests {
 		t.Run(test.name,func(t *testing.T){
 			server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+				if r.Method==http.MethodGet{w.WriteHeader(http.StatusMethodNotAllowed);return}
+				if r.Method==http.MethodDelete{w.WriteHeader(http.StatusNoContent);return}
 				method,id,err:=readREAHTTPRequest(r);if err!=nil{http.Error(w,err.Error(),400);return}
 				if method=="initialize"{writeREAHTTPJSON(w,id,map[string]any{"protocolVersion":"2025-06-18","capabilities":map[string]any{"tools":map[string]any{}},"serverInfo":map[string]any{"name":"rea-test","version":"1"}});return}
 				w.Header().Set("Content-Type","text/event-stream");w.WriteHeader(http.StatusOK)
