@@ -128,7 +128,6 @@ func (o *REAChannelObservation) acceptHTTPResponse(
 	handle.completed = true
 	token := handle.token
 	response := handle.response
-	generation := handle.generation
 	handle.mu.Unlock()
 
 	if !accepted {
