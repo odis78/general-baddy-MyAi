@@ -14,18 +14,19 @@ func NewREAChannelObservation(cfg *runtimeconfig.MCPConfig)*REAChannelObservatio
 }
 func(o *REAChannelObservation)Name()string{return "mcp-rea"}
 func(o *REAChannelObservation)RecordAcceptedResponse(generation,method string,accepted bool)bool{
- if o==nil||o.ProtocolObservation==nil||generation==""||method!="tools/list"{return false}
- o.ProtocolObservation.mu.Lock();current:=generation==o.ProtocolObservation.details.ChildGeneration&&o.ProtocolObservation.details.ChildState=="running";o.ProtocolObservation.mu.Unlock()
+ if o==nil||o.ProtocolObservation==nil||generation==""||method!="tools/call"{return false}
+ o.ProtocolObservation.mu.Lock();current:=generation==o.ProtocolObservation.details.ChildGeneration&&o.ProtocolObservation.details.ChildState=="running"&&o.ProtocolObservation.details.Transport==string(runtimeconfig.MCPTransportStdio);at:=o.ProtocolObservation.now().UTC();o.ProtocolObservation.mu.Unlock()
  if !current{return false}
- if !accepted{o.clearAcceptedResponse()}
- return false
+ o.deliveryMu.Lock();defer o.deliveryMu.Unlock()
+ if !accepted{o.acceptedGeneration="";o.acceptedMethod="";o.acceptedAt=nil;return false}
+ o.acceptedGeneration=generation;o.acceptedMethod=method;o.acceptedAt=&at;return true
 }
 func(o *REAChannelObservation)Snapshot(now time.Time)healthstate.ComponentSnapshot{
  if o==nil||o.ProtocolObservation==nil{return healthstate.ComponentSnapshot{Status:healthstate.StatusUnknown,State:"unavailable",ReasonCode:"rea_observer_unavailable",Limited:true}}
  snapshot:=o.ProtocolObservation.Snapshot(now);details,ok:=snapshot.Details.(healthstate.MCPDetails)
  if !ok{snapshot.Status=healthstate.StatusUnknown;snapshot.State="unavailable";snapshot.ReasonCode="rea_health_details_unavailable";snapshot.Limited=true;return snapshot}
  details.ToolsList.ToolNames=nil;o.deliveryMu.Lock();generation:=o.acceptedGeneration;method:=o.acceptedMethod;acceptedAt:=copyObservationTime(o.acceptedAt);o.deliveryMu.Unlock()
- accepted:=generation!=""&&generation==details.ChildGeneration&&method=="tools/list"&&acceptedAt!=nil
+ requiredMethod:="tools/call";if details.Transport==string(runtimeconfig.MCPTransportHTTPStreamable){requiredMethod="tools/list"};accepted:=generation!=""&&generation==details.ChildGeneration&&method==requiredMethod&&acceptedAt!=nil
  details.RequestResponse=&healthstate.MCPRequestResponse{Accepted:accepted,Method:method,ChildGeneration:generation,AcceptedAt:acceptedAt};snapshot.Details=details
  switch snapshot.State{case "disabled":return snapshot;case "failed","closed":snapshot.Status=healthstate.StatusDegraded;return snapshot}
  if details.Channel!="rea"||(details.Transport!=string(runtimeconfig.MCPTransportStdio)&&details.Transport!=string(runtimeconfig.MCPTransportHTTPStreamable)){snapshot.Status=healthstate.StatusUnknown;snapshot.ReasonCode="rea_unsupported_transport";return snapshot}
