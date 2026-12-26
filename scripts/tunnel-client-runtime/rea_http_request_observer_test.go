@@ -337,7 +337,12 @@ func TestREAHTTPObserverListChangedInvalidatesPendingCatalogReceipt(t *testing.T
 	observation.ProtocolObservation.mu.Lock()
 	observation.ProtocolObservation.details.Transport = string(runtimeconfig.MCPTransportHTTPStreamable)
 	observation.ProtocolObservation.mu.Unlock()
-	if !observation.RecordAcceptedResponse(generation,"tools/list",true) { t.Fatal("fixture receipt rejected") }
+	id := reaHTTPTestID(t,"list-changed-fixture")
+	token := observation.ProtocolObservation.requestWritten(generation,&jsonrpc.Request{ID:id,Method:"tools/list"},"")
+	result,err := json.Marshal(map[string]any{"tools":reaHTTPTools(t)})
+	if err != nil { t.Fatal(err) }
+	if !observation.ProtocolObservation.responseAccepted(token,&jsonrpc.Response{ID:id,Result:result}) { t.Fatal("fixture response rejected") }
+	if !observation.RecordAcceptedToken(token,true) { t.Fatal("fixture receipt rejected") }
 	observation.observeHTTPMessage(nil,&jsonrpc.Request{Method:"notifications/tools/list_changed"})
 	if observation.Snapshot(time.Now()).Status==healthstate.StatusOK{t.Fatal("tools/list_changed failed to invalidate catalog readiness")}
 	if strings.TrimSpace(observation.Snapshot(time.Now()).ReasonCode)==""{t.Fatal("invalidation reason missing")}
