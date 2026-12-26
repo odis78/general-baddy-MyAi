@@ -226,7 +226,8 @@ replace_once(p,
 """			} else if canonical == types.ChannelHarpoon {
 				transport = mcpclient.NewSerializedForwardingTransport(transport)
 			}""",
-"""			} else if canonical == types.Channel("rea") && binding.TransportKind == runtimeconfig.MCPTransportHTTPStreamable && p.REAObservation != nil {
+"""			} else if canonical == types.Channel("rea") && p.REAObservation != nil &&
+				(binding.TransportKind == runtimeconfig.MCPTransportHTTPStreamable || binding.TransportKind == "") {
 				transport = mcpclient.ObserveHTTPStreamableForwardingTransport(transport, p.REAObservation)
 			} else if canonical == types.ChannelHarpoon {
 				transport = mcpclient.NewSerializedForwardingTransport(transport)
