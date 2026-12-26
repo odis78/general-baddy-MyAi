@@ -180,3 +180,10 @@ Read-only review of openai/tunnel-client v0.0.19:
 Pinned source blob IDs: forwarding_transport_impl.go 2eebd1760bc94e2f1485f019ce8585738a95cf1e, dispatcher/fxmodule.go da50670546f806b1bf5204b0f0472cd91dac130e, dispatcher/internal/processor.go 0f4a5e0274883ece9d54e098404fdb749d587460.
 
 Proposed isolated harness (not executed): use a disposable checkout of the pinned upstream tag, never the active installation. Start with existing mcpclient and dispatcher fixtures, add a fake concurrent transport and responder with explicit barriers; verify exact post success, failed post, mismatch, notification and local error paths. Then use httptest with the real SDK for POST-SSE list_changed plus concurrent tools/list, and run targeted Go tests with race detection. Project MCP-local health receipts and test truncation before Android integration. No patcher execution, production changes, or device testing in this audit.
+
+
+## 2026-12-26: CI and isolated environment check
+
+For commit 56dc0b222569f2edeb68ddaf566e09c4f4997b15, GitHub Actions push run "Buddy 2.7.28 targeted unit validation" completed successfully. Combined commit status returned no statuses; Actions run is separate evidence. This does not validate the proposed HTTP observer or physical device. PR #25 remains draft, mergeable=true at inspection. No merge performed.
+
+Current assistant container has Go 1.23.2, with no modelcontextprotocol module cache found in the default root Go cache. No isolated upstream checkout or test run was created. Before executing the harness, verify upstream go.mod toolchain requirements and dependency availability in a disposable environment. Do not use the phone's active tunnel installation. The existing Buddy targeted workflow is not a substitute for upstream Go integration tests.
