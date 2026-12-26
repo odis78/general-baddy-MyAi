@@ -187,3 +187,18 @@ Proposed isolated harness (not executed): use a disposable checkout of the pinne
 For commit 56dc0b222569f2edeb68ddaf566e09c4f4997b15, GitHub Actions push run "Buddy 2.7.28 targeted unit validation" completed successfully. Combined commit status returned no statuses; Actions run is separate evidence. This does not validate the proposed HTTP observer or physical device. PR #25 remains draft, mergeable=true at inspection. No merge performed.
 
 Current assistant container has Go 1.23.2, with no modelcontextprotocol module cache found in the default root Go cache. No isolated upstream checkout or test run was created. Before executing the harness, verify upstream go.mod toolchain requirements and dependency availability in a disposable environment. Do not use the phone's active tunnel installation. The existing Buddy targeted workflow is not a substitute for upstream Go integration tests.
+
+
+## 2026-12-26: local receipt-harness execution and upstream gate
+
+Executed the disposable model harness at `/tmp/buddy-http-lab` in the assistant's isolated container:
+- `go version`: go1.23.2 linux/amd64.
+- `go test -race -count=1 -v ./...`: PASS.
+- Cases passed: matching response; foreign JSON-RPC ID; notification; JSON-RPC error; failed HTTP post; concurrent POST-SSE/tools-list with failed and successful post outcomes.
+- This harness uses only the Go standard library and declares `go 1.23`; it verifies the correlation/state-machine model, not Tunnel Client source or the MCP SDK. It must not be represented as upstream integration coverage.
+
+Pinned upstream `openai/tunnel-client@v0.0.19/go.mod` declares `go 1.27` and `toolchain go1.27.3`, with `github.com/modelcontextprotocol/go-sdk v1.7.0`. The current container has Go 1.23.2. Direct network preflight failed because DNS could not resolve `github.com` or `proxy.golang.org`; therefore no upstream checkout, dependency download, or upstream package test was performed.
+
+A fresh PR #25 inspection at head `dd1de2f0865bbb6a988f2f7e42651063aa45cb20` reports open, draft, unmerged, mergeable=true. The push-triggered Buddy Android targeted unit workflow completed successfully, but combined commit statuses are empty. This workflow does not execute Tunnel Client Go tests and is not evidence for HTTP receipt correctness.
+
+Next valid gate: run a disposable CI job with Go 1.27.3 that checks out the pinned upstream tag and executes targeted `pkg/mcpclient` and `pkg/dispatcher/internal` tests, then implement the observer seam in an isolated patch and add the exact-post/POST-SSE tests before claiming integration success. No production checkout, tunnel, keys, APK, device, or user configuration was changed.
