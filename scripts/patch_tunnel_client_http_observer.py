@@ -238,100 +238,12 @@ p = root / "pkg/dispatcher/internal/processor.go"
 replace_once(p,
 """				accepted := req.Method == "tools/call" && response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusBadRequest && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted
 				recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)""",
-"""				accepted := (req.Method == "initialize" || req.Method == "tools/list") &&
+"""				accepted := (req.Method == "initialize" || req.Method == "tools/list" || req.Method == "tools/call") &&
 					responseCode >= http.StatusOK && responseCode < http.StatusMultipleChoices &&
 					post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted
 				recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)""")
 
-# For the stdio path, stage a response on its own logical connection and publish
-# it only after the same Control Plane delivery callback. Keep staged receipt
-# fields outside clearLifecycleStateLocked so the processor can acknowledge after
-# Read has released the serialized lifecycle slot.
-p = root / "pkg/mcpclient/serialized_forwarding_transport.go"
-replace_once(p,
-"""	observationWriteReady bool
-}""",
-"""	observationWriteReady bool
-	pendingObservationResponse *jsonrpc.Response
-	pendingObservationToken protocolObservationToken
-	pendingObservationMethod string
-	pendingObservationCallerID jsonrpc.ID
-	pendingObservationExpectedID jsonrpc.ID
-	pendingObservationGeneration string
-}""")
-replace_once(p,
-"""    if method != "tools/call" || !requestID.IsValid() || !responseID.IsValid() || requestID != responseID {
-        return
-    }
-    c.transport.reaObservation.RecordAcceptedResponse(c.observationGeneration, method, accepted)
-}""",
-"""    if (method != "initialize" && method != "tools/list") || !requestID.IsValid() || !responseID.IsValid() || requestID != responseID {
-        return
-    }
-    c.stateMu.Lock()
-    matched := c.pendingObservationResponse != nil &&
-        c.pendingObservationMethod == method &&
-        c.pendingObservationCallerID == requestID &&
-        c.pendingObservationExpectedID.IsValid() &&
-        c.pendingObservationResponse.ID == c.pendingObservationExpectedID
-    token := c.pendingObservationToken
-    response := c.pendingObservationResponse
-    generation := c.pendingObservationGeneration
-    if matched {
-        c.pendingObservationResponse = nil
-        c.pendingObservationToken = protocolObservationToken{}
-        c.pendingObservationMethod = ""
-        c.pendingObservationCallerID = jsonrpc.ID{}
-        c.pendingObservationExpectedID = jsonrpc.ID{}
-        c.pendingObservationGeneration = ""
-    }
-    c.stateMu.Unlock()
-    if !matched || !c.currentGeneration() {
-        return
-    }
-    if !accepted {
-        if method == "tools/list" {
-            c.transport.reaObservation.RecordAcceptedResponse(generation, method, false)
-        }
-        return
-    }
-    if !c.transport.observation.responseAccepted(token, response) {
-        return
-    }
-    if method == "tools/list" {
-        c.transport.reaObservation.RecordAcceptedToken(token, true)
-    }
-}""")
-replace_once(p,
-"""	if request, ok := msg.(*jsonrpc.Request); ok && request != nil && !request.ID.IsValid() && request.Method == "notifications/tools/list_changed" {
-		c.transport.observation.listChanged(c.observationGeneration)
-		return
-	}""",
-"""	if request, ok := msg.(*jsonrpc.Request); ok && request != nil && !request.ID.IsValid() && request.Method == "notifications/tools/list_changed" {
-		c.transport.observation.listChanged(c.observationGeneration)
-		if c.transport.reaObservation != nil {
-			c.transport.reaObservation.RecordAcceptedResponse(c.observationGeneration, "tools/list", false)
-		}
-		return
-	}""")
-replace_once(p,
-"""	if matched {
-		c.transport.observation.response(token, response)
-	}
-}""",
-"""	if matched {
-		c.stateMu.Lock()
-		c.pendingObservationResponse = response
-		c.pendingObservationToken = token
-		c.pendingObservationMethod = c.requestMethod
-		c.pendingObservationCallerID = c.callerID
-		c.pendingObservationExpectedID = c.expectedID
-		c.pendingObservationGeneration = c.observationGeneration
-		c.stateMu.Unlock()
-	}
-}""")
-
-# Unit-level request-scoped observer tests are included in the bundle.
+# Keep the existing stdio observer lifecycle unchanged; HTTP uses request-scoped handles.
 install("rea_http_request_observer_test.go", root / "pkg/mcpclient/rea_http_request_observer_test.go")
 
 print("Installed request-scoped HTTP Streamable REA observer and post-delivery receipt hooks")
