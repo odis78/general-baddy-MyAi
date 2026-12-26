@@ -137,9 +137,41 @@ func (o *REAChannelObservation) acceptHTTPResponse(
 		}
 		return false
 	}
-	o.ProtocolObservation.response(token, response)
+	if !o.ProtocolObservation.responseAccepted(token, response) {
+		return false
+	}
 	if method == "tools/list" {
 		return o.RecordAcceptedResponse(generation, method, true)
 	}
 	return true
+}
+
+ 
+// responseAccepted publishes only a response whose request token still belongs
+// to the active transport epoch and discovery revision. It prevents a late
+// response from an earlier initialize/tools/list sequence from refreshing READY.
+func (o *ProtocolObservation) responseAccepted(token protocolObservationToken, response *jsonrpc.Response) bool {
+	if o == nil || response == nil {
+		return false
+	}
+	o.mu.Lock()
+	current := o.tokenMatchesLocked(token)
+	o.mu.Unlock()
+	if !current {
+		return false
+	}
+	o.response(token, response)
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !o.tokenMatchesLocked(token) {
+		return false
+	}
+	switch token.method {
+	case "initialize":
+		return o.details.Initialize.OK && !o.details.Initialize.Limited
+	case "tools/list":
+		return o.details.ToolsList.OK && o.details.ToolsList.ObservedAt != nil
+	default:
+		return false
+	}
 }
