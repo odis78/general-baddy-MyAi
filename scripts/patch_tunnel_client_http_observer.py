@@ -238,9 +238,10 @@ p = root / "pkg/dispatcher/internal/processor.go"
 replace_once(p,
 """				accepted := req.Method == "tools/call" && response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusBadRequest && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted
 				recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)""",
-"""				accepted := (req.Method == "initialize" || req.Method == "tools/list" || req.Method == "tools/call") &&
+"""				accepted := post.err == nil &&
+					post.deliveryDisposition == controlplane.DeliveryDispositionAccepted &&
 					responseCode >= http.StatusOK && responseCode < http.StatusMultipleChoices &&
-					post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted
+					(req.Method == "initialize" || req.Method == "tools/list" || (req.Method == "tools/call" && response.Error == nil))
 				recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)""")
 
 # Keep the existing stdio observer lifecycle unchanged; HTTP uses request-scoped handles.
