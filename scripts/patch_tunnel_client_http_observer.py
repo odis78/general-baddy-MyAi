@@ -309,7 +309,9 @@ replace_once(p,
         }
         return
     }
-    c.transport.observation.response(token, response)
+    if !c.transport.observation.responseAccepted(token, response) {
+        return
+    }
     if method == "tools/list" {
         c.transport.reaObservation.RecordAcceptedResponse(generation, method, true)
     }
