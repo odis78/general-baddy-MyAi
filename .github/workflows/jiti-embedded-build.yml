@@ -12,6 +12,7 @@ on:
       - feature/buddy-control-center-2.7.25-stability
       - feature/buddy-control-center-2.7.26-audit-stability
       - feature/buddy-control-center-2.7.27-stability-candidate
+      - feature/buddy-control-center-2.7.28-evidence-consolidation
   workflow_dispatch:
 
 permissions:
@@ -32,7 +33,7 @@ jobs:
       - name: Static source and secret-boundary audit
         run: |
           set -euo pipefail
-          python3 -m py_compile scripts/patch_tunnel_client_runtime.py
+          python3 -m py_compile scripts/patch_tunnel_client_runtime.py scripts/patch_tunnel_client_http_observer.py
           node --check scripts/mcp_stdio_smoke.mjs
           node --check app/src/main/assets/runtime/droidmcp-filesystem-0.4.0.mjs
           node --check scripts/verify_rea_mcp_doctor.mjs
@@ -187,8 +188,15 @@ jobs:
           repository: openai/tunnel-client
           ref: 01d67bb4da0d8359b808b4761f8db171ab682cd7
           path: tunnel-client
-      - name: Apply runtime hardening patch
+      - name: Apply runtime hardening and HTTP observer patches
         run: python3 scripts/patch_tunnel_client_runtime.py tunnel-client
+      - name: Race-test pinned MCP forwarding and delivery packages
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD/tunnel-client:/src" -w /src golang:1.27.3 sh -c '
+            set -eux
+            go test -race -count=1 ./pkg/mcpclient ./pkg/dispatcher/internal ./pkg/controlplane/internal
+          '
       - name: Test and build static Linux ARM64 runtime
         run: |
           set -euo pipefail
