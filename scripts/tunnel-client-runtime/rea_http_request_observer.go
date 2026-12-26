@@ -141,7 +141,7 @@ func (o *REAChannelObservation) acceptHTTPResponse(
 		return false
 	}
 	if method == "tools/list" {
-		return o.RecordAcceptedResponse(generation, method, true)
+		return o.RecordAcceptedToken(token, true)
 	}
 	return true
 }
@@ -174,4 +174,33 @@ func (o *ProtocolObservation) responseAccepted(token protocolObservationToken, r
 	default:
 		return false
 	}
+}
+
+ 
+// RecordAcceptedToken binds the Control Plane receipt to the exact discovery
+// epoch and catalog revision, not merely to a channel generation or method.
+func (o *REAChannelObservation) RecordAcceptedToken(token protocolObservationToken, accepted bool) bool {
+	if o == nil || o.ProtocolObservation == nil || token.method != "tools/list" {
+		if o != nil { o.clearAcceptedResponse() }
+		return false
+	}
+	if !accepted {
+		o.clearAcceptedResponse()
+		return false
+	}
+	o.ProtocolObservation.mu.Lock()
+	if !o.ProtocolObservation.tokenMatchesLocked(token) ||
+		!o.ProtocolObservation.details.ToolsList.OK ||
+		o.ProtocolObservation.details.ToolsList.ObservedAt == nil {
+		o.ProtocolObservation.mu.Unlock()
+		return false
+	}
+	at := o.ProtocolObservation.now().UTC()
+	o.deliveryMu.Lock()
+	o.acceptedGeneration = token.generation
+	o.acceptedMethod = token.method
+	o.acceptedAt = &at
+	o.deliveryMu.Unlock()
+	o.ProtocolObservation.mu.Unlock()
+	return true
 }
