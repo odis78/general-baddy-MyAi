@@ -14,11 +14,11 @@ func NewREAChannelObservation(cfg *runtimeconfig.MCPConfig)*REAChannelObservatio
 }
 func(o *REAChannelObservation)Name()string{return "mcp-rea"}
 func(o *REAChannelObservation)RecordAcceptedResponse(generation,method string,accepted bool)bool{
- if o==nil||o.ProtocolObservation==nil||generation==""{return false}
- o.ProtocolObservation.mu.Lock();current:=generation==o.ProtocolObservation.details.ChildGeneration&&o.ProtocolObservation.details.ChildState=="running";at:=o.ProtocolObservation.now().UTC();o.ProtocolObservation.mu.Unlock()
- if !current{return false};o.deliveryMu.Lock();defer o.deliveryMu.Unlock()
- if !accepted||method!="tools/call"{o.acceptedGeneration="";o.acceptedMethod="";o.acceptedAt=nil;return false}
- o.acceptedGeneration=generation;o.acceptedMethod=method;o.acceptedAt=&at;return true
+ if o==nil||o.ProtocolObservation==nil||generation==""||method!="tools/list"{return false}
+ o.ProtocolObservation.mu.Lock();current:=generation==o.ProtocolObservation.details.ChildGeneration&&o.ProtocolObservation.details.ChildState=="running";o.ProtocolObservation.mu.Unlock()
+ if !current{return false}
+ if !accepted{o.clearAcceptedResponse()}
+ return false
 }
 func(o *REAChannelObservation)Snapshot(now time.Time)healthstate.ComponentSnapshot{
  if o==nil||o.ProtocolObservation==nil{return healthstate.ComponentSnapshot{Status:healthstate.StatusUnknown,State:"unavailable",ReasonCode:"rea_observer_unavailable",Limited:true}}
