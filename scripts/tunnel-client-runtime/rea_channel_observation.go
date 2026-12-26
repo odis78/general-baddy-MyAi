@@ -9,7 +9,7 @@ func NewREAChannelObservation(cfg *runtimeconfig.MCPConfig)*REAChannelObservatio
  for i:=range cfg.ChannelBindings{if cfg.ChannelBindings[i].Channel.Canonical()==types.Channel("rea"){binding=&cfg.ChannelBindings[i];break}}
  if binding==nil{o.state="disabled";o.details.Evidence="not_configured";return &REAChannelObservation{ProtocolObservation:o}}
  kind:=binding.TransportKind;if kind==""{kind=runtimeconfig.MCPTransportHTTPStreamable};o.details.Transport=string(kind)
- if kind==runtimeconfig.MCPTransportStdio{o.details.ChildState="not_started"}else{o.details.Evidence="unsupported_transport";o.reason="same_child_evidence_unavailable"}
+ if kind==runtimeconfig.MCPTransportStdio || kind==runtimeconfig.MCPTransportHTTPStreamable{o.details.ChildState="not_started"}else{o.details.Evidence="unsupported_transport";o.reason="same_child_evidence_unavailable"}
  return &REAChannelObservation{ProtocolObservation:o}
 }
 func(o *REAChannelObservation)Name()string{return "mcp-rea"}
@@ -25,10 +25,10 @@ func(o *REAChannelObservation)Snapshot(now time.Time)healthstate.ComponentSnapsh
  snapshot:=o.ProtocolObservation.Snapshot(now);details,ok:=snapshot.Details.(healthstate.MCPDetails)
  if !ok{snapshot.Status=healthstate.StatusUnknown;snapshot.State="unavailable";snapshot.ReasonCode="rea_health_details_unavailable";snapshot.Limited=true;return snapshot}
  details.ToolsList.ToolNames=nil;o.deliveryMu.Lock();generation:=o.acceptedGeneration;method:=o.acceptedMethod;acceptedAt:=copyObservationTime(o.acceptedAt);o.deliveryMu.Unlock()
- accepted:=generation!=""&&generation==details.ChildGeneration&&method=="tools/call"&&acceptedAt!=nil
+ accepted:=generation!=""&&generation==details.ChildGeneration&&method=="tools/list"&&acceptedAt!=nil
  details.RequestResponse=&healthstate.MCPRequestResponse{Accepted:accepted,Method:method,ChildGeneration:generation,AcceptedAt:acceptedAt};snapshot.Details=details
  switch snapshot.State{case "disabled":return snapshot;case "failed","closed":snapshot.Status=healthstate.StatusDegraded;return snapshot}
- if details.Channel!="rea"||details.Transport!=string(runtimeconfig.MCPTransportStdio){snapshot.Status=healthstate.StatusUnknown;snapshot.ReasonCode="rea_unsupported_transport";return snapshot}
+ if details.Channel!="rea"||(details.Transport!=string(runtimeconfig.MCPTransportStdio)&&details.Transport!=string(runtimeconfig.MCPTransportHTTPStreamable)){snapshot.Status=healthstate.StatusUnknown;snapshot.ReasonCode="rea_unsupported_transport";return snapshot}
  if details.ChildState!="running"||details.ChildGeneration==""{snapshot.Status=healthstate.StatusUnknown;snapshot.ReasonCode="rea_child_not_running";return snapshot}
  if !details.Initialize.OK||!details.Initialize.IdentityComplete||details.Initialize.Limited{snapshot.Status=healthstate.StatusUnknown;snapshot.ReasonCode="rea_initialize_incomplete";return snapshot}
  if !details.ToolsList.OK||!details.ToolsList.Complete||details.ToolsList.Partial||details.ToolsList.Limited||details.ToolsList.RetainedCount!=reaExpectedToolCount{snapshot.Status=healthstate.StatusUnknown;snapshot.ReasonCode="rea_tools_catalog_incomplete";return snapshot}
