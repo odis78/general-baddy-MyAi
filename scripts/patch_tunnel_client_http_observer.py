@@ -263,9 +263,9 @@ replace_once(p,
 # Read has released the serialized lifecycle slot.
 p = root / "pkg/mcpclient/serialized_forwarding_transport.go"
 replace_once(p,
-"""	observationWriteReady  bool
+"""	observationWriteReady bool
 }""",
-"""	observationWriteReady  bool
+"""	observationWriteReady bool
 	pendingObservationResponse *jsonrpc.Response
 	pendingObservationToken protocolObservationToken
 	pendingObservationMethod string
