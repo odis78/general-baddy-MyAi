@@ -166,7 +166,7 @@ func (c *forwardingConnection) observeREAHTTPMessage(msg jsonrpc.Message) {
 	}
 	if notification, ok := msg.(*jsonrpc.Request); ok && notification != nil &&
 		!notification.ID.IsValid() && notification.Method == "notifications/tools/list_changed" {
-		c.reaObservation.observeHTTPMessage(nil, notification)
+		c.reaObservation.observeHTTPMessage(c.reaGeneration, nil, notification)
 		return
 	}
 	response, ok := msg.(*jsonrpc.Response)
@@ -177,7 +177,7 @@ func (c *forwardingConnection) observeREAHTTPMessage(msg jsonrpc.Message) {
 	handle := c.reaHandles[response.ID]
 	c.reaMu.Unlock()
 	if handle != nil {
-		c.reaObservation.observeHTTPMessage(handle, response)
+		c.reaObservation.observeHTTPMessage(c.reaGeneration, handle, response)
 	}
 }
 
