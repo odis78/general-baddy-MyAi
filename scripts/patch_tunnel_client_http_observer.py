@@ -217,21 +217,7 @@ func (c *forwardingConnection) clearREAHandles() {
 }
 """)
 
-# Allow HTTP Streamable as a supported REA evidence transport. HTTP epoch starts
-# when the forwarding observer is attached, not on each individual POST.
-p = root / "pkg/mcpclient/rea_channel_observation.go"
-replace_once(p,
-""" if kind==runtimeconfig.MCPTransportStdio{o.details.ChildState="not_started"}else{o.details.Evidence="unsupported_transport";o.reason="same_child_evidence_unavailable"}""",
-""" if kind==runtimeconfig.MCPTransportStdio || kind==runtimeconfig.MCPTransportHTTPStreamable{o.details.ChildState="not_started"}else{o.details.Evidence="unsupported_transport";o.reason="same_child_evidence_unavailable"}""")
-replace_once(p,
-""" if !accepted||method!="tools/call"{o.acceptedGeneration="";o.acceptedMethod="";o.acceptedAt=nil;return false}""",
-""" if !accepted||method!="tools/list"{o.acceptedGeneration="";o.acceptedMethod="";o.acceptedAt=nil;return false}""")
-replace_once(p,
-""" accepted:=generation!=""&&generation==details.ChildGeneration&&method=="tools/call"&&acceptedAt!=nil""",
-""" accepted:=generation!=""&&generation==details.ChildGeneration&&method=="tools/list"&&acceptedAt!=nil""")
-replace_once(p,
-""" if details.Channel!="rea"||details.Transport!=string(runtimeconfig.MCPTransportStdio){snapshot.Status=healthstate.StatusUnknown;snapshot.ReasonCode="rea_unsupported_transport";return snapshot}""",
-""" if details.Channel!="rea"||(details.Transport!=string(runtimeconfig.MCPTransportStdio)&&details.Transport!=string(runtimeconfig.MCPTransportHTTPStreamable)){snapshot.Status=healthstate.StatusUnknown;snapshot.ReasonCode="rea_unsupported_transport";return snapshot}""")
+# REAChannelObservation is installed from the complete source bundle above.
 
 # Dispatcher attaches the non-serializing HTTP observer. HTTP POST-SSE requests
 # remain concurrent; stdio retains its existing serialized lifecycle wrapper.
