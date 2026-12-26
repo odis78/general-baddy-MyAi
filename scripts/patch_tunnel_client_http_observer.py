@@ -20,7 +20,10 @@ def install(source: str, destination: Path) -> None:
     if not src.is_file():
         raise SystemExit("missing observer source: " + str(src))
     content = src.read_text(encoding="utf-8")
-    if destination.exists() and destination.read_text(encoding="utf-8") != content:
+    if destination.exists():
+        existing = destination.read_text(encoding="utf-8")
+        if existing == content or existing.startswith(content + "\\nfunc ObserveHTTPStreamableForwardingTransport"):
+            return
         raise SystemExit("refusing to overwrite unexpected source: " + str(destination))
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(content, encoding="utf-8")
@@ -144,8 +147,9 @@ replace_once(p,
 
 # Bind the REA observer only to its configured HTTP Streamable forwarding transport.
 p = root / "pkg/mcpclient/rea_http_request_observer.go"
-with p.open("a", encoding="utf-8") as f:
-    f.write("""
+if "func ObserveHTTPStreamableForwardingTransport(" not in p.read_text(encoding="utf-8"):
+    with p.open("a", encoding="utf-8") as f:
+        f.write("""
 func ObserveHTTPStreamableForwardingTransport(transport ForwardingTransport, observation *REAChannelObservation) ForwardingTransport {
 	forwarder, ok := transport.(*forwardingTransport)
 	if !ok || forwarder == nil || observation == nil {
@@ -163,9 +167,6 @@ func (c *forwardingConnection) observeREAHTTPMessage(msg jsonrpc.Message) {
 	if notification, ok := msg.(*jsonrpc.Request); ok && notification != nil &&
 		!notification.ID.IsValid() && notification.Method == "notifications/tools/list_changed" {
 		c.reaObservation.observeHTTPMessage(nil, notification)
-		c.reaMu.Lock()
-		delete(c.reaHandles, jsonrpc.ID{})
-		c.reaMu.Unlock()
 		return
 	}
 	response, ok := msg.(*jsonrpc.Response)
