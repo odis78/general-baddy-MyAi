@@ -343,7 +343,7 @@ func TestREAHTTPObserverListChangedInvalidatesPendingCatalogReceipt(t *testing.T
 	if err != nil { t.Fatal(err) }
 	if !observation.ProtocolObservation.responseAccepted(token,&jsonrpc.Response{ID:id,Result:result}) { t.Fatal("fixture response rejected") }
 	if !observation.RecordAcceptedToken(token,true) { t.Fatal("fixture receipt rejected") }
-	observation.observeHTTPMessage(nil,&jsonrpc.Request{Method:"notifications/tools/list_changed"})
+	observation.observeHTTPMessage(generation,nil,&jsonrpc.Request{Method:"notifications/tools/list_changed"})
 	if observation.Snapshot(time.Now()).Status==healthstate.StatusOK{t.Fatal("tools/list_changed failed to invalidate catalog readiness")}
 	if strings.TrimSpace(observation.Snapshot(time.Now()).ReasonCode)==""{t.Fatal("invalidation reason missing")}
 }
