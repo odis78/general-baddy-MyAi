@@ -202,3 +202,20 @@ Pinned upstream `openai/tunnel-client@v0.0.19/go.mod` declares `go 1.27` and `to
 A fresh PR #25 inspection at head `dd1de2f0865bbb6a988f2f7e42651063aa45cb20` reports open, draft, unmerged, mergeable=true. The push-triggered Buddy Android targeted unit workflow completed successfully, but combined commit statuses are empty. This workflow does not execute Tunnel Client Go tests and is not evidence for HTTP receipt correctness.
 
 Next valid gate: run a disposable CI job with Go 1.27.3 that checks out the pinned upstream tag and executes targeted `pkg/mcpclient` and `pkg/dispatcher/internal` tests, then implement the observer seam in an isolated patch and add the exact-post/POST-SSE tests before claiming integration success. No production checkout, tunnel, keys, APK, device, or user configuration was changed.
+
+
+## 2026-12-26: pinned upstream Go preflight completed
+
+GitHub Actions run `51904597839` (workflow `Tunnel Client v0.0.19 Go preflight`) completed successfully. Job `upstream-package-tests` passed all steps, including exact tag checkout, Go toolchain verification (`go1.27.3 linux/amd64`), and:
+
+```text
+ go test -race -count=1 ./pkg/mcpclient ./pkg/dispatcher/internal
+ok github.com/openai/tunnel-client/pkg/mcpclient 4.428s
+ok github.com/openai/tunnel-client/pkg/dispatcher/internal 1.152s
+```
+
+This proves the unmodified pinned upstream packages pass their existing tests with the race detector. It does NOT prove the proposed HTTP receipt observer exists or passes: these are baseline upstream tests, and no observer patch or new exact-post/POST-SSE regression tests were applied. The model harness remains separate evidence only.
+
+PR #25 at head `91dc8435206f766441083f7fd06c0bb4056d255e` was open, draft, unmerged, and reported `mergeable=true` at this check. A separate Buddy 2.7.28 targeted unit validation run was still in progress; it is unrelated to Tunnel Client HTTP receipt behavior.
+
+Next engineering step is an isolated source patch against a disposable checkout of tag v0.0.19: add a non-serializing HTTP observation wrapper and per-write handle; stage observations on decoded matching responses; confirm only after the exact response's successful tunnel post; add dispatcher tests for foreign IDs, locally generated errors, failed post, notification/ACK, timeout/cancel and concurrent POST-SSE/tools-list; then rerun the same package tests with `-race`. Until that patch is separately reviewed and tested, HTTP receipt delivery remains unimplemented/unverified in upstream.
