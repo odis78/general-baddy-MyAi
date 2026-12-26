@@ -58,14 +58,14 @@ func (o *REAChannelObservation) beginHTTPRequest(generation string, req *jsonrpc
 	}
 }
 
-func (o *REAChannelObservation) observeHTTPMessage(handle *reaHTTPResponseHandle, msg jsonrpc.Message) {
+func (o *REAChannelObservation) observeHTTPMessage(generation string, handle *reaHTTPResponseHandle, msg jsonrpc.Message) {
 	if o == nil || o.ProtocolObservation == nil || msg == nil {
 		return
 	}
 	if notification, ok := msg.(*jsonrpc.Request); ok && notification != nil &&
 		!notification.ID.IsValid() && notification.Method == "notifications/tools/list_changed" {
-		o.ProtocolObservation.listChanged(o.currentGeneration())
-		o.clearAcceptedResponse()
+		o.ProtocolObservation.listChanged(generation)
+		o.clearAcceptedResponseForGeneration(generation)
 		return
 	}
 	response, ok := msg.(*jsonrpc.Response)
@@ -74,7 +74,7 @@ func (o *REAChannelObservation) observeHTTPMessage(handle *reaHTTPResponseHandle
 	}
 	handle.mu.Lock()
 	defer handle.mu.Unlock()
-	if handle.completed || !response.ID.IsValid() || response.ID != handle.requestID {
+	if handle.completed || handle.generation != generation || !response.ID.IsValid() || response.ID != handle.requestID {
 		return
 	}
 	copy := *response
@@ -82,13 +82,16 @@ func (o *REAChannelObservation) observeHTTPMessage(handle *reaHTTPResponseHandle
 	handle.response = &copy
 }
 
-func (o *REAChannelObservation) currentGeneration() string {
-	if o == nil || o.ProtocolObservation == nil {
-		return ""
+func (o *REAChannelObservation) clearAcceptedResponseForGeneration(generation string) {
+	if o == nil || o.ProtocolObservation == nil || generation == "" {
+		return
 	}
 	o.ProtocolObservation.mu.Lock()
-	defer o.ProtocolObservation.mu.Unlock()
-	return o.ProtocolObservation.details.ChildGeneration
+	current := generation == o.ProtocolObservation.details.ChildGeneration && o.ProtocolObservation.details.ChildState == "running"
+	o.ProtocolObservation.mu.Unlock()
+	if current {
+		o.clearAcceptedResponse()
+	}
 }
 
 func (o *REAChannelObservation) clearAcceptedResponse() {
