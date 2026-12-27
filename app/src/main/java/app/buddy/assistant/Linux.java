@@ -1,6 +1,9 @@
 package app.buddy.assistant;
 
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
 import android.system.Os;
 
 import java.io.BufferedInputStream;
@@ -12,6 +15,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -20,6 +24,10 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 
@@ -48,8 +56,11 @@ final class Linux {
 
     /** Downloads, verifies and unpacks Alpine. Safe to call again; it starts over if a previous try didn't finish. */
     static synchronized void install(Context c) throws IOException {
-        if (installed(c)) return;
         File root = root(c);
+        if (installed(c)) {
+            refreshResolverConfig(c, root);
+            return;
+        }
         deleteTree(root);
         root.mkdirs();
         File tgz = new File(c.getCacheDir(), "alpine.tar.gz");
@@ -65,13 +76,79 @@ final class Linux {
         try (InputStream in = new GZIPInputStream(new BufferedInputStream(new FileInputStream(tgz)))) {
             untar(in, staging);
         }
-        write(new File(staging, "etc/resolv.conf"), DNS);
+        String resolver = activeDnsConfig(c);
+        write(new File(staging, "etc/resolv.conf"), resolver == null ? DNS : resolver);
         write(new File(staging, "etc/hosts"), "127.0.0.1 localhost\n::1 localhost\n");
         new File(staging, "root").mkdirs();
         new File(staging, "tmp").mkdirs();
         tgz.delete();
         deleteTree(root);
         if (!staging.renameTo(root)) throw new IOException(c.getString(R.string.linux_move_failed));
+    }
+
+    /**
+     * Refreshes PRoot's resolver from Android's active network. The original fixed public
+     * resolvers remain a first-install fallback only; they are often unreachable behind VPNs.
+     */
+    private static void refreshResolverConfig(Context context, File root) throws IOException {
+        String resolver = activeDnsConfig(context);
+        if (resolver == null) return; // No usable active network DNS: preserve the last working config.
+        File etc = new File(root, "etc");
+        if (!etc.isDirectory() && !etc.mkdirs()) throw new IOException("Alpine /etc is unavailable");
+        File target = new File(etc, "resolv.conf");
+        if (target.isFile()) {
+            try {
+                String current = new String(Files.readAllBytes(target.toPath()), StandardCharsets.UTF_8);
+                if (resolver.equals(current)) return;
+            } catch (Exception ignored) { }
+        }
+        File staging = new File(etc, "resolv.conf.buddy.tmp");
+        try {
+            write(staging, resolver);
+            try {
+                Files.move(staging.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                Files.move(staging.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            if (staging.exists()) staging.delete();
+        }
+    }
+
+    /** Reads DNS servers from Android's active network, including a VPN's LinkProperties. */
+    private static String activeDnsConfig(Context context) {
+        try {
+            ConnectivityManager connectivity = (ConnectivityManager)
+                    context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (connectivity == null) return null;
+            Network network = connectivity.getActiveNetwork();
+            if (network == null) return null;
+            LinkProperties properties = connectivity.getLinkProperties(network);
+            return properties == null ? null : renderResolvConf(properties.getDnsServers());
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /** Pure resolver formatter exposed package-private for deterministic regression tests. */
+    static String renderResolvConf(List<InetAddress> servers) {
+        if (servers == null || servers.isEmpty()) return null;
+        Set<String> unique = new LinkedHashSet<>();
+        for (InetAddress server : servers) {
+            if (server == null || server.isAnyLocalAddress() || server.isLoopbackAddress()
+                    || server.isLinkLocalAddress() || server.isMulticastAddress()) continue;
+            String address = server.getHostAddress();
+            int scope = address.indexOf('%');
+            if (scope >= 0) address = address.substring(0, scope);
+            if (!address.matches("[0-9A-Fa-f:.]+")) continue;
+            unique.add(address);
+            if (unique.size() == 4) break;
+        }
+        if (unique.isEmpty()) return null;
+        StringBuilder result = new StringBuilder();
+        for (String address : unique) result.append("nameserver ").append(address).append('\\n');
+        return result.append("options timeout:2 attempts:2\\n").toString();
     }
 
     /** The proot command line for running {@code cmd} inside Alpine. */
