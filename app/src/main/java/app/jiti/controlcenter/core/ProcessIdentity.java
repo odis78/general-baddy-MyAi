@@ -23,7 +23,7 @@ public final class ProcessIdentity {
         return expectedConfigFragment == null || commandLine.contains(expectedConfigFragment);
     }
 
-    /** Requires kernel process start-time and executable identity, not PID alone. */
+    /** Requires kernel start-time plus the verified executable path and exact profile command line, not PID alone. */
     public boolean matchesStable(int expectedPid, String expectedStartTime,
                                  String expectedExecutable, String expectedConfigFragment) {
         if (pid <= 0 || pid != expectedPid) return false;
