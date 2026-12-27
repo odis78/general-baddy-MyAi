@@ -159,6 +159,12 @@ func TestREAHTTPObserverUsesSDK17AndConfirmsInitializeAndToolsListAfterDelivery(
 	if !details.Initialize.OK || !details.ToolsList.Complete || details.ToolsList.RetainedCount != reaExpectedToolCount {
 		t.Fatalf("incomplete protocol evidence: %+v", details)
 	}
+	if details.TransportState != "running" || details.TransportEpoch == "" || details.ChildGeneration != "" ||
+		details.RequestResponse == nil || !details.RequestResponse.Accepted ||
+		details.RequestResponse.TransportEpoch != details.TransportEpoch ||
+		details.RequestResponse.CatalogRevision != details.CatalogRevision {
+		t.Fatalf("HTTP transport receipt is not correlated: %+v", details)
+	}
 }
 
 func TestREAHTTPObserverKeepsParallelPOSTSSERequestHandlesIndependent(t *testing.T) {
@@ -336,6 +342,7 @@ func TestREAHTTPObserverListChangedInvalidatesPendingCatalogReceipt(t *testing.T
 	observation, generation := readyREA(t)
 	observation.ProtocolObservation.mu.Lock()
 	observation.ProtocolObservation.details.Transport = string(runtimeconfig.MCPTransportHTTPStreamable)
+	observation.ProtocolObservation.details.Evidence = "same_transport"
 	observation.ProtocolObservation.mu.Unlock()
 	id := reaHTTPTestID(t,"list-changed-fixture")
 	token := observation.ProtocolObservation.requestWritten(generation,&jsonrpc.Request{ID:id,Method:"tools/list"},"")
