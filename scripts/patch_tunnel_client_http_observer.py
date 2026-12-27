@@ -30,6 +30,8 @@ def install(source: str, destination: Path) -> None:
 
 install("rea_http_request_observer.go", root / "pkg/mcpclient/rea_http_request_observer.go")
 install("main_http_request_observer.go", root / "pkg/mcpclient/main_http_request_observer.go")
+install("rea_http_request_observer_test.go", root / "pkg/mcpclient/rea_http_request_observer_test.go")
+install("main_http_request_observer_test.go", root / "pkg/mcpclient/main_http_request_observer_test.go")
 
 # Expose a distinct HTTP transport epoch and bind receipts to the current catalog revision.
 p = root / "pkg/mcpclient/protocol_observation.go"
