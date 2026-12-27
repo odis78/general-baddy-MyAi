@@ -83,7 +83,7 @@ public class BuddyRegressionFixesTest {
         return result;
     }
 
-    @Test public void reaDereferencedCopySurvivesRemovalOfAbsoluteGitPackLinkTarget() throws Exception {
+    @Test public void reaRecoveryUsesGitTransferToNormalizeExternalPackLinks() throws Exception {
         Path temp = Files.createTempDirectory("rea-pack-copy"), repo = temp.resolve("repo");
         Path externalPack = temp.resolve("external.pack"), copied = temp.resolve("copied");
         Files.createDirectories(repo);
@@ -92,19 +92,22 @@ public class BuddyRegressionFixesTest {
             run(repo.toFile(),"git","config","user.email","test@example.invalid");
             run(repo.toFile(),"git","config","user.name","Test");
             Files.write(repo.resolve("payload.txt"),"packed repository payload".getBytes(StandardCharsets.UTF_8));
-            run(repo.toFile(),"git","add","payload.txt"); run(repo.toFile(),"git","commit","-m","fixture");
+            run(repo.toFile(),"git","add","payload.txt");
+            run(repo.toFile(),"git","commit","-m","fixture");
             run(repo.toFile(),"git","gc","--aggressive","--prune=now");
             Path pack;
             try(Stream<Path> packFiles=Files.list(repo.resolve(".git/objects/pack"))) {
                 pack=packFiles.filter(p->p.toString().endsWith(".pack")).findFirst().orElseThrow(() -> new AssertionError("git pack file not found"));
             }
-            Files.move(pack,externalPack); Files.createSymbolicLink(pack,externalPack.toAbsolutePath());
-            run(repo.toFile(),"git","fsck","--full"); Files.createDirectory(copied);
-            run(temp.toFile(),"sh","-c","cp -RL \"$1/.\" \"$2/\"","sh",repo.toString(),copied.toString());
+            Files.move(pack,externalPack);
+            Files.createSymbolicLink(pack,externalPack.toAbsolutePath());
+            run(repo.toFile(),"git","fsck","--full");
+            run(temp.toFile(),"git","clone","--no-hardlinks","--no-local",repo.toString(),copied.toString());
+            Files.delete(externalPack);
             try(Stream<Path> entries=Files.walk(copied)) {
                 assertFalse("normalized checkout must contain no symlinks",entries.anyMatch(Files::isSymbolicLink));
             }
-            Files.delete(externalPack); run(copied.toFile(),"git","fsck","--full");
+            run(copied.toFile(),"git","fsck","--full");
             assertEquals(run(copied.toFile(),"git","rev-parse","HEAD").trim(),run(repo.toFile(),"git","rev-parse","HEAD").trim());
         } finally {
             try(Stream<Path> walk=Files.walk(temp)) {
