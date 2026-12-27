@@ -118,7 +118,7 @@ func TestREAChannelObservationRequiresAcceptedFinalHTTPToolsListPage(t *testing.
     allTools := reaHTTPTools(t)
     firstID := mustMakeID(t, "tools-list-page-one")
     firstToken := observation.ProtocolObservation.requestWritten(generation,
-        &jsonrpc.Request{ID: firstID, Method: "tools/list"}, "")
+        &jsonrpc.Request{ID: firstID, Method: "tools/list"}, "2025-11-25")
     firstBody, err := json.Marshal(map[string]any{"tools": allTools[:1], "nextCursor": "next-page"})
     if err != nil { t.Fatal(err) }
     if !observation.ProtocolObservation.responseAccepted(firstToken, &jsonrpc.Response{ID: firstID, Result: firstBody}) {
@@ -133,7 +133,7 @@ func TestREAChannelObservationRequiresAcceptedFinalHTTPToolsListPage(t *testing.
 
     secondID := mustMakeID(t, "tools-list-page-two")
     secondToken := observation.ProtocolObservation.requestWritten(generation,
-        &jsonrpc.Request{ID: secondID, Method: "tools/list", Params: json.RawMessage(`{"cursor":"next-page"}`)}, "")
+        &jsonrpc.Request{ID: secondID, Method: "tools/list", Params: json.RawMessage(`{"cursor":"next-page"}`)}, "2025-11-25")
     secondBody, err := json.Marshal(map[string]any{"tools": allTools[1:]})
     if err != nil { t.Fatal(err) }
     if !observation.ProtocolObservation.responseAccepted(secondToken, &jsonrpc.Response{ID: secondID, Result: secondBody}) {
