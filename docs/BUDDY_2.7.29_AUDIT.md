@@ -9,6 +9,11 @@
 - Previous installed baseline: Buddy 2.7.28, version code 451
 - Previous baseline APK SHA-256: `71349deb01c509314f27f764fd139835f025286b3ad21df235ccd66013d2c8a7`
 - Previous release certificate SHA-256: `b57f1c4999cae26a97c7cc311330786184fea06722de18cb8df2ec4e34656f71`
+- Candidate APK: `Buddy-Control-Center-2.7.29-452.apk`, package `app.buddy.assistant.internal`, versionName `2.7.29`, versionCode `452`.
+- Candidate APK SHA-256: `ee20d62ab3c2dcff27e3cb120e10ffa34b92d24857a2c4649a43e980fca55945` (29,843,449 bytes).
+- Candidate signing certificate SHA-256: `b57f1c4999cae26a97c7cc311330786184fea06722de18cb8df2ec4e34656f71` (matches approved 2.7.28 signer).
+- CI run: `52122474999`; source commit: `847a3ded2ce7738d22c9ba435ea6e0aa29db1cc2`; release artifact ID: `17981895498`.
+- Release APK identity, v2 signature, certificate, embedded Tunnel Client hash and REA archive hash verified by CI. Emulator upgrade/persistence regression is still running.
 - Pinned Tunnel Client source: `openai/tunnel-client` commit `01d67bb4da0d8359b808b4761f8db171ab682cd7` (upstream version 0.0.19).
 - Patched Android ARM64 Tunnel Client SHA-256: `994d542a1c8ed168b59b9b16c9c10f4d732414d9bcc197b355dffd9a43abfd21`.
 - Patched static Linux ARM64 Tunnel Client SHA-256: `b48daf8fb38cffede15b8dc2b68c24713bbcc1a6e9c88848fe1716648afb1774`.
