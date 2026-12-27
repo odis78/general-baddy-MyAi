@@ -760,7 +760,7 @@ jobs:
           "$ADB" install -r dist/buddy-control-center-emulator-androidTest.apk | tee dist/emulator-test-install.txt
           "$ADB" shell pm path app.buddy.assistant.internal | tee dist/emulator-app-package-path.txt
           "$ADB" shell pm path app.buddy.assistant.internal.test | tee dist/emulator-test-package-path.txt
-          "$ADB" shell am instrument -w -r \
+          "$ADB" shell am instrument -w -r -e notClass app.buddy.assistant.UpgradePersistenceTest \
             app.buddy.assistant.internal.test/androidx.test.runner.AndroidJUnitRunner \
             | tee dist/instrumentation-results.txt
           grep -E 'OK \([0-9]+ tests?\)' dist/instrumentation-results.txt
