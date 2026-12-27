@@ -335,8 +335,13 @@ final class RuntimeHealthProbe {
                 || !tools.optBoolean("complete", false) || tools.optBoolean("partial", true)
                 || tools.optBoolean("limited", true) || tools.optInt("retained_count", -1) != expectedTools
                 || !response.optBoolean("accepted", false) || !"tools/call".equals(response.optString("method", ""))
-                || !generation.equals(response.optString("child_generation", ""))) return false;
-        return isRecent(response.optString("accepted_at", ""), DELIVERY_FRESH_MS);
+                || !generation.equals(response.optString("child_generation", ""))
+                || response.optLong("catalog_revision", -1) != details.optLong("catalog_revision", -2)) return false;
+        String acceptedAt = response.optString("accepted_at", "");
+        String toolsObservedAt = tools.optString("observed_at", "");
+        if (!isValidTimestamp(acceptedAt) || !isValidTimestamp(toolsObservedAt) || !isRecent(acceptedAt, DELIVERY_FRESH_MS)) return false;
+        try { return !Instant.parse(acceptedAt).isBefore(Instant.parse(toolsObservedAt)); }
+        catch (Exception ignored) { return false; }
     }
     static boolean isRemoteConnected(File urlFile, int expectedTools) {
         if (expectedTools < 0) return false;
