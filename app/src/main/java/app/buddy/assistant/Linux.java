@@ -81,7 +81,7 @@ final class Linux {
         new File(staging, "root").mkdirs();
         new File(staging, "tmp").mkdirs();
         tgz.delete();
-        if (root.exists() && RuntimeProcessLauncher.hasAnyRunningManagedProcess(c)) {
+        if (RuntimeProcessLauncher.hasAnyRunningManagedProcess(c)) {
             throw new IOException("Managed Tunnel Client process is still alive; preserving the existing Alpine root");
         }
         File backup = null;
