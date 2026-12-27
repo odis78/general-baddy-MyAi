@@ -62,6 +62,9 @@ final class Linux {
             refreshResolverConfig(c, root);
             return;
         }
+        if (RuntimeProcessLauncher.hasAnyRunningManagedProcess(c)) {
+            throw new IOException("Managed or legacy tunnel process is still alive; preserving the existing Alpine root");
+        }
         File tgz = new File(c.getCacheDir(), "alpine.tar.gz");
         download(Mirrors.alpine(c) + ALPINE_PATH, tgz);
         String sum = sha256(tgz);
