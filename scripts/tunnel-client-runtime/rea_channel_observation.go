@@ -144,6 +144,9 @@ func (o *REAChannelObservation) Snapshot(now time.Time) healthstate.ComponentSna
     acceptedAt := copyObservationTime(o.acceptedAt)
     acceptedRevision := o.acceptedRevision
     o.deliveryMu.Unlock()
+    o.ProtocolObservation.mu.Lock()
+    currentRevision := o.ProtocolObservation.catalogRevision
+    o.ProtocolObservation.mu.Unlock()
 
     requiredMethod := "tools/call"
     if details.Transport == string(runtimeconfig.MCPTransportHTTPStreamable) {
@@ -151,7 +154,7 @@ func (o *REAChannelObservation) Snapshot(now time.Time) healthstate.ComponentSna
     }
     accepted := generation != "" && generation == details.ChildGeneration &&
         method == requiredMethod && acceptedAt != nil &&
-        acceptedRevision == details.CatalogRevision &&
+        acceptedRevision == details.CatalogRevision && currentRevision == details.CatalogRevision &&
         details.ToolsList.ObservedAt != nil && !acceptedAt.Before(*details.ToolsList.ObservedAt)
     details.RequestResponse = &healthstate.MCPRequestResponse{
         Accepted: accepted,
