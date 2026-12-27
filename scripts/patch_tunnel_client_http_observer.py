@@ -139,16 +139,34 @@ replace_once(p,
 		_ = c.base.Close()
 	}""",
 """	result := ForwardingWriteResult{StartedAt: time.Now()}
+	var requestID jsonrpc.ID
+	var handle *reaHTTPResponseHandle
+	if request, ok := msg.(*jsonrpc.Request); ok && request != nil && c.httpObservation != nil {
+		requestID = request.ID
+		handle = c.httpObservation.beginHTTPRequest(c.httpGeneration, request, header.Get("Mcp-Protocol-Version"))
+		if handle != nil {
+			c.httpMu.Lock()
+			c.httpHandles[requestID] = handle
+			c.httpMu.Unlock()
+		}
+	}
 	err = c.base.Write(ctxWithHeaders, msg)
 	result.CompletedAt = time.Now()
 	if carrier != nil {
 		result.StatusCode, result.ResponseHeaders = carrier.ResponseStatusAndHeaders()
 	}
 
-	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {
-		_ = c.base.Close()
-		c.clearHTTPHandles()
-		if c.httpObservation != nil { c.httpObservation.closeHTTPTransport(c.httpGeneration) }
+	if err != nil || (result.StatusCode != 0 && (result.StatusCode < http.StatusOK || result.StatusCode >= http.StatusMultipleChoices)) {
+		if handle != nil {
+			c.httpMu.Lock()
+			delete(c.httpHandles, requestID)
+			c.httpMu.Unlock()
+		}
+		if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {
+			_ = c.base.Close()
+			c.clearHTTPHandles()
+			if c.httpObservation != nil { c.httpObservation.closeHTTPTransport(c.httpGeneration) }
+		}
 	}""",
 )
 
