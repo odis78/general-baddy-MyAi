@@ -282,6 +282,58 @@ public class RuntimeHealthProbeTest {
         }
     }
 
+    @Test public void acceptsBuddyMainHttpOnlyWithSameTransportAndAcceptedCompleteCatalog() throws Exception {
+        Instant observedAt = Instant.now().minusSeconds(2);
+        Instant acceptedAt = Instant.now();
+        JSONObject initialize = new JSONObject().put("ok", true).put("identity_complete", true).put("limited", false)
+                .put("server_name", "buddy-phone").put("server_version", BuildInfo.VERSION);
+        JSONObject tools = new JSONObject().put("ok", true).put("complete", true).put("partial", false)
+                .put("limited", false).put("retained_count", 2)
+                .put("tool_names", new JSONArray().put("read_screen").put("tap"))
+                .put("observed_at", observedAt.toString());
+        JSONObject receipt = new JSONObject().put("accepted", true).put("method", "tools/list")
+                .put("transport_epoch", "main-http-epoch-1").put("catalog_revision", 7)
+                .put("accepted_at", acceptedAt.toString());
+        JSONObject details = new JSONObject().put("channel", "main").put("transport", "http-streamable")
+                .put("evidence", "same_transport").put("transport_state", "running")
+                .put("transport_epoch", "main-http-epoch-1").put("catalog_revision", 7)
+                .put("initialize", initialize).put("tools_list", tools).put("request_response", receipt);
+        JSONObject valid = new JSONObject().put("schema_version", 1).put("component", "mcp")
+                .put("status", "ok").put("state", "discovered").put("limited", false).put("details", details);
+        assertTrue(isMcpBodyReady(valid));
+
+        JSONObject wrongEpoch = new JSONObject(valid.toString());
+        wrongEpoch.getJSONObject("details").put("transport_epoch", "new-epoch");
+        assertFalse(isMcpBodyReady(wrongEpoch));
+
+        JSONObject staleCatalog = new JSONObject(valid.toString());
+        staleCatalog.getJSONObject("details").put("catalog_revision", 8);
+        assertFalse(isMcpBodyReady(staleCatalog));
+
+        JSONObject wrongIdentity = new JSONObject(valid.toString());
+        wrongIdentity.getJSONObject("details").getJSONObject("initialize").put("server_name", "other-server");
+        assertFalse(isMcpBodyReady(wrongIdentity));
+
+        JSONObject unaccepted = new JSONObject(valid.toString());
+        unaccepted.getJSONObject("details").getJSONObject("request_response").put("accepted", false);
+        assertFalse(isMcpBodyReady(unaccepted));
+    }
+
+    private boolean isMcpBodyReady(JSONObject body) throws Exception {
+        File dir = Files.createTempDirectory("buddy-main-http-mcp-test").toFile();
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Thread responder = respondOnce(server, body.toString());
+            File url = new File(dir, "health.url");
+            Files.write(url.toPath(), ("http://127.0.0.1:" + server.getLocalPort()).getBytes(StandardCharsets.UTF_8));
+            boolean ready = RuntimeHealthProbe.isMcpDiscovered(url, 0);
+            responder.join(2000);
+            return ready;
+        } finally {
+            new File(dir, "health.url").delete();
+            dir.delete();
+        }
+    }
+
     @Test public void requiresAtLeastOneToolWhenNoExactCountIsRequested() throws Exception {
         File dir = Files.createTempDirectory("buddy-mcp-health-test").toFile();
         String body = "{\"schema_version\":1,\"component\":\"mcp\",\"status\":\"ok\",\"state\":\"discovered\",\"limited\":false,"
@@ -658,11 +710,15 @@ public class RuntimeHealthProbeTest {
     private JSONObject reaHealthSnapshot(int count, boolean accepted, boolean sameGeneration, String acceptedAt) throws Exception {
         String generation = "rea-generation-1";
         JSONObject initialize = new JSONObject().put("ok", true).put("identity_complete", true).put("limited", false);
-        JSONObject tools = new JSONObject().put("ok", true).put("complete", true).put("partial", false).put("limited", false).put("retained_count", count);
+        String toolsObservedAt = Instant.parse(acceptedAt).minusSeconds(1).toString();
+        JSONObject tools = new JSONObject().put("ok", true).put("complete", true).put("partial", false).put("limited", false)
+                .put("retained_count", count).put("observed_at", toolsObservedAt);
         JSONObject response = new JSONObject().put("accepted", accepted).put("method", "tools/call")
-                .put("child_generation", sameGeneration ? generation : "stale-generation").put("accepted_at", acceptedAt);
+                .put("child_generation", sameGeneration ? generation : "stale-generation")
+                .put("catalog_revision", 4).put("accepted_at", acceptedAt);
         JSONObject details = new JSONObject().put("channel", "rea").put("transport", "stdio").put("child_state", "running")
-                .put("child_generation", generation).put("initialize", initialize).put("tools_list", tools).put("request_response", response);
+                .put("child_generation", generation).put("catalog_revision", 4)
+                .put("initialize", initialize).put("tools_list", tools).put("request_response", response);
         JSONObject component = new JSONObject().put("status", "ok").put("state", "ready").put("limited", false).put("details", details);
         return new JSONObject().put("schema_version", 1).put("live", true).put("components", new JSONObject().put("mcp-rea", component));
     }
