@@ -263,13 +263,13 @@ func (c *forwardingConnection) clearHTTPHandles() {
 # explicit Accepted disposition for the exact initialize/tools/list response.
 p = root / "pkg/dispatcher/internal/processor.go"
 replace_once(p,
-"""				accepted := req.Method == "tools/call" && response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusBadRequest && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted
-				recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)""",
-"""				accepted := post.err == nil &&
-					post.deliveryDisposition == controlplane.DeliveryDispositionAccepted &&
-					responseCode >= http.StatusOK && responseCode < http.StatusMultipleChoices &&
-					(req.Method == "initialize" || req.Method == "tools/list" || (req.Method == "tools/call" && response.Error == nil))
-				recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)""")
+"""			accepted := req.Method == "tools/call" && response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusBadRequest && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted
+			recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)""",
+"""			accepted := post.err == nil &&
+				post.deliveryDisposition == controlplane.DeliveryDispositionAccepted &&
+				responseCode >= http.StatusOK && responseCode < http.StatusMultipleChoices &&
+				(req.Method == "initialize" || req.Method == "tools/list" || (req.Method == "tools/call" && response.Error == nil))
+			recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)""")
 
 # Keep the existing stdio observer lifecycle unchanged; HTTP uses request-scoped handles.
 install("rea_http_request_observer_test.go", root / "pkg/mcpclient/rea_http_request_observer_test.go")
