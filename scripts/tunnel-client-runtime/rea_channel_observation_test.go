@@ -112,7 +112,7 @@ func TestREAChannelObservationRequiresAcceptedFinalHTTPToolsListPage(t *testing.
     generation := observation.ProtocolObservation.beginHTTPTransport()
     observedAt := time.Now().UTC()
     observation.ProtocolObservation.mu.Lock()
-    observation.ProtocolObservation.details.Initialize = healthstate.MCPInitialize{OK: true, IdentityComplete: true, ObservedAt: &observedAt}
+    observation.ProtocolObservation.details.Initialize = healthstate.MCPInitialize{OK: true, IdentityComplete: true, ObservedAt: &observedAt, ProtocolVersion: "2025-11-25"}
     observation.ProtocolObservation.mu.Unlock()
 
     allTools := reaHTTPTools(t)
