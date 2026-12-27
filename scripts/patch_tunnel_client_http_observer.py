@@ -81,12 +81,16 @@ replace_once(p,
 		generation:      capture.generation,
 		generationKnown: capture.known,
 	}, nil""",
-"""return &forwardingConnection{
+"""httpGeneration := ""
+	if t.httpObservation != nil {
+		httpGeneration = t.httpObservation.beginHTTPTransport()
+	}
+	return &forwardingConnection{
 		base:            conn,
 		generation:      capture.generation,
 		generationKnown: capture.known,
 		httpObservation: t.httpObservation,
-		httpGeneration:  t.httpGeneration,
+		httpGeneration:  httpGeneration,
 		httpHandles:     make(map[jsonrpc.ID]*reaHTTPResponseHandle),
 	}, nil""")
 replace_once(p,
@@ -106,20 +110,17 @@ replace_once(p,
 }""")
 replace_once(p,
 """func (c *forwardingConnection) Close() error {
-	if c.base == nil {
-		return nil
-	}
-	return c.base.Close()
-}""",
-"""func (c *forwardingConnection) Close() error {
 	if c == nil {
 		return nil
 	}
 	c.clearHTTPHandles()
 	if c.base == nil {
+		if c.httpObservation != nil { c.httpObservation.closeHTTPTransport(c.httpGeneration) }
 		return nil
 	}
-	return c.base.Close()
+	err := c.base.Close()
+	if c.httpObservation != nil { c.httpObservation.closeHTTPTransport(c.httpGeneration) }
+	return err
 }""")
 replace_once(p,
 """	if result.StatusCode != 0 && (result.StatusCode < http.StatusOK || result.StatusCode >= http.StatusMultipleChoices) {
@@ -205,7 +206,6 @@ func ObserveHTTPStreamableForwardingTransport(transport ForwardingTransport, obs
 		return transport
 	}
 	forwarder.httpObservation = observation
-	forwarder.httpGeneration = observation.beginHTTPTransport()
 	return transport
 }
 
