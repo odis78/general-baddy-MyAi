@@ -53,6 +53,17 @@ Correction:
 - Preserve the previous checkout and restore it if publication fails.
 - Add an Alpine ARM64 smoke check for the same normalization operation.
 
+## Historical runtime evidence
+
+The 2026-12-19 JITI diagnostic distinguishes several failures that had previously been grouped together:
+
+- The REA source checkout did not merely suffer transient DNS. Its installed Git database also failed `git fsck` with invalid `HEAD` and tag pointers, an invalid reflog entry, a corrupt index cache-tree pointer and a missing blob. This is direct evidence of local checkout/object-store corruption in addition to intermittent GitHub DNS failures.
+- The Buddy main tunnel process had previously been reported as READY while its MCP catalog was still `tools=not-observed`. Process/health availability was therefore being promoted too early.
+- The DroidMCP process could be present while its live catalog remained `tools=0`; process existence was not sufficient for readiness.
+- The local authenticated Buddy MCP probe independently returned its base catalog, showing that the local Buddy MCP host and the remote tunnel/discovery path must be diagnosed separately.
+
+These findings are why the 2.7.29 work treats Git integrity, process identity, MCP discovery and accepted remote delivery as separate evidence gates.
+
 ### 4. Alpine root replacement safety
 
 The former install path could delete an existing Alpine root before the replacement archive had been downloaded and verified.
