@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/buddy-control-center-2.7.28-evidence-consolidation
+      - fix/buddy-2.7.28-proc-identity
   workflow_dispatch:
 
 permissions:
