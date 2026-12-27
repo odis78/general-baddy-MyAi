@@ -8,6 +8,14 @@ import (
 
 // reaHTTPResponseHandle is scoped to one JSON-RPC request on one forwarding
 // connection. It is never stored as a transport-wide "last request".
+type httpRequestObservation interface {
+    beginHTTPTransport() string
+    protocolVersion() string
+    beginHTTPRequest(string, *jsonrpc.Request, string) *reaHTTPResponseHandle
+    observeHTTPMessage(string, *reaHTTPResponseHandle, jsonrpc.Message)
+    acceptHTTPResponse(*reaHTTPResponseHandle, string, jsonrpc.ID, jsonrpc.ID, bool) bool
+}
+
 type reaHTTPResponseHandle struct {
 	mu        sync.Mutex
 	generation string
@@ -24,6 +32,11 @@ func (o *REAChannelObservation) beginHTTPTransport() string {
 	}
 	generation := o.ProtocolObservation.beginChild()
 	o.ProtocolObservation.childStarted(generation)
+	o.ProtocolObservation.mu.Lock()
+	if generation == o.ProtocolObservation.details.ChildGeneration && o.ProtocolObservation.details.ChildState == "running" {
+		o.ProtocolObservation.details.Evidence = "same_transport"
+	}
+	o.ProtocolObservation.mu.Unlock()
 	return generation
 }
 
@@ -175,7 +188,7 @@ func (o *ProtocolObservation) responseAccepted(token protocolObservationToken, r
 	case "initialize":
 		return o.details.Initialize.OK && !o.details.Initialize.Limited
 	case "tools/list":
-		return o.details.ToolsList.OK && o.details.ToolsList.ObservedAt != nil
+		return o.details.ToolsList.OK && o.details.ToolsList.Complete && !o.details.ToolsList.Partial && !o.details.ToolsList.Limited && o.details.ToolsList.ObservedAt != nil
 	default:
 		return false
 	}
@@ -196,6 +209,9 @@ func (o *REAChannelObservation) RecordAcceptedToken(token protocolObservationTok
 	o.ProtocolObservation.mu.Lock()
 	if !o.ProtocolObservation.tokenMatchesLocked(token) ||
 		!o.ProtocolObservation.details.ToolsList.OK ||
+		!o.ProtocolObservation.details.ToolsList.Complete ||
+		o.ProtocolObservation.details.ToolsList.Partial ||
+		o.ProtocolObservation.details.ToolsList.Limited ||
 		o.ProtocolObservation.details.ToolsList.ObservedAt == nil {
 		o.ProtocolObservation.mu.Unlock()
 		return false
