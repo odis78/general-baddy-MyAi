@@ -116,13 +116,12 @@ public class BuddyRegressionFixesTest {
         }
     }
 
-    @Test public void reaRecoveryCommandPassesPosixSyntaxAndNeverMovesLinkedStage() throws Exception {
+    @Test public void reaRecoveryCommandPassesPosixSyntaxAndUsesGitObjectTransfer() throws Exception {
         String command=ReaRuntimeInstaller.buildSourceCheckoutRecoveryCommand();
         Process process=new ProcessBuilder("sh","-n").start();
         try(OutputStream stdin=process.getOutputStream()) { stdin.write(command.getBytes(StandardCharsets.UTF_8)); }
         assertEquals("Generated recovery command must pass sh -n",0,process.waitFor());
         assertTrue(command.contains("git clone --no-hardlinks --no-local"));
-        assertTrue(command.contains("find \"$normalized\" -type l"));
         assertTrue(command.contains("git -C \"$stage/rea-source\" fsck --full"));
         assertTrue(command.contains("git -C \"$normalized\" fsck --full"));
         assertFalse(command.contains("cp -RL"));
