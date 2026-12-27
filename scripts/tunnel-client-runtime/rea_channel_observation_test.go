@@ -176,6 +176,33 @@ func TestREAChannelObservationInvalidatesOldGeneration(t *testing.T) {
     if observation.Snapshot(time.Now()).Status == healthstate.StatusOK { t.Fatal("old evidence survived restart") }
 }
 
+func TestREAChannelObservationDoesNotAcceptToolsCallBeforeCatalogComplete(t *testing.T) {
+    observation := NewREAChannelObservation(&runtimeconfig.MCPConfig{ChannelBindings: []runtimeconfig.MCPChannelBinding{{
+        Channel: types.Channel("rea"), TransportKind: runtimeconfig.MCPTransportStdio,
+    }}})
+    generation := observation.ProtocolObservation.beginChild()
+    observation.ProtocolObservation.childStarted(generation)
+    observedAt := time.Now().UTC()
+    observation.ProtocolObservation.mu.Lock()
+    observation.ProtocolObservation.details.Initialize = healthstate.MCPInitialize{OK: true, IdentityComplete: true, ObservedAt: &observedAt}
+    observation.ProtocolObservation.details.ToolsList = healthstate.MCPToolsList{OK: true, Complete: false}
+    observation.ProtocolObservation.mu.Unlock()
+
+    if observation.RecordAcceptedResponse(generation, "tools/call", true) {
+        t.Fatal("tools/call before complete discovery was accepted as readiness evidence")
+    }
+    id := mustMakeID(t, "complete-catalog-after-call")
+    token := observation.ProtocolObservation.requestWritten(generation, &jsonrpc.Request{ID: id, Method: "tools/list"}, "")
+    result, err := json.Marshal(map[string]any{"tools": reaHTTPTools(t)})
+    if err != nil { t.Fatal(err) }
+    if !observation.ProtocolObservation.responseAccepted(token, &jsonrpc.Response{ID: id, Result: result}) {
+        t.Fatal("complete catalog was not observed")
+    }
+    if observation.Snapshot(time.Now()).Status == healthstate.StatusOK {
+        t.Fatal("pre-discovery tools/call receipt promoted READY after catalog completion")
+    }
+}
+
 func TestREAChannelObservationInvalidatesAcceptedToolsCallAfterCatalogRefresh(t *testing.T) {
     observation, generation := readyREA(t)
     if !observation.RecordAcceptedResponse(generation, "tools/call", true) {
