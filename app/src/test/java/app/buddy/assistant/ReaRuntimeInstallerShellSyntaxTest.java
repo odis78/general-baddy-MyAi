@@ -58,7 +58,8 @@ public class ReaRuntimeInstallerShellSyntaxTest {
         assertEquals("Generated REA source recovery must be valid POSIX shell", 0, process.waitFor());
         assertTrue(command.contains("while [ \"$attempt\" -le 3 ]"));
         assertTrue(command.contains("git clone --no-hardlinks --no-local"));
-        assertTrue(command.contains("git fsck --full"));
+        assertTrue(command.contains("git -C \"$stage/rea-source\" fsck --full"));
+        assertTrue(command.contains("git -C \"$normalized\" fsck --full"));
         assertTrue(command.contains("remote set-url origin https://github.com/morluto/rea.git"));
         assertTrue(!command.contains("cp -RL"));
     }
