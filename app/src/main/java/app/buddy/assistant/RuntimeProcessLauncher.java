@@ -269,16 +269,11 @@ final class RuntimeProcessLauncher {
             Process process, File binary, File config) throws IOException {
         long deadline = System.currentTimeMillis() + 4000;
         File procRoot = new File("/proc");
-        String expectedBinary = binary.getAbsolutePath();
-        String expectedConfig = config.getAbsolutePath();
         while (System.currentTimeMillis() < deadline && process.isAlive()) {
             File[] entries = procRoot.listFiles();
             if (entries != null) {
                 for (File entry : entries) {
                     if (!entry.isDirectory() || !entry.getName().matches("[0-9]+")) continue;
-                    int pid;
-                    try { pid = Integer.parseInt(entry.getName()); }
-                    catch (NumberFormatException ignored) { continue; }
                     try {
                         ProcessIdentity identity = readProcessIdentity(
                                 entry, binary, config, android.os.Process.myUid());
