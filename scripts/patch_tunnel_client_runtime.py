@@ -271,66 +271,74 @@ install_exact(
 # JSON-RPC response path. Synthetic errors, notifications, acknowledgements,
 # OAuth discovery, and all other channels retain the legacy Responder call.
 processor_path = root / "pkg/dispatcher/internal" / "processor.go"
-replace_once(
-    processor_path,
-    """type responsePostResult struct {
-\ttunnelServiceRequestID types.TunnelServiceRequestID
-\terr                    error
-}
-""",
-    """type responsePostResult struct {
-\ttunnelServiceRequestID types.TunnelServiceRequestID
-\tdeliveryDisposition   controlplane.DeliveryDisposition
-\terr                    error
-}
-""",
+processor_source = processor_path.read_text()
+http_accepted_variant = (
+    'accepted := post.err == nil &&' in processor_source
+    and 'req.Method == "initialize"' in processor_source
+    and 'req.Method == "tools/list"' in processor_source
+    and 'recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)' in processor_source
 )
-replace_once(
-    processor_path,
-    """func (r responsePostResult) errorAttrs() []any {
-""",
-    """// postTunnelResponseWithDisposition is reserved for a validated terminal
-// JSON-RPC response. Its caller is the single real-response path; this method
-// additionally fences the optional protocol to canonical REA JSON-RPC responses.
-func (p *mcpProcessor) postTunnelResponseWithDisposition(ctx context.Context, requestID types.RequestID, response *types.TunnelResponse) responsePostResult {
-\tctx, finishTrace := p.startUploadTrace(ctx, response)
-\tdefer finishTrace()
-\tif response != nil && (response.Channel() == types.Channel("rea") || response.Channel() == types.DefaultChannel) && response.Type() == types.ResponseTypeJSONRPCResponse {
-\t\tif responder, ok := p.tunnelResponder.(controlplane.DeliveryDispositionResponder); ok {
-\t\t\tid, disposition, err := responder.PostResponseWithDisposition(ctx, requestID, response)
-\t\t\tif err != nil {
-\t\t\t\trecordWorkFailure(ctx, err, 0)
-\t\t\t}
-\t\t\treturn responsePostResult{tunnelServiceRequestID: id, deliveryDisposition: disposition, err: err}
-\t\t}
-\t}
-\tid, err := p.tunnelResponder.PostResponse(ctx, requestID, response)
-\tif err != nil {
-\t\trecordWorkFailure(ctx, err, 0)
-\t}
-\treturn responsePostResult{tunnelServiceRequestID: id, err: err}
-}
-
-func (r responsePostResult) errorAttrs() []any {
-""",
-)
-replace_once(
-    processor_path,
-    """\t\ttunnelResponse = withResponseTiming(tunnelResponse, transportKind, startedAt, completedAt)
-
-\t\tpost := p.postTunnelResponse(ttlCtx, cmd.RequestID(), tunnelResponse)
-\t\tif post.err != nil {
-""",
-    """\t\ttunnelResponse = withResponseTiming(tunnelResponse, transportKind, startedAt, completedAt)
-\n
-\t\tpost := p.postTunnelResponseWithDisposition(ttlCtx, cmd.RequestID(), tunnelResponse)
-\t\tif recorder, ok := conn.(interface { RecordAcceptedControlPlaneResponse(string, jsonrpc.ID, jsonrpc.ID, bool) }); ok {
-\t\t\taccepted := req.Method == "tools/call" && response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusBadRequest && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted
-\t\t\trecorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)
-\t\t}
-\t\tif post.err != nil {
-""",
-)
+if not http_accepted_variant:
+    replace_once(
+        processor_path,
+        """type responsePostResult struct {
+    \ttunnelServiceRequestID types.TunnelServiceRequestID
+    \terr                    error
+    }
+    """,
+        """type responsePostResult struct {
+    \ttunnelServiceRequestID types.TunnelServiceRequestID
+    \tdeliveryDisposition   controlplane.DeliveryDisposition
+    \terr                    error
+    }
+    """,
+    )
+    replace_once(
+        processor_path,
+        """func (r responsePostResult) errorAttrs() []any {
+    """,
+        """// postTunnelResponseWithDisposition is reserved for a validated terminal
+    // JSON-RPC response. Its caller is the single real-response path; this method
+    // additionally fences the optional protocol to canonical REA JSON-RPC responses.
+    func (p *mcpProcessor) postTunnelResponseWithDisposition(ctx context.Context, requestID types.RequestID, response *types.TunnelResponse) responsePostResult {
+    \tctx, finishTrace := p.startUploadTrace(ctx, response)
+    \tdefer finishTrace()
+    \tif response != nil && (response.Channel() == types.Channel("rea") || response.Channel() == types.DefaultChannel) && response.Type() == types.ResponseTypeJSONRPCResponse {
+    \t\tif responder, ok := p.tunnelResponder.(controlplane.DeliveryDispositionResponder); ok {
+    \t\t\tid, disposition, err := responder.PostResponseWithDisposition(ctx, requestID, response)
+    \t\t\tif err != nil {
+    \t\t\t\trecordWorkFailure(ctx, err, 0)
+    \t\t\t}
+    \t\t\treturn responsePostResult{tunnelServiceRequestID: id, deliveryDisposition: disposition, err: err}
+    \t\t}
+    \t}
+    \tid, err := p.tunnelResponder.PostResponse(ctx, requestID, response)
+    \tif err != nil {
+    \t\trecordWorkFailure(ctx, err, 0)
+    \t}
+    \treturn responsePostResult{tunnelServiceRequestID: id, err: err}
+    }
+    
+    func (r responsePostResult) errorAttrs() []any {
+    """,
+    )
+    replace_once(
+        processor_path,
+        """\t\ttunnelResponse = withResponseTiming(tunnelResponse, transportKind, startedAt, completedAt)
+    
+    \t\tpost := p.postTunnelResponse(ttlCtx, cmd.RequestID(), tunnelResponse)
+    \t\tif post.err != nil {
+    """,
+        """\t\ttunnelResponse = withResponseTiming(tunnelResponse, transportKind, startedAt, completedAt)
+    \n
+    \t\tpost := p.postTunnelResponseWithDisposition(ttlCtx, cmd.RequestID(), tunnelResponse)
+    \t\tif recorder, ok := conn.(interface { RecordAcceptedControlPlaneResponse(string, jsonrpc.ID, jsonrpc.ID, bool) }); ok {
+    \t\t\taccepted := req.Method == "tools/call" && response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusBadRequest && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted
+    \t\t\trecorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)
+    \t\t}
+    \t\tif post.err != nil {
+    """,
+    )
 install_exact(
     bundle / "dispatcher_delivery_disposition_test.go",
     root / "pkg/dispatcher/internal" / "buddy_delivery_disposition_test.go",
