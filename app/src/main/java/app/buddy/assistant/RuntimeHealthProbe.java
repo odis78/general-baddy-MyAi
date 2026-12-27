@@ -361,6 +361,8 @@ final class RuntimeHealthProbe {
         String mcpReason = "none";
         String childState = "unknown";
         String childGeneration = "unknown";
+        String transportState = "unknown";
+        String transportEpoch = "unknown";
         String evidence = "unknown";
         String initializeState = "not-reported";
         String serverDiscoverState = "not-reported";
@@ -389,6 +391,9 @@ final class RuntimeHealthProbe {
             if (mcpDetails != null) {
                 transport = mcpDetails.optString("transport", "unknown");
                 childState = mcpDetails.optString("child_state", "unknown");
+                transportState = mcpDetails.optString("transport_state", "unknown");
+                String httpEpoch = mcpDetails.optString("transport_epoch", "");
+                if (!httpEpoch.isEmpty()) transportEpoch = httpEpoch.substring(0, Math.min(8, httpEpoch.length()));
                 evidence = mcpDetails.optString("evidence", "unknown");
                 String generation = mcpDetails.optString("child_generation", "");
                 if (!generation.isEmpty()) childGeneration = generation.substring(0, Math.min(8, generation.length()));
@@ -473,6 +478,7 @@ final class RuntimeHealthProbe {
                 + " · mcp=" + mcpStatus + "/" + mcpState
                 + " · mcpReason=" + mcpReason
                 + " · child=" + childState + "/" + childGeneration
+                + " · transportEpoch=" + transportState + "/" + transportEpoch
                 + " · evidence=" + evidence
                 + " · initialize=" + initializeState
                 + " · serverDiscover=" + serverDiscoverState
