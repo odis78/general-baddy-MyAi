@@ -61,7 +61,7 @@ replace_once(p,
     "o.catalogRevision++\n\to.details.RequestResponse = nil\n\treturn true",
 )
 
-# One stable epoch belongs to the cached HTTP transport. Every logical request
+# Each connected HTTP transport instance owns a fresh observation epoch. Every logical request
 # gets its own handle in forwardingConnection, so parallel POST-SSE cannot
 # overwrite a process-wide or transport-wide "last request".
 p = root / "pkg/mcpclient/forwarding_transport_impl.go"
@@ -73,7 +73,6 @@ replace_once(p,
 """type forwardingTransport struct {
 	base mcp.Transport
 	httpObservation httpRequestObservation
-	httpGeneration string
 }""")
 replace_once(p,
 """return &forwardingConnection{
@@ -122,6 +121,15 @@ replace_once(p,
 	if c.httpObservation != nil { c.httpObservation.closeHTTPTransport(c.httpGeneration) }
 	return err
 }""")
+replace_once(p,
+"""	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {
+		_ = c.base.Close()
+	}""",
+"""	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {
+		_ = c.base.Close()
+		if c.httpObservation != nil { c.httpObservation.closeHTTPTransport(c.httpGeneration) }
+	}""",
+)
 replace_once(p,
 """	if result.StatusCode != 0 && (result.StatusCode < http.StatusOK || result.StatusCode >= http.StatusMultipleChoices) {
 		preserved, responseErr := preservedMCPError(msg, carrier)
