@@ -317,6 +317,15 @@ public class RuntimeHealthProbeTest {
         JSONObject unaccepted = new JSONObject(valid.toString());
         unaccepted.getJSONObject("details").getJSONObject("request_response").put("accepted", false);
         assertFalse(isMcpBodyReady(unaccepted));
+
+        JSONObject receiptBeforeCatalog = new JSONObject(valid.toString());
+        receiptBeforeCatalog.getJSONObject("details").getJSONObject("request_response")
+                .put("accepted_at", observedAt.minusSeconds(1).toString());
+        assertFalse(isMcpBodyReady(receiptBeforeCatalog));
+
+        JSONObject partialCatalog = new JSONObject(valid.toString());
+        partialCatalog.getJSONObject("details").getJSONObject("tools_list").put("complete", false);
+        assertFalse(isMcpBodyReady(partialCatalog));
     }
 
     private boolean isMcpBodyReady(JSONObject body) throws Exception {
