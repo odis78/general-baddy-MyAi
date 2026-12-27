@@ -1,7 +1,10 @@
 package mcpclient
 
 import (
+    "context"
     "encoding/json"
+    "net/http"
+    "net/http/httptest"
     "testing"
     "time"
 
