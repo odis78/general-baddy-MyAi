@@ -30,7 +30,6 @@ def install(source: str, destination: Path) -> None:
 
 install("rea_http_request_observer.go", root / "pkg/mcpclient/rea_http_request_observer.go")
 install("main_http_request_observer.go", root / "pkg/mcpclient/main_http_request_observer.go")
-install("main_http_request_observer.go", root / "pkg/mcpclient/main_http_request_observer.go")
 
 # One stable epoch belongs to the cached HTTP transport. Every logical request
 # gets its own handle in forwardingConnection, so parallel POST-SSE cannot
@@ -146,7 +145,7 @@ replace_once(p,
 	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {""",
 """	msg, err := c.base.Read(ctx)
 	if err == nil && msg != nil {
-		c.observeREAHTTPMessage(msg)
+		c.observeHTTPMessage(msg)
 	}
 	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {""")
 
