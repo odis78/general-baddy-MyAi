@@ -91,6 +91,42 @@ func TestMainHTTPObservationRejectsWrongIdentityAndUnacceptedCatalog(t *testing.
     }
 }
 
+func TestMainHTTPObservationInvalidatesReceiptWhenTransportCloses(t *testing.T) {
+    observation := newMainHTTPObservation()
+    firstEpoch := observation.beginHTTPTransport()
+    initialize := map[string]any{
+        "protocolVersion": "2025-11-25",
+        "capabilities": map[string]any{"tools": map[string]any{}},
+        "serverInfo": map[string]any{"name": "buddy-phone", "version": "2.7.29"},
+    }
+    if !deliverMainHTTPObservation(t, observation, "initialize", json.RawMessage("{}"), initialize, true) {
+        t.Fatal("initialize not observed")
+    }
+    tools := map[string]any{"tools": []map[string]any{{"name": "read_screen"}}}
+    if !deliverMainHTTPObservation(t, observation, "tools/list", json.RawMessage("{}"), tools, true) {
+        t.Fatal("tools/list not observed")
+    }
+    if observation.Snapshot(time.Now()).Details.(healthstate.MCPDetails).RequestResponse == nil {
+        t.Fatal("accepted receipt missing before close")
+    }
+
+    observation.closeHTTPTransport(firstEpoch)
+    closed := observation.Snapshot(time.Now()).Details.(healthstate.MCPDetails)
+    if closed.TransportState != "closed" || closed.RequestResponse != nil {
+        t.Fatalf("transport close did not invalidate evidence: %+v", closed)
+    }
+
+    secondEpoch := observation.beginHTTPTransport()
+    if secondEpoch == "" || secondEpoch == firstEpoch {
+        t.Fatalf("new connection reused stale epoch: first=%q second=%q", firstEpoch, secondEpoch)
+    }
+    restarted := observation.Snapshot(time.Now()).Details.(healthstate.MCPDetails)
+    if restarted.TransportState != "running" || restarted.TransportEpoch != secondEpoch ||
+        restarted.RequestResponse != nil || restarted.Initialize.OK || restarted.ToolsList.Complete {
+        t.Fatalf("new transport inherited old discovery evidence: %+v", restarted)
+    }
+}
+
 func TestMainHTTPObservationInvalidatesReceiptOnCatalogRefresh(t *testing.T) {
     observation := newMainHTTPObservation()
     observation.beginHTTPTransport()
