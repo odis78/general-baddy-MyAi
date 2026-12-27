@@ -193,6 +193,7 @@ replace_once(p,
 	}""",
 """	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {
 		_ = c.base.Close()
+		c.clearHTTPHandles()
 		if c.httpObservation != nil { c.httpObservation.closeHTTPTransport(c.httpGeneration) }
 	}""",
 )
