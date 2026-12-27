@@ -31,6 +31,34 @@ def install(source: str, destination: Path) -> None:
 install("rea_http_request_observer.go", root / "pkg/mcpclient/rea_http_request_observer.go")
 install("main_http_request_observer.go", root / "pkg/mcpclient/main_http_request_observer.go")
 
+# Expose a distinct HTTP transport epoch and bind receipts to the current catalog revision.
+p = root / "pkg/mcpclient/protocol_observation.go"
+replace_once(p,
+    "details.ToolsList.ObservedAt = copyObservationTime(details.ToolsList.ObservedAt)\n\tsnapshot := healthstate.ComponentSnapshot{",
+    """details.ToolsList.ObservedAt = copyObservationTime(details.ToolsList.ObservedAt)
+\tdetails.CatalogRevision = o.catalogRevision
+\tif details.RequestResponse != nil {
+\t\treceipt := *details.RequestResponse
+\t\treceipt.AcceptedAt = copyObservationTime(receipt.AcceptedAt)
+\t\tdetails.RequestResponse = &receipt
+\t}
+\tif details.Transport == string(runtimeconfig.MCPTransportHTTPStreamable) {
+\t\tdetails.TransportState = details.ChildState
+\t\tdetails.TransportEpoch = details.ChildGeneration
+\t\tdetails.ChildState = ""
+\t\tdetails.ChildGeneration = ""
+\t}
+\tsnapshot := healthstate.ComponentSnapshot{""",
+)
+replace_once(p,
+    "o.details.ToolsList = healthstate.MCPToolsList{}\n\to.catalogActive = false",
+    "o.details.ToolsList = healthstate.MCPToolsList{}\n\to.details.RequestResponse = nil\n\to.catalogActive = false",
+)
+replace_once(p,
+    "o.catalogRevision++\n\treturn true",
+    "o.catalogRevision++\n\to.details.RequestResponse = nil\n\treturn true",
+)
+
 # One stable epoch belongs to the cached HTTP transport. Every logical request
 # gets its own handle in forwardingConnection, so parallel POST-SSE cannot
 # overwrite a process-wide or transport-wide "last request".
