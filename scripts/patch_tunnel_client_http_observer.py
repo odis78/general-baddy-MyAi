@@ -42,7 +42,7 @@ replace_once(p,
 \t\treceipt.AcceptedAt = copyObservationTime(receipt.AcceptedAt)
 \t\tdetails.RequestResponse = &receipt
 \t}
-\tif details.Transport == string(runtimeconfig.MCPTransportHTTPStreamable) {
+\tif details.Channel == "main" && details.Transport == string(runtimeconfig.MCPTransportHTTPStreamable) {
 \t\tdetails.TransportState = details.ChildState
 \t\tdetails.TransportEpoch = details.ChildGeneration
 \t\tdetails.ChildState = ""
