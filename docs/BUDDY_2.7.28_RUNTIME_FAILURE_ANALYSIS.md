@@ -1517,3 +1517,22 @@ The current `JitiRuntimeControllerDefaultsTest` has only one test for fresh-inst
 7. Run pinned Go tests/race tests and Android targeted tests. Only then proceed to physical-device validation.
 
 **Audit conclusion:** current tests protect the important stdio and fail-closed HTTP behavior, but they do not yet test the proposed HTTP receipt protocol. The highest-risk missing proof is not simple HTTP parsing: it is that an exact discovery response, from the current endpoint/catalog generation, was itself accepted by the Control Plane. The dispatcher has a suitable narrow confirmation seam, but no current test connects that seam to MCP health and Android readiness. No source, tests, patcher, Tunnel Client checkout, APK, device state, key or runtime configuration was changed in this pass. No tests were run.
+
+
+## Confirmed 2.7.28 process-identity conflict (2026-12-27)
+
+The 2.7.28 Tunnel Client runtime calls `hardenProcess()` before starting its services. On Linux/Android, `dumpable_linux.go` sets `PR_SET_DUMPABLE=0`. The Android owner still used `/proc/<pid>/exe` in initial process discovery, orphan adoption and ongoing identity checks. That procfs symlink is ptrace-protected and becomes inaccessible to the same-UID parent under this setting. The owner can therefore fail to record or re-verify the shared Tunnel Client process.
+
+A local Linux reproduction confirmed the access split for a same-UID parent: `/proc/<pid>/exe` and `environ` returned EACCES, while `cmdline`, `status` and `stat` remained readable.
+
+This is a shared-runtime conflict, not a Bridge- or DroidMCP-specific payload defect: Buddy Tunnel, REA Bridge and DroidMCP all launch the same pinned Tunnel Client binary. It is the first concrete 2.7.28 cross-component regression identified in this audit.
+
+Corrective branch: `fix/buddy-2.7.28-proc-identity`.
+
+- Retain `PR_SET_DUMPABLE=0` and the rest of the 2.7.28 security/readiness work.
+- Validate the exact `argv[0]`, `run --config <profile>`, UID and kernel start time.
+- Store the canonical path of the checksum-verified pinned binary as the executable identity instead of dereferencing `/proc/<pid>/exe`.
+- Use the same verifier for initial launch, orphan adoption and subsequent controller checks.
+- Add positive and negative regression tests for the procfs-restricted case.
+
+CI and physical-device validation are pending. This correction does not change the Bridge READY prerequisite for DroidMCP, retry policy, tunnel IDs, credentials, profile paths, package identity or signing identity.
