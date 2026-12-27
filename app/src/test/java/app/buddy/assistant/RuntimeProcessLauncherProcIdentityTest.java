@@ -63,6 +63,61 @@ public final class RuntimeProcessLauncherProcIdentityTest {
     }
 
     @Test
+    public void liveSupervisorPidOrIdentityMarkerPreventsRootReplacement() throws Exception {
+        Path root = Files.createTempDirectory("buddy-live-supervisor-marker");
+        try {
+            File runtimeDir = root.resolve("runtime/bridge-tunnel").toFile();
+            File procRoot = root.resolve("proc").toFile();
+            assertTrue(runtimeDir.mkdirs());
+            assertTrue(procRoot.mkdirs());
+
+            Files.write(new File(runtimeDir, "buddy-supervisor.pid").toPath(),
+                    "4244\n".getBytes(StandardCharsets.UTF_8));
+            assertTrue(new File(procRoot, "4244").mkdirs());
+            assertTrue(RuntimeProcessLauncher.hasLiveSupervisorMarker(runtimeDir, procRoot));
+
+            Files.delete(new File(runtimeDir, "buddy-supervisor.pid").toPath());
+            Files.write(new File(runtimeDir, "buddy-supervisor.identity").toPath(),
+                    "4245\n987656\n/pinned/tunnel-client\n/profile.yaml\n"
+                            .getBytes(StandardCharsets.UTF_8));
+            assertTrue(new File(procRoot, "4245").mkdirs());
+            assertTrue(RuntimeProcessLauncher.hasLiveSupervisorMarker(runtimeDir, procRoot));
+
+            new File(procRoot, "4244").delete();
+            new File(procRoot, "4245").delete();
+            assertFalse(RuntimeProcessLauncher.hasLiveSupervisorMarker(runtimeDir, procRoot));
+        } finally {
+            try (Stream<Path> paths = Files.walk(root)) {
+                paths.sorted(Comparator.reverseOrder()).forEach(path -> {
+                    try { Files.deleteIfExists(path); }
+                    catch (Exception error) { throw new RuntimeException(error); }
+                });
+            }
+        }
+    }
+
+    @Test
+    public void unreadableSupervisorIdentityFailsClosedForRootReplacement() throws Exception {
+        Path root = Files.createTempDirectory("buddy-unreadable-supervisor-marker");
+        try {
+            File runtimeDir = root.resolve("runtime/droidmcp-tunnel").toFile();
+            File procRoot = root.resolve("proc").toFile();
+            assertTrue(runtimeDir.mkdirs());
+            assertTrue(procRoot.mkdirs());
+            Files.write(new File(runtimeDir, "buddy-supervisor.identity").toPath(),
+                    "not-a-pid\n".getBytes(StandardCharsets.UTF_8));
+            assertTrue(RuntimeProcessLauncher.hasLiveSupervisorMarker(runtimeDir, procRoot));
+        } finally {
+            try (Stream<Path> paths = Files.walk(root)) {
+                paths.sorted(Comparator.reverseOrder()).forEach(path -> {
+                    try { Files.deleteIfExists(path); }
+                    catch (Exception error) { throw new RuntimeException(error); }
+                });
+            }
+        }
+    }
+
+    @Test
     public void rejectsWrongUidAndWrongConfigEvenWhenProcExeIsUnavailable() throws Exception {
         Path root = Files.createTempDirectory("buddy-proc-identity-reject");
         try {
