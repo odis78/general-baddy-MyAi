@@ -176,7 +176,7 @@ func (o *ProtocolObservation) responseAccepted(token protocolObservationToken, r
 	case "initialize":
 		return o.details.Initialize.OK && !o.details.Initialize.Limited
 	case "tools/list":
-		return o.details.ToolsList.OK && o.details.ToolsList.Complete && !o.details.ToolsList.Partial && !o.details.ToolsList.Limited && o.details.ToolsList.ObservedAt != nil
+		return o.details.ToolsList.OK && !o.details.ToolsList.Limited && o.details.ToolsList.ObservedAt != nil
 	default:
 		return false
 	}
