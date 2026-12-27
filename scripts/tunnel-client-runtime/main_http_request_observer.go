@@ -19,6 +19,11 @@ func (o *ProtocolObservation) beginHTTPTransport() string {
     return generation
 }
 
+func (o *ProtocolObservation) closeHTTPTransport(generation string) {
+    if o == nil || generation == "" { return }
+    o.childClosed(generation, "http_transport_closed")
+}
+
 func (o *ProtocolObservation) protocolVersion() string {
     if o == nil { return "" }
     o.mu.Lock()
