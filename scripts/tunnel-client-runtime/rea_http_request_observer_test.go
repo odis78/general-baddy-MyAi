@@ -165,6 +165,13 @@ func TestREAHTTPObserverUsesSDK17AndConfirmsInitializeAndToolsListAfterDelivery(
 		details.RequestResponse.CatalogRevision != details.CatalogRevision {
 		t.Fatalf("HTTP transport receipt is not correlated: %+v", details)
 	}
+	if err := conn.Close(); err != nil { t.Fatal(err) }
+	closed := observation.Snapshot(time.Now())
+	closedDetails := closed.Details.(healthstate.MCPDetails)
+	if closed.State != "closed" || closedDetails.TransportState != "closed" ||
+		(closedDetails.RequestResponse != nil && closedDetails.RequestResponse.Accepted) {
+		t.Fatalf("closed HTTP transport retained READY evidence: %+v", closedDetails)
+	}
 }
 
 func TestREAHTTPObserverKeepsParallelPOSTSSERequestHandlesIndependent(t *testing.T) {
