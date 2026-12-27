@@ -147,8 +147,8 @@ final class Linux {
         }
         if (unique.isEmpty()) return null;
         StringBuilder result = new StringBuilder();
-        for (String address : unique) result.append("nameserver ").append(address).append('\\n');
-        return result.append("options timeout:2 attempts:2\\n").toString();
+        for (String address : unique) result.append("nameserver ").append(address).append('\n');
+        return result.append("options timeout:2 attempts:2\n").toString();
     }
 
     /** The proot command line for running {@code cmd} inside Alpine. */
