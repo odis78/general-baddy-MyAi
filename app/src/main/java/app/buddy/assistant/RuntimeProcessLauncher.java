@@ -486,7 +486,11 @@ final class RuntimeProcessLauncher {
      * to preserve the existing root, even if its identity needs later repair.
      */
     static boolean hasAnyRunningManagedProcess(Context context) {
-        if (context == null || LegacyRuntimeConflictDetector.hasLegacyReaConflict()) return true;
+        if (context == null
+                || LegacyRuntimeConflictDetector.hasLegacyReaConflict()
+                || LegacyRuntimeConflictDetector.hasLegacyBridgeConflict()
+                || LegacyRuntimeConflictDetector.hasLegacyDroidMcpConflict()
+                || LegacyRuntimeConflictDetector.hasLegacyBuddyConflict()) return true;
         Context app = context.getApplicationContext();
         File procRoot = new File("/proc");
         String[] runtimePaths = {
