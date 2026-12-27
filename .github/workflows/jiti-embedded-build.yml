@@ -219,7 +219,7 @@ jobs:
           readelf -h dist/tunnel-client-runtime | grep -E 'Class:.*ELF64|Machine:.*AArch64'
           ! readelf -l dist/tunnel-client-runtime | grep -q INTERP
           sha256sum dist/tunnel-client-runtime
-          echo 'e1c6fd1310191e2ed68f85b1eccd4c145d6fe9f7c91f686014aeab8f463cd6b3  dist/tunnel-client-runtime' | sha256sum --check
+          echo 'b48daf8fb38cffede15b8dc2b68c24713bbcc1a6e9c88848fe1716648afb1774  dist/tunnel-client-runtime' | sha256sum --check
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: tunnel-client-0.0.19-arm64
@@ -274,7 +274,7 @@ jobs:
           grep -E 'Shared library: \[libc\.so\]' dist/android-elf-dynamic.txt
           test -x dist/tunnel-client-android-arm64
           sha256sum dist/tunnel-client-android-arm64
-          echo '8cf44c86dcb61e30e6e29d2c7923300292593dff56e3a3ecd9c7403b7cfc7e06  dist/tunnel-client-android-arm64' | sha256sum --check
+          echo '994d542a1c8ed168b59b9b16c9c10f4d732414d9bcc197b355dffd9a43abfd21  dist/tunnel-client-android-arm64' | sha256sum --check
           cp dist/tunnel-client-android-arm64 dist/tunnel-client-runtime
           chmod 755 dist/tunnel-client-runtime
           echo 'ANDROID_CGO_RUNTIME=ELF_AND_SHA256_VERIFIED'
