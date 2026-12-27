@@ -295,7 +295,7 @@ replace_once(
 func (p *mcpProcessor) postTunnelResponseWithDisposition(ctx context.Context, requestID types.RequestID, response *types.TunnelResponse) responsePostResult {
 \tctx, finishTrace := p.startUploadTrace(ctx, response)
 \tdefer finishTrace()
-\tif response != nil && response.Channel() == types.Channel("rea") && response.Type() == types.ResponseTypeJSONRPCResponse {
+\tif response != nil && (response.Channel() == types.Channel("rea") || response.Channel() == types.DefaultChannel) && response.Type() == types.ResponseTypeJSONRPCResponse {
 \t\tif responder, ok := p.tunnelResponder.(controlplane.DeliveryDispositionResponder); ok {
 \t\t\tid, disposition, err := responder.PostResponseWithDisposition(ctx, requestID, response)
 \t\t\tif err != nil {
@@ -324,11 +324,9 @@ replace_once(
     """\t\ttunnelResponse = withResponseTiming(tunnelResponse, transportKind, startedAt, completedAt)
 \n
 \t\tpost := p.postTunnelResponseWithDisposition(ttlCtx, cmd.RequestID(), tunnelResponse)
-\t\tif channel == types.Channel("rea") {
-\t\t\tif recorder, ok := conn.(interface { RecordAcceptedControlPlaneResponse(string, jsonrpc.ID, jsonrpc.ID, bool) }); ok {
-\t\t\t\taccepted := req.Method == "tools/call" && response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusBadRequest && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted
-\t\t\t\trecorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)
-\t\t\t}
+\t\tif recorder, ok := conn.(interface { RecordAcceptedControlPlaneResponse(string, jsonrpc.ID, jsonrpc.ID, bool) }); ok {
+\t\t\taccepted := req.Method == "tools/call" && response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusBadRequest && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted
+\t\t\trecorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)
 \t\t}
 \t\tif post.err != nil {
 """,
