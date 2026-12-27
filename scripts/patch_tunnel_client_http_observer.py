@@ -85,7 +85,7 @@ replace_once(p,
 	if c == nil {
 		return nil
 	}
-	c.clearREAHandles()
+	c.clearHTTPHandles()
 	if c.base == nil {
 		return nil
 	}
@@ -118,20 +118,20 @@ replace_once(p,
 
 	if err == nil && result.PreservedError == nil &&
 		(result.StatusCode == 0 || result.StatusCode >= http.StatusOK && result.StatusCode < http.StatusMultipleChoices) &&
-		c.reaObservation != nil {
+		c.httpObservation != nil {
 		if request, ok := msg.(*jsonrpc.Request); ok {
 			protocolVersion := ""
 			if header != nil {
 				protocolVersion = header.Get("Mcp-Protocol-Version")
 			}
-			handle := c.reaObservation.beginHTTPRequest(c.reaGeneration, request, protocolVersion)
+			handle := c.httpObservation.beginHTTPRequest(c.httpGeneration, request, protocolVersion)
 			if handle != nil {
-				c.reaMu.Lock()
-				if c.reaHandles == nil {
-					c.reaHandles = make(map[jsonrpc.ID]*reaHTTPResponseHandle)
+				c.httpMu.Lock()
+				if c.httpHandles == nil {
+					c.httpHandles = make(map[jsonrpc.ID]*reaHTTPResponseHandle)
 				}
-				c.reaHandles[request.ID] = handle
-				c.reaMu.Unlock()
+				c.httpHandles[request.ID] = handle
+				c.httpMu.Unlock()
 			}
 		}
 	}
@@ -139,6 +139,9 @@ replace_once(p,
 }""")
 replace_once(p,
 """	msg, err := c.base.Read(ctx)
+	if err == nil && msg != nil {
+		c.observeHTTPMessage(msg)
+	}
 	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {""",
 """	msg, err := c.base.Read(ctx)
 	if err == nil && msg != nil {
