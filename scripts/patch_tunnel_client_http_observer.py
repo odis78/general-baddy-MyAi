@@ -186,6 +186,16 @@ replace_once(p,
 	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {""")
 
 
+replace_once(p,
+"""	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {
+		_ = c.base.Close()
+	}""",
+"""	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {
+		_ = c.base.Close()
+		if c.httpObservation != nil { c.httpObservation.closeHTTPTransport(c.httpGeneration) }
+	}""",
+)
+
 # Attach the same request-scoped observer to the stateless Buddy main HTTP MCP endpoint.
 p = root / "pkg/dispatcher/fxmodule.go"
 replace_once(p,
