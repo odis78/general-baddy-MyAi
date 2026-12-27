@@ -167,15 +167,35 @@ replace_once(p,
 }""")
 replace_once(p,
 """	msg, err := c.base.Read(ctx)
-	if err == nil && msg != nil {
-		c.observeHTTPMessage(msg)
-	}
 	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {""",
 """	msg, err := c.base.Read(ctx)
 	if err == nil && msg != nil {
 		c.observeHTTPMessage(msg)
 	}
 	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {""")
+"""	msg, err := c.base.Read(ctx)
+	if err == nil && msg != nil {
+		c.observeHTTPMessage(msg)
+	}
+	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {""")
+
+
+# Attach the same request-scoped observer to the stateless Buddy main HTTP MCP endpoint.
+p = root / "pkg/dispatcher/fxmodule.go"
+replace_once(p,
+"""			} else if canonical == types.ChannelHarpoon {
+				transport = mcpclient.NewSerializedForwardingTransport(transport)
+			}""",
+"""			} else if canonical == types.DefaultChannel && p.ProtocolObservation != nil &&
+				(binding.TransportKind == runtimeconfig.MCPTransportHTTPStreamable || binding.TransportKind == "") {
+				transport = mcpclient.ObserveHTTPStreamableForwardingTransport(transport, p.ProtocolObservation)
+			} else if canonical == types.Channel("rea") && p.REAObservation != nil &&
+				(binding.TransportKind == runtimeconfig.MCPTransportHTTPStreamable || binding.TransportKind == "") {
+				transport = mcpclient.ObserveHTTPStreamableForwardingTransport(transport, p.REAObservation)
+			} else if canonical == types.ChannelHarpoon {
+				transport = mcpclient.NewSerializedForwardingTransport(transport)
+			}""",
+)
 
 # Bind request-scoped observers to the configured main and REA HTTP Streamable transports.
 p = root / "pkg/mcpclient/rea_http_request_observer.go"
