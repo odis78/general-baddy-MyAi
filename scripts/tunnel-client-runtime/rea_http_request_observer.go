@@ -106,29 +106,6 @@ func (o *REAChannelObservation) observeHTTPMessage(generation string, handle *re
 	handle.response = &copy
 }
 
-func (o *REAChannelObservation) clearAcceptedResponseForGeneration(generation string) {
-	if o == nil || o.ProtocolObservation == nil || generation == "" {
-		return
-	}
-	o.ProtocolObservation.mu.Lock()
-	current := generation == o.ProtocolObservation.details.ChildGeneration && o.ProtocolObservation.details.ChildState == "running"
-	o.ProtocolObservation.mu.Unlock()
-	if current {
-		o.clearAcceptedResponse()
-	}
-}
-
-func (o *REAChannelObservation) clearAcceptedResponse() {
-	if o == nil {
-		return
-	}
-	o.deliveryMu.Lock()
-	o.acceptedGeneration = ""
-	o.acceptedMethod = ""
-	o.acceptedAt = nil
-	o.deliveryMu.Unlock()
-}
-
 // acceptHTTPResponse publishes protocol evidence only after the exact terminal
 // response has been accepted by the Control Plane. A failed, cancelled,
 // incomplete, or mismatched request can never produce a receipt.
