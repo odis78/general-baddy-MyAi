@@ -6,6 +6,7 @@ import (
     "time"
 
     "github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
     "github.com/openai/tunnel-client/pkg/healthstate"
     "github.com/openai/tunnel-client/pkg/runtimeconfig"
     "github.com/openai/tunnel-client/pkg/types"
@@ -29,6 +30,75 @@ func deliverMainHTTPObservation(t *testing.T, observation *ProtocolObservation, 
     response := &jsonrpc.Response{ID: id, Result: payload}
     observation.observeHTTPMessage(observation.details.ChildGeneration, handle, response)
     return observation.acceptHTTPResponse(handle, method, id, id, accepted)
+}
+
+func TestMainHTTPObserverUsesSDKAndAcceptedControlPlaneReceipt(t *testing.T) {
+    server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        if r.Method == http.MethodGet { w.WriteHeader(http.StatusMethodNotAllowed); return }
+        if r.Method == http.MethodDelete { w.WriteHeader(http.StatusNoContent); return }
+        method, id, err := readREAHTTPRequest(r)
+        if err != nil { http.Error(w, err.Error(), http.StatusBadRequest); return }
+        switch method {
+        case "initialize":
+            writeREAHTTPJSON(w, id, map[string]any{
+                "protocolVersion": "2025-11-25",
+                "capabilities": map[string]any{"tools": map[string]any{}},
+                "serverInfo": map[string]any{"name": "buddy-phone", "version": "2.7.29"},
+            })
+        case "tools/list":
+            writeREAHTTPJSON(w, id, map[string]any{"tools": reaHTTPTools(t)})
+        default:
+            http.Error(w, "unexpected method", http.StatusBadRequest)
+        }
+    }))
+    defer server.Close()
+
+    observation := newMainHTTPObservation()
+    base := NewForwardingTransport(&mcp.StreamableClientTransport{Endpoint: server.URL, HTTPClient: server.Client()})
+    transport := ObserveHTTPStreamableForwardingTransport(base, observation)
+    conn, err := transport.Connect(context.Background())
+    if err != nil { t.Fatal(err) }
+    defer conn.Close()
+
+    initializeID := reaHTTPTestID(t, "buddy-main-initialize")
+    initializeRequest := &jsonrpc.Request{ID: initializeID, Method: "initialize", Params: json.RawMessage(`{
+        "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"buddy-main-test","version":"1"}
+    }`)}
+    if _, err := conn.Write(context.Background(), nil, initializeRequest); err != nil { t.Fatal(err) }
+    ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+    defer cancel()
+    initializeMessage, err := conn.Read(ctx)
+    if err != nil { t.Fatal(err) }
+    initializeResponse, ok := initializeMessage.(*jsonrpc.Response)
+    if !ok || initializeResponse.ID != initializeID { t.Fatalf("initialize response=%#v", initializeMessage) }
+    conn.(interface { RecordAcceptedControlPlaneResponse(string, jsonrpc.ID, jsonrpc.ID, bool) }).
+        RecordAcceptedControlPlaneResponse("initialize", initializeID, initializeResponse.ID, true)
+
+    listID := reaHTTPTestID(t, "buddy-main-tools-list")
+    if _, err := conn.Write(context.Background(), nil, &jsonrpc.Request{ID: listID, Method: "tools/list", Params: json.RawMessage("{}")}); err != nil {
+        t.Fatal(err)
+    }
+    listMessage, err := conn.Read(ctx)
+    if err != nil { t.Fatal(err) }
+    listResponse, ok := listMessage.(*jsonrpc.Response)
+    if !ok || listResponse.ID != listID { t.Fatalf("tools/list response=%#v", listMessage) }
+    if observation.Snapshot(time.Now()).State == "discovered" {
+        t.Fatal("tools/list became discovery evidence before Control Plane accepted it")
+    }
+    conn.(interface { RecordAcceptedControlPlaneResponse(string, jsonrpc.ID, jsonrpc.ID, bool) }).
+        RecordAcceptedControlPlaneResponse("tools/list", listID, listResponse.ID, true)
+
+    snapshot := observation.Snapshot(time.Now())
+    details := snapshot.Details.(healthstate.MCPDetails)
+    if snapshot.State != "discovered" || !details.Initialize.OK || !details.ToolsList.Complete {
+        t.Fatalf("main HTTP discovery failed: state=%q details=%+v", snapshot.State, details)
+    }
+    if details.TransportState != "running" || details.TransportEpoch == "" ||
+        details.RequestResponse == nil || !details.RequestResponse.Accepted ||
+        details.RequestResponse.TransportEpoch != details.TransportEpoch ||
+        details.RequestResponse.CatalogRevision != details.CatalogRevision {
+        t.Fatalf("main HTTP receipt not correlated: %+v", details)
+    }
 }
 
 func TestMainHTTPObservationRequiresAcceptedBuddyInitializeAndCompleteToolsList(t *testing.T) {
