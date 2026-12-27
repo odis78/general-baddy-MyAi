@@ -10,6 +10,7 @@ import (
 // connection. It is never stored as a transport-wide "last request".
 type httpRequestObservation interface {
     beginHTTPTransport() string
+    closeHTTPTransport(string)
     protocolVersion() string
     beginHTTPRequest(string, *jsonrpc.Request, string) *reaHTTPResponseHandle
     observeHTTPMessage(string, *reaHTTPResponseHandle, jsonrpc.Message)
@@ -38,6 +39,12 @@ func (o *REAChannelObservation) beginHTTPTransport() string {
 	}
 	o.ProtocolObservation.mu.Unlock()
 	return generation
+}
+
+func (o *REAChannelObservation) closeHTTPTransport(generation string) {
+    if o == nil || o.ProtocolObservation == nil || generation == "" { return }
+    o.ProtocolObservation.childClosed(generation, "http_transport_closed")
+    o.clearAcceptedResponse()
 }
 
 func (o *REAChannelObservation) protocolVersion() string {
