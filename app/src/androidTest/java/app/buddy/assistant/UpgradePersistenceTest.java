@@ -3,6 +3,7 @@ package app.buddy.assistant;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -33,6 +34,9 @@ public final class UpgradePersistenceTest {
             assertFalse("Refusing to overwrite an existing CI Keystore marker", Secrets.has(context, SECRET_NAME));
             assertEquals(true, preferences.edit().putString(PREF_MARKER, PREF_VALUE).commit());
             Secrets.put(context, SECRET_NAME, SECRET_VALUE);
+            assertTrue("Encrypted secret did not flush to disk",
+                    context.getSharedPreferences("secrets", Context.MODE_PRIVATE).edit()
+                            .putString("ci_upgrade_flush", "1").commit());
             assertEquals(PREF_VALUE, preferences.getString(PREF_MARKER, null));
             assertEquals(SECRET_VALUE, Secrets.get(context, SECRET_NAME));
             assertNotNull("Android Keystore marker was not created", Secrets.get(context, SECRET_NAME));
@@ -50,5 +54,7 @@ public final class UpgradePersistenceTest {
 
         preferences.edit().clear().commit();
         Secrets.remove(context, SECRET_NAME);
+        context.getSharedPreferences("secrets", Context.MODE_PRIVATE).edit()
+                .remove("ci_upgrade_flush").commit();
     }
 }
