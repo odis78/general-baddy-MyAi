@@ -98,40 +98,6 @@ func (o *REAChannelObservation) RecordAcceptedResponse(generation, method string
     return true
 }
 
-// RecordAcceptedToken binds an HTTP tools/list receipt to the exact discovery
-// epoch and completed catalog revision. An accepted first page is not READY.
-func (o *REAChannelObservation) RecordAcceptedToken(token protocolObservationToken, accepted bool) bool {
-    if o == nil || o.ProtocolObservation == nil || token.method != "tools/list" {
-        if o != nil { o.clearAcceptedResponse() }
-        return false
-    }
-    if !accepted {
-        o.clearAcceptedResponse()
-        return false
-    }
-
-    o.ProtocolObservation.mu.Lock()
-    if !o.ProtocolObservation.tokenMatchesLocked(token) ||
-        !o.ProtocolObservation.details.ToolsList.OK ||
-        !o.ProtocolObservation.details.ToolsList.Complete ||
-        o.ProtocolObservation.details.ToolsList.Partial ||
-        o.ProtocolObservation.details.ToolsList.Limited ||
-        o.ProtocolObservation.details.ToolsList.ObservedAt == nil {
-        o.ProtocolObservation.mu.Unlock()
-        o.clearAcceptedResponse()
-        return false
-    }
-    at := o.ProtocolObservation.now().UTC()
-    o.deliveryMu.Lock()
-    o.acceptedGeneration = token.generation
-    o.acceptedMethod = token.method
-    o.acceptedAt = &at
-    o.acceptedRevision = token.revision
-    o.deliveryMu.Unlock()
-    o.ProtocolObservation.mu.Unlock()
-    return true
-}
-
 func (o *REAChannelObservation) clearAcceptedResponseForGeneration(generation string) {
     if o == nil || o.ProtocolObservation == nil || generation == "" {
         return
