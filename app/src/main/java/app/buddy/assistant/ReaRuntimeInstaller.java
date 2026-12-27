@@ -355,7 +355,7 @@ final class ReaRuntimeInstaller {
         }
     }
 
-    /** Copies the pinned Git checkout through PRoot's link2symlink layer without moving linked pack files. */
+    /** Recreates the pinned Git checkout through Git transport to avoid PRoot link2symlink copy corruption. */
     static String buildSourceCheckoutRecoveryCommand() {
         return "set -eu; "
                 + "stage=\"$(mktemp -d /root/.buddy-rea-source-stage.XXXXXX)\"; "
@@ -364,17 +364,20 @@ final class ReaRuntimeInstaller {
                 + "if [ \"$rc\" -ne 0 ]; then printf 'REA_SOURCE_RECOVERY_FAILED stage=%s exit=%s\\n' \"$stage_name\" \"$rc\"; fi; "
                 + "if [ \"$preserve_stage\" -eq 0 ]; then rm -rf \"$stage\" || true; fi; exit \"$rc\"; }; "
                 + "trap cleanup_source_stage EXIT; "
-                + "stage_name=clone; "
-                + "git clone --depth 1 --branch rea-agents-6.5.0 https://github.com/morluto/rea.git \"$stage/rea-source\" "
-                + "> /tmp/buddy-rea-source-recovery.log 2>&1 || { tail -n 40 /tmp/buddy-rea-source-recovery.log; exit 1; }; "
+                + "stage_name=clone; attempt=1; cloned=0; clone_rc=1; : > /tmp/buddy-rea-source-recovery.log; "
+                + "while [ \"$attempt\" -le 3 ]; do rm -rf \"$stage/rea-source\" || true; "
+                + "if git clone --depth 1 --branch rea-agents-6.5.0 https://github.com/morluto/rea.git \"$stage/rea-source\" >> /tmp/buddy-rea-source-recovery.log 2>&1; then cloned=1; break; else clone_rc=$?; fi; "
+                + "if [ \"$attempt\" -lt 3 ]; then sleep $((attempt * 2)); fi; attempt=$((attempt + 1)); done; "
+                + "if [ \"$cloned\" -ne 1 ]; then tail -n 40 /tmp/buddy-rea-source-recovery.log; exit \"$clone_rc\"; fi; "
                 + "stage_name=verify_staged_commit; "
                 + "test \"$(git -C \"$stage/rea-source\" rev-parse HEAD)\" = \"" + REA_SOURCE_COMMIT + "\"; "
                 + "stage_name=fsck_staged; "
                 + "git -C \"$stage/rea-source\" fsck --full >/tmp/buddy-rea-source-staged-fsck.log 2>&1 "
                 + "|| { tail -n 40 /tmp/buddy-rea-source-staged-fsck.log; exit 1; }; "
-                + "stage_name=normalize_copy; mkdir \"$normalized\"; "
-                + "cp -RL \"$stage/rea-source/.\" \"$normalized/\"; "
-                + "if find \"$normalized\" -type l -print -quit | grep -q .; then echo 'Normalized REA checkout still contains symlinks'; exit 1; fi; "
+                + "stage_name=normalize_copy; "
+                + "git clone --no-hardlinks --no-local --depth 1 --branch rea-agents-6.5.0 \"$stage/rea-source\" \"$normalized\" "
+                + "> /tmp/buddy-rea-source-normalize.log 2>&1 || { tail -n 40 /tmp/buddy-rea-source-normalize.log; exit 1; }; "
+                + "git -C \"$normalized\" remote set-url origin https://github.com/morluto/rea.git; "
                 + "stage_name=verify_normalized_copy; "
                 + "test \"$(git -C \"$normalized\" rev-parse HEAD)\" = \"" + REA_SOURCE_COMMIT + "\"; "
                 + "git -C \"$normalized\" fsck --full >/tmp/buddy-rea-source-normalized-fsck.log 2>&1 "
