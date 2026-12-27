@@ -322,7 +322,7 @@ func (r responsePostResult) errorAttrs() []any {
 )
 processor_source = processor_path.read_text()
 http_accepted_variant = (
-    'accepted := post.err == nil &&' in processor_source
+    'accepted := response.Error == nil && post.err == nil &&' in processor_source
     and 'req.Method == "initialize"' in processor_source
     and 'req.Method == "tools/list"' in processor_source
     and 'recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)' in processor_source
