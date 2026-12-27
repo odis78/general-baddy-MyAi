@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install request-scoped HTTP Streamable REA observation into pinned Tunnel Client."""
+"""Install request-scoped HTTP Streamable observation for Buddy main and REA channels."""
 from pathlib import Path
 import sys
 
@@ -29,6 +29,7 @@ def install(source: str, destination: Path) -> None:
     destination.write_text(content, encoding="utf-8")
 
 install("rea_http_request_observer.go", root / "pkg/mcpclient/rea_http_request_observer.go")
+install("main_http_request_observer.go", root / "pkg/mcpclient/main_http_request_observer.go")
 
 # One stable epoch belongs to the cached HTTP transport. Every logical request
 # gets its own handle in forwardingConnection, so parallel POST-SSE cannot
@@ -41,8 +42,8 @@ replace_once(p,
 }""",
 """type forwardingTransport struct {
 	base mcp.Transport
-	reaObservation *REAChannelObservation
-	reaGeneration string
+	httpObservation httpRequestObservation
+	httpGeneration string
 }""")
 replace_once(p,
 """return &forwardingConnection{
@@ -54,9 +55,9 @@ replace_once(p,
 		base:            conn,
 		generation:      capture.generation,
 		generationKnown: capture.known,
-		reaObservation:  t.reaObservation,
-		reaGeneration:   t.reaGeneration,
-		reaHandles:      make(map[jsonrpc.ID]*reaHTTPResponseHandle),
+		httpObservation: t.httpObservation,
+		httpGeneration:  t.httpGeneration,
+		httpHandles:     make(map[jsonrpc.ID]*reaHTTPResponseHandle),
 	}, nil""")
 replace_once(p,
 """type forwardingConnection struct {
@@ -68,10 +69,10 @@ replace_once(p,
 	base            mcp.Connection
 	generation      uint64
 	generationKnown bool
-	reaObservation  *REAChannelObservation
-	reaGeneration   string
-	reaMu           sync.Mutex
-	reaHandles      map[jsonrpc.ID]*reaHTTPResponseHandle
+	httpObservation httpRequestObservation
+	httpGeneration  string
+	httpMu          sync.Mutex
+	httpHandles     map[jsonrpc.ID]*reaHTTPResponseHandle
 }""")
 replace_once(p,
 """func (c *forwardingConnection) Close() error {
