@@ -150,96 +150,77 @@ replace_once(p,
 	}
 	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {""")
 
-# Bind the REA observer only to its configured HTTP Streamable forwarding transport.
+# Bind request-scoped observers to the configured main and REA HTTP Streamable transports.
 p = root / "pkg/mcpclient/rea_http_request_observer.go"
 if "func ObserveHTTPStreamableForwardingTransport(" not in p.read_text(encoding="utf-8"):
     with p.open("a", encoding="utf-8") as f:
         f.write("""
-func ObserveHTTPStreamableForwardingTransport(transport ForwardingTransport, observation *REAChannelObservation) ForwardingTransport {
+func ObserveHTTPStreamableForwardingTransport(transport ForwardingTransport, observation httpRequestObservation) ForwardingTransport {
 	forwarder, ok := transport.(*forwardingTransport)
 	if !ok || forwarder == nil || observation == nil {
 		return transport
 	}
-	forwarder.reaObservation = observation
-	forwarder.reaGeneration = observation.beginHTTPTransport()
+	forwarder.httpObservation = observation
+	forwarder.httpGeneration = observation.beginHTTPTransport()
 	return transport
 }
 
-func (c *forwardingConnection) observeREAHTTPMessage(msg jsonrpc.Message) {
-	if c == nil || c.reaObservation == nil || msg == nil {
+func (c *forwardingConnection) observeHTTPMessage(msg jsonrpc.Message) {
+	if c == nil || c.httpObservation == nil || msg == nil {
 		return
 	}
 	if notification, ok := msg.(*jsonrpc.Request); ok && notification != nil &&
 		!notification.ID.IsValid() && notification.Method == "notifications/tools/list_changed" {
-		c.reaObservation.observeHTTPMessage(c.reaGeneration, nil, notification)
+		c.httpObservation.observeHTTPMessage(c.httpGeneration, nil, notification)
 		return
 	}
 	response, ok := msg.(*jsonrpc.Response)
 	if !ok || response == nil || !response.ID.IsValid() {
 		return
 	}
-	c.reaMu.Lock()
-	handle := c.reaHandles[response.ID]
-	c.reaMu.Unlock()
+	c.httpMu.Lock()
+	handle := c.httpHandles[response.ID]
+	c.httpMu.Unlock()
 	if handle != nil {
-		c.reaObservation.observeHTTPMessage(c.reaGeneration, handle, response)
+		c.httpObservation.observeHTTPMessage(c.httpGeneration, handle, response)
 	}
 }
 
 func (c *forwardingConnection) RecordAcceptedControlPlaneResponse(method string, requestID, responseID jsonrpc.ID, accepted bool) {
-	if c == nil || c.reaObservation == nil || !requestID.IsValid() {
+	if c == nil || c.httpObservation == nil || !requestID.IsValid() {
 		return
 	}
-	c.reaMu.Lock()
-	handle := c.reaHandles[requestID]
-	c.reaMu.Unlock()
+	c.httpMu.Lock()
+	handle := c.httpHandles[requestID]
+	c.httpMu.Unlock()
 	if handle == nil {
 		return
 	}
-	if c.reaObservation.acceptHTTPResponse(handle, method, requestID, responseID, accepted) {
-		c.reaMu.Lock()
-		delete(c.reaHandles, requestID)
-		c.reaMu.Unlock()
+	if c.httpObservation.acceptHTTPResponse(handle, method, requestID, responseID, accepted) {
+		c.httpMu.Lock()
+		delete(c.httpHandles, requestID)
+		c.httpMu.Unlock()
 		return
 	}
 	handle.mu.Lock()
 	completed := handle.completed
 	handle.mu.Unlock()
 	if completed {
-		c.reaMu.Lock()
-		delete(c.reaHandles, requestID)
-		c.reaMu.Unlock()
+		c.httpMu.Lock()
+		delete(c.httpHandles, requestID)
+		c.httpMu.Unlock()
 	}
 }
 
-func (c *forwardingConnection) clearREAHandles() {
+func (c *forwardingConnection) clearHTTPHandles() {
 	if c == nil {
 		return
 	}
-	c.reaMu.Lock()
-	clear(c.reaHandles)
-	c.reaMu.Unlock()
+	c.httpMu.Lock()
+	clear(c.httpHandles)
+	c.httpMu.Unlock()
 }
 """)
-
-# REAChannelObservation is installed from the complete source bundle above.
-
-# Dispatcher attaches the non-serializing HTTP observer. HTTP POST-SSE requests
-# remain concurrent; stdio retains its existing serialized lifecycle wrapper.
-p = root / "pkg/dispatcher/fxmodule.go"
-replace_once(p,
-"""			} else if canonical == types.ChannelHarpoon {
-				transport = mcpclient.NewSerializedForwardingTransport(transport)
-			}""",
-"""			} else if canonical == types.DefaultChannel && p.ProtocolObservation != nil &&
-				(binding.TransportKind == runtimeconfig.MCPTransportHTTPStreamable || binding.TransportKind == "") {
-				transport = mcpclient.ObserveHTTPStreamableForwardingTransport(transport, p.ProtocolObservation)
-			} else if canonical == types.Channel("rea") && p.REAObservation != nil &&
-				(binding.TransportKind == runtimeconfig.MCPTransportHTTPStreamable || binding.TransportKind == "") {
-				transport = mcpclient.ObserveHTTPStreamableForwardingTransport(transport, p.REAObservation)
-			} else if canonical == types.ChannelHarpoon {
-				transport = mcpclient.NewSerializedForwardingTransport(transport)
-			}""")
 
 # The actual receipt is accepted only after Control Plane POST returns the
 # explicit Accepted disposition for the exact initialize/tools/list response.
