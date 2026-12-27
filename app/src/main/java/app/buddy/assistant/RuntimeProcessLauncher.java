@@ -480,6 +480,69 @@ final class RuntimeProcessLauncher {
         return procRoot != null && pid > 0 && new File(procRoot, Integer.toString(pid)).isDirectory();
     }
 
+    /**
+     * Refuse to replace an Alpine root while any managed Tunnel Client may still
+     * depend on it. PID markers are treated conservatively; a live PID is enough
+     * to preserve the existing root, even if its identity needs later repair.
+     */
+    static boolean hasAnyRunningManagedProcess(Context context) {
+        if (context == null) return true;
+        Context app = context.getApplicationContext();
+        File procRoot = new File("/proc");
+        String[] runtimePaths = {
+                "runtime/tunnel-client",
+                "runtime/bridge-tunnel",
+                "runtime/droidmcp-tunnel"
+        };
+        String[] configNames = {
+                "buddy-myai.yaml",
+                "stdio-mcp.yaml",
+                "stdio-mcp.yaml"
+        };
+        File[] runtimeDirs = new File[runtimePaths.length];
+        for (int i = 0; i < runtimePaths.length; i++) {
+            runtimeDirs[i] = new File(app.getFilesDir(), runtimePaths[i]);
+            if (hasLiveSupervisorMarker(runtimeDirs[i], procRoot)) return true;
+        }
+
+        final File binary;
+        try {
+            binary = RuntimeBinaryLocator.locate(app);
+        } catch (IOException unavailable) {
+            // If the pinned executable cannot be verified, do not risk replacing
+            // a root that an older still-running process may be using.
+            return true;
+        }
+        for (int i = 0; i < runtimeDirs.length; i++) {
+            File config = new File(runtimeDirs[i], configNames[i]);
+            try {
+                if (findAnyMatchingProcess(binary, config, procRoot) != null) return true;
+            } catch (RuntimeException ambiguous) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean hasLiveSupervisorMarker(File runtimeDir, File procRoot) {
+        if (runtimeDir == null || procRoot == null) return false;
+        long pid = readSupervisorPid(runtimeDir);
+        if (pid > 0 && pid <= Integer.MAX_VALUE && processDirectoryExists(procRoot, (int) pid)) {
+            return true;
+        }
+        File identityFile = new File(runtimeDir, "buddy-supervisor.identity");
+        if (!identityFile.isFile()) return false;
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(identityFile))) {
+            String value = reader.readLine();
+            long identityPid = value == null ? -1 : Long.parseLong(value.trim());
+            return identityPid > 0 && identityPid <= Integer.MAX_VALUE
+                    && processDirectoryExists(procRoot, (int) identityPid);
+        } catch (Exception unreadable) {
+            // An unreadable identity marker is not proof of a dead process.
+            return true;
+        }
+    }
+
     static long readSupervisorPid(File runtimeDir) {
         if (runtimeDir == null) return -1;
         File pidFile = new File(runtimeDir, "buddy-supervisor.pid");
