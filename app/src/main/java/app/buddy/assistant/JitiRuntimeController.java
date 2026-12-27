@@ -762,7 +762,7 @@ public final class JitiRuntimeController {
                 }
             } else {
                 record("rea-android", ComponentStatus.NOT_READY, 0,
-                        "REA channel is configured but its own live 207-tool/6-prompt proof or main tunnel readiness is not confirmed");
+                        "REA channel is configured but its own live 207-tool/6-prompt proof or main tunnel readiness is not confirmed. " + ReaRuntimeInstaller.lastProbeFailureSummary());
             }
         } else if (!reaEnabled) {
             record("rea-android", ComponentStatus.STOPPED, 0, "Optional REA channel disabled by user");
@@ -770,7 +770,7 @@ public final class JitiRuntimeController {
             record("rea-android", ComponentStatus.AVAILABLE, 0,
                     "Pinned REA runtime is ready but channel rea is not yet attached to the active Buddy profile");
         } else {
-            record("rea-android", ComponentStatus.UNAVAILABLE, 0, "Pinned REA runtime is not currently verified");
+            record("rea-android", ComponentStatus.UNAVAILABLE, 0, "Pinned REA runtime is not currently verified. " + ReaRuntimeInstaller.lastProbeFailureSummary());
         }
     }
 
@@ -809,11 +809,11 @@ public final class JitiRuntimeController {
         }
         File health = new File(runtimeDir, "health.url");
         if (!RuntimeHealthProbe.isReady(health)) {
-            record(id, ComponentStatus.RUNNING, pid, "Process identity confirmed; dynamic health endpoint not ready");
+            record(id, ComponentStatus.RUNNING, pid, "Process identity confirmed; dynamic health endpoint not ready. " + profileDiagnostics(runtimeDir));
         } else if (!RuntimeHealthProbe.isMcpDiscovered(health, expectedTools)) {
-            record(id, ComponentStatus.NOT_READY, pid, "Health ready; MCP discovery incomplete");
+            record(id, ComponentStatus.NOT_READY, pid, "Health ready; MCP discovery incomplete. " + profileDiagnostics(runtimeDir));
         } else if (!RuntimeHealthProbe.isRemoteConnected(health, expectedTools)) {
-            record(id, ComponentStatus.NOT_READY, pid, "Health and MCP discovery passed; remote accepted delivery not confirmed. " + SecretRedactor.redact(RuntimeHealthProbe.diagnostics(health)));
+            record(id, ComponentStatus.NOT_READY, pid, "Health and MCP discovery passed; remote accepted delivery not confirmed. " + profileDiagnostics(runtimeDir));
         } else {
             record(id, ComponentStatus.READY, pid, SecretRedactor.redact(RuntimeHealthProbe.diagnostics(health)));
         }
