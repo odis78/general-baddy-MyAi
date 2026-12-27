@@ -30,6 +30,7 @@ def install(source: str, destination: Path) -> None:
 
 install("rea_http_request_observer.go", root / "pkg/mcpclient/rea_http_request_observer.go")
 install("main_http_request_observer.go", root / "pkg/mcpclient/main_http_request_observer.go")
+install("main_http_request_observer.go", root / "pkg/mcpclient/main_http_request_observer.go")
 
 # One stable epoch belongs to the cached HTTP transport. Every logical request
 # gets its own handle in forwardingConnection, so parallel POST-SSE cannot
@@ -230,7 +231,10 @@ replace_once(p,
 """			} else if canonical == types.ChannelHarpoon {
 				transport = mcpclient.NewSerializedForwardingTransport(transport)
 			}""",
-"""			} else if canonical == types.Channel("rea") && p.REAObservation != nil &&
+"""			} else if canonical == types.DefaultChannel && p.ProtocolObservation != nil &&
+				(binding.TransportKind == runtimeconfig.MCPTransportHTTPStreamable || binding.TransportKind == "") {
+				transport = mcpclient.ObserveHTTPStreamableForwardingTransport(transport, p.ProtocolObservation)
+			} else if canonical == types.Channel("rea") && p.REAObservation != nil &&
 				(binding.TransportKind == runtimeconfig.MCPTransportHTTPStreamable || binding.TransportKind == "") {
 				transport = mcpclient.ObserveHTTPStreamableForwardingTransport(transport, p.REAObservation)
 			} else if canonical == types.ChannelHarpoon {
