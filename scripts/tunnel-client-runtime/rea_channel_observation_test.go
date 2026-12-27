@@ -78,6 +78,7 @@ func TestREAChannelObservationRequiresAcceptedCurrentToolsList(t *testing.T) {
     observation, generation := readyREA(t)
     observation.ProtocolObservation.mu.Lock()
     observation.ProtocolObservation.details.Transport = string(runtimeconfig.MCPTransportHTTPStreamable)
+    observation.ProtocolObservation.details.Evidence = "same_transport"
     observation.ProtocolObservation.mu.Unlock()
     if observation.Snapshot(time.Now()).Status == healthstate.StatusOK {
         t.Fatal("local discovery incorrectly promoted READY")
