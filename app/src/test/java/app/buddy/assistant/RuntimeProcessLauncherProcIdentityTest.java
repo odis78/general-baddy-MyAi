@@ -25,8 +25,8 @@ public final class RuntimeProcessLauncherProcIdentityTest {
 
             File process = root.resolve("proc/4242").toFile();
             assertTrue(process.mkdirs());
-            String commandLine = binary.getAbsolutePath() + "\\u0000run\\u0000--config\\u0000"
-                    + config.getAbsolutePath() + "\\u0000";
+            String commandLine = binary.getAbsolutePath() + "\0run\0--config\0"
+                    + config.getAbsolutePath() + "\0";
             Files.write(new File(process, "cmdline").toPath(),
                     commandLine.getBytes(StandardCharsets.UTF_8));
             Files.write(new File(process, "status").toPath(),
@@ -72,8 +72,8 @@ public final class RuntimeProcessLauncherProcIdentityTest {
             assertTrue(process.mkdirs());
             Files.write(binary.toPath(), new byte[]{1});
             Files.write(config.toPath(), new byte[]{2});
-            String commandLine = binary.getAbsolutePath() + "\\u0000run\\u0000--config\\u0000"
-                    + config.getAbsolutePath() + "\\u0000";
+            String commandLine = binary.getAbsolutePath() + "\0run\0--config\0"
+                    + config.getAbsolutePath() + "\0";
             Files.write(new File(process, "cmdline").toPath(), commandLine.getBytes(StandardCharsets.UTF_8));
             Files.write(new File(process, "status").toPath(),
                     "Uid:\t10043\t10043\t10043\t10043\n".getBytes(StandardCharsets.UTF_8));
