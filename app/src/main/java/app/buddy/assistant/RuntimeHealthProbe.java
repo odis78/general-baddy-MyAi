@@ -552,16 +552,19 @@ final class RuntimeHealthProbe {
                 || deliveryDetails.optLong("accepted", 0) < 1) return false;
         String acceptedAt = deliveryDetails.optString("last_accepted", "");
         String toolsObservedAt = tools.optString("observed_at", "");
-        if (!isValidTimestamp(acceptedAt) || !isValidTimestamp(toolsObservedAt)) return false;
+        if (!isValidTimestamp(acceptedAt) || !isValidTimestamp(toolsObservedAt) || !isRecent(acceptedAt, DELIVERY_FRESH_MS)) return false;
         JSONObject details = mcp.optJSONObject("details");
         if (details != null && "http-streamable".equals(details.optString("transport", ""))) {
             JSONObject receipt = details.optJSONObject("request_response");
+            String receiptAcceptedAt = receipt == null ? "" : receipt.optString("accepted_at", "");
             if (receipt == null || !receipt.optBoolean("accepted", false)
                     || !"tools/list".equals(receipt.optString("method", ""))
                     || !details.optString("transport_epoch", "").equals(receipt.optString("transport_epoch", ""))
                     || receipt.optLong("catalog_revision", -1) != details.optLong("catalog_revision", -2)
-                    || !isValidTimestamp(receipt.optString("accepted_at", ""))) return false;
-            // The exact receipt is recorded immediately after the accepted POST; its own timestamp is checked above.
+                    || !isValidTimestamp(receiptAcceptedAt)) return false;
+            try {
+                if (Instant.parse(receiptAcceptedAt).isBefore(Instant.parse(toolsObservedAt))) return false;
+            } catch (Exception ignored) { return false; }
         }
         // Delivery evidence must belong to the current discovery epoch, not merely be
         // an old accepted response left over from an earlier child or catalog revision.
@@ -625,8 +628,7 @@ final class RuntimeHealthProbe {
                     || !epoch.equals(receipt.optString("transport_epoch", ""))
                     || receipt.optLong("catalog_revision", -1) != details.optLong("catalog_revision", -2)
                     || !isValidTimestamp(acceptedAt)
-                    || !isValidTimestamp(toolsObservedAt)
-                    || !isRecent(acceptedAt, DELIVERY_FRESH_MS)) return false;
+                    || !isValidTimestamp(toolsObservedAt)) return false;
             try {
                 return !Instant.parse(acceptedAt).isBefore(Instant.parse(toolsObservedAt));
             } catch (Exception ignored) {
