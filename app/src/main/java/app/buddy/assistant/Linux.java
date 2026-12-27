@@ -55,15 +55,13 @@ final class Linux {
         return new File(root(c), "etc/alpine-release").exists();
     }
 
-    /** Downloads, verifies and unpacks Alpine. Safe to call again; it starts over if a previous try didn't finish. */
+    /** Downloads and verifies a staged Alpine root; never deletes the existing root before replacement is ready. */
     static synchronized void install(Context c) throws IOException {
         File root = root(c);
         if (installed(c)) {
             refreshResolverConfig(c, root);
             return;
         }
-        deleteTree(root);
-        root.mkdirs();
         File tgz = new File(c.getCacheDir(), "alpine.tar.gz");
         download(Mirrors.alpine(c) + ALPINE_PATH, tgz);
         String sum = sha256(tgz);
@@ -83,8 +81,28 @@ final class Linux {
         new File(staging, "root").mkdirs();
         new File(staging, "tmp").mkdirs();
         tgz.delete();
-        deleteTree(root);
-        if (!staging.renameTo(root)) throw new IOException(c.getString(R.string.linux_move_failed));
+        if (RuntimeProcessLauncher.hasAnyRunningManagedProcess(c)) {
+            throw new IOException("Managed Tunnel Client process is still alive; preserving the existing Alpine root");
+        }
+        File backup = null;
+        if (root.exists()) {
+            backup = new File(root.getParentFile(), "alpine.previous." + System.currentTimeMillis());
+            if (!root.renameTo(backup)) throw new IOException("Existing Alpine root could not be preserved as a rollback backup");
+        }
+        if (!staging.renameTo(root)) {
+            if (backup != null && backup.exists() && !backup.renameTo(root)) {
+                throw new IOException("New Alpine root could not be published and the previous root could not be restored");
+            }
+            throw new IOException(c.getString(R.string.linux_move_failed));
+        }
+        if (!installed(c)) {
+            deleteTree(root);
+            if (backup != null && backup.exists() && !backup.renameTo(root)) {
+                throw new IOException("Staged Alpine root failed validation and the previous root could not be restored");
+            }
+            throw new IOException("Staged Alpine root failed its post-install validation");
+        }
+        if (backup != null) Log.i("BuddyLinux", "Preserved previous Alpine root at " + backup.getName());
     }
 
     /**
