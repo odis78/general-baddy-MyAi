@@ -49,7 +49,11 @@ def replace_once(path: Path, old: str, new: str) -> None:
         return
     count = content.count(old)
     if count != 1:
-        raise SystemExit(f"unexpected source shape in {path}: expected one anchor, found {count}")
+        preview = old[:160].replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t")
+        raise SystemExit(
+            f"unexpected source shape in {path}: expected one anchor, found {count}; "
+            f"anchor={preview!r}; replacement_present={new in content}"
+        )
     path.write_text(content.replace(old, new, 1), encoding="utf-8")
 
 
