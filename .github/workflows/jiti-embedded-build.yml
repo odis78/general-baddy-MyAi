@@ -720,7 +720,7 @@ jobs:
           "$TOOLS/aapt" dump badging "$BASELINE_APK" | grep -F "package: name='app.buddy.assistant.internal'"
           "$TOOLS/aapt" dump badging "$BASELINE_APK" | grep -F "versionCode='451' versionName='2.7.28'"
           "$TOOLS/aapt" dump badging "$CANDIDATE_APK" | grep -F "package: name='app.buddy.assistant.internal'"
-          "$TOOLS/aapt" dump badging "$CANDIDATE_APK" | grep -F "versionCode='451' versionName='2.7.28'"
+          "$TOOLS/aapt" dump badging "$CANDIDATE_APK" | grep -F "versionCode='452' versionName='2.7.29'"
           for original in "$BASELINE_APK" "$CANDIDATE_APK"; do
             "$TOOLS/apksigner" verify --verbose "$original"
             cert="$("$TOOLS/apksigner" verify --print-certs "$original" | sed -nE 's/^.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\1/p' | head -n 1 | tr -d ':')"
@@ -742,7 +742,7 @@ jobs:
           make_update_fixture baseline "$BASELINE_APK"
           make_update_fixture candidate "$CANDIDATE_APK"
           make_update_fixture upgrade-test "dist/buddy-control-center-androidTest.apk"
-          UPGRADE_TEST_CERT="$("$TOOLS/apksigner" verify --print-certs dist/update-test/upgrade-test.apk | sed -nE 's/^.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\\1/p' | head -n 1 | tr -d ':')"
+          UPGRADE_TEST_CERT="$("$TOOLS/apksigner" verify --print-certs dist/update-test/upgrade-test.apk | sed -nE 's/^.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\1/p' | head -n 1 | tr -d ':')"
           test -n "$UPGRADE_TEST_CERT" && test "$(printf '%s' "$UPGRADE_TEST_CERT" | tr '[:upper:]' '[:lower:]')" = "$EXPECTED_CERT"
           {
             echo "baseline=2.7.28 versionCode=451 package=app.buddy.assistant.internal"
@@ -780,7 +780,7 @@ jobs:
           "$ADB" shell am instrument -w -r -e class app.buddy.assistant.UpgradePersistenceTest -e mode write \
             app.buddy.assistant.internal.test/androidx.test.runner.AndroidJUnitRunner \
             | tee dist/package-update-persistence-write.txt
-          grep -E 'OK \\(1 test\\)' dist/package-update-persistence-write.txt
+          grep -E 'OK \(1 test\)' dist/package-update-persistence-write.txt
           ! grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' dist/package-update-persistence-write.txt
           "$ADB" shell am force-stop app.buddy.assistant.internal
           sleep 2
@@ -791,7 +791,7 @@ jobs:
           "$ADB" shell am instrument -w -r -e class app.buddy.assistant.UpgradePersistenceTest -e mode verify \
             app.buddy.assistant.internal.test/androidx.test.runner.AndroidJUnitRunner \
             | tee dist/package-update-persistence-verify.txt
-          grep -E 'OK \\(1 test\\)' dist/package-update-persistence-verify.txt
+          grep -E 'OK \(1 test\)' dist/package-update-persistence-verify.txt
           ! grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' dist/package-update-persistence-verify.txt
           echo "PACKAGE_MANAGER_UPGRADE_2.7.28_451_TO_2.7.29_452_DATA_AND_KEYSTORE_PRESERVED=PASS" | tee dist/package-update-validation.txt
       - name: Capture emulator diagnostics
@@ -824,8 +824,11 @@ jobs:
             dist/package-update-validation.txt
             dist/package-update-baseline-install.txt
             dist/package-update-baseline-state.txt
+            dist/package-update-instrumentation-install.txt
+            dist/package-update-persistence-write.txt
             dist/package-update-candidate-install.txt
             dist/package-update-candidate-state.txt
+            dist/package-update-persistence-verify.txt
             dist/emulator-app-install.txt
             dist/emulator-test-install.txt
             dist/instrumentation-results.txt
