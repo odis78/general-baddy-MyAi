@@ -688,7 +688,7 @@ public final class JitiRuntimeController {
 
     private String profileDiagnostics(File runtimeDir) {
         String health = RuntimeHealthProbe.diagnostics(new File(runtimeDir, "health.url"));
-        String logTail = RuntimeProcessLauncher.readLauncherLogTail(runtimeDir, 8192);
+        String logTail = RuntimeProcessLauncher.readLauncherLogTail(runtimeDir, 4096);
         return SecretRedactor.redact(health
                 + (logTail.isEmpty() ? "" : "; launcher_log_tail=" + logTail));
     }
