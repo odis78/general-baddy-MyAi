@@ -109,6 +109,12 @@ replace_once(p,
 }""")
 replace_once(p,
 """func (c *forwardingConnection) Close() error {
+	if c.base == nil {
+		return nil
+	}
+	return c.base.Close()
+}""",
+"""func (c *forwardingConnection) Close() error {
 	if c == nil {
 		return nil
 	}
