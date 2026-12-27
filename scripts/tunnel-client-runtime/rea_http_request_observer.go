@@ -221,6 +221,7 @@ func (o *REAChannelObservation) RecordAcceptedToken(token protocolObservationTok
 	o.acceptedGeneration = token.generation
 	o.acceptedMethod = token.method
 	o.acceptedAt = &at
+	o.acceptedRevision = token.revision
 	o.deliveryMu.Unlock()
 	o.ProtocolObservation.mu.Unlock()
 	return true
