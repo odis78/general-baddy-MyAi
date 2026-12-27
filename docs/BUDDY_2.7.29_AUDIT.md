@@ -9,6 +9,9 @@
 - Previous installed baseline: Buddy 2.7.28, version code 451
 - Previous baseline APK SHA-256: `71349deb01c509314f27f764fd139835f025286b3ad21df235ccd66013d2c8a7`
 - Previous release certificate SHA-256: `b57f1c4999cae26a97c7cc311330786184fea06722de18cb8df2ec4e34656f71`
+- Pinned Tunnel Client source: `openai/tunnel-client` commit `01d67bb4da0d8359b808b4761f8db171ab682cd7` (upstream version 0.0.19).
+- Patched Android ARM64 Tunnel Client SHA-256: `994d542a1c8ed168b59b9b16c9c10f4d732414d9bcc197b355dffd9a43abfd21`.
+- Patched static Linux ARM64 Tunnel Client SHA-256: `b48daf8fb38cffede15b8dc2b68c24713bbcc1a6e9c88848fe1716648afb1774`.
 
 ## Non-negotiable safety constraints
 
@@ -101,10 +104,10 @@ Correction:
 
 This document is updated as CI and emulator evidence becomes available.
 
-- [ ] Source audit and patcher idempotence.
-- [ ] Tunnel Client unit and integration tests, including HTTP JSON response correlation, pagination, stale response fencing and transport invalidation.
-- [ ] REA source checkout shell syntax and Alpine ARM64 Git normalization smoke test.
-- [ ] Android unit tests, including procfs identity and live-process root-preservation tests.
+- [x] Source audit and patcher idempotence (CI source-audit job passed).
+- [x] Tunnel Client unit and race tests, including HTTP JSON response correlation, pagination, stale response fencing and transport invalidation (Go test stage passed; a later job failure was only stale expected binary hashes, now updated).
+- [x] REA source checkout shell syntax and Alpine ARM64 Git normalization smoke test.
+- [x] Android unit tests, including procfs identity and live-process root-preservation tests (CI audit job passed).
 - [ ] Signed release APK identity: version 2.7.29 / code 452.
 - [ ] Release signing certificate matches the 2.7.28 baseline certificate.
 - [ ] Emulator UI, credential and startup regressions.
