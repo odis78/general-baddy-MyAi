@@ -159,17 +159,22 @@ replace_once(
     root / "pkg/healthstate/mcp.go",
     "type MCPDetails struct {",
     """type MCPDetails struct {
+	TransportState string `json:"transport_state,omitempty"`
+	TransportEpoch string `json:"transport_epoch,omitempty"`
+	CatalogRevision uint64 `json:"catalog_revision,omitempty"`
 	RequestResponse *MCPRequestResponse `json:"request_response,omitempty"`""",
 )
 replace_once(
     root / "pkg/healthstate/mcp.go",
     "// MCPInitialize contains only the bounded identity and recognized capabilities",
-    """// MCPRequestResponse records a successful terminal tools/call response accepted
-// by the Control Plane for the same stdio child generation.
+    """// MCPRequestResponse records a successful terminal response accepted by the
+// Control Plane for the exact discovery catalog and active transport/child epoch.
 type MCPRequestResponse struct {
 	Accepted bool `json:"accepted"`
 	Method string `json:"method,omitempty"`
 	ChildGeneration string `json:"child_generation,omitempty"`
+	TransportEpoch string `json:"transport_epoch,omitempty"`
+	CatalogRevision uint64 `json:"catalog_revision,omitempty"`
 	AcceptedAt *time.Time `json:"accepted_at,omitempty"`
 }
 
