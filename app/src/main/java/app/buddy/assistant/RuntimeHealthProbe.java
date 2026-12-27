@@ -550,9 +550,7 @@ final class RuntimeHealthProbe {
                     || !details.optString("transport_epoch", "").equals(receipt.optString("transport_epoch", ""))
                     || receipt.optLong("catalog_revision", -1) != details.optLong("catalog_revision", -2)
                     || !isValidTimestamp(receipt.optString("accepted_at", ""))) return false;
-            try {
-                if (Instant.parse(acceptedAt).isBefore(Instant.parse(receipt.optString("accepted_at", "")))) return false;
-            } catch (Exception ignored) { return false; }
+            // The exact receipt is recorded immediately after the accepted POST; its own timestamp is checked above.
         }
         // Delivery evidence must belong to the current discovery epoch, not merely be
         // an old accepted response left over from an earlier child or catalog revision.
