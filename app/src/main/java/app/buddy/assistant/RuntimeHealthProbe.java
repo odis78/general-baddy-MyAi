@@ -542,8 +542,20 @@ final class RuntimeHealthProbe {
         String acceptedAt = deliveryDetails.optString("last_accepted", "");
         String toolsObservedAt = tools.optString("observed_at", "");
         if (!isValidTimestamp(acceptedAt) || !isValidTimestamp(toolsObservedAt)) return false;
+        JSONObject details = mcp.optJSONObject("details");
+        if (details != null && "http-streamable".equals(details.optString("transport", ""))) {
+            JSONObject receipt = details.optJSONObject("request_response");
+            if (receipt == null || !receipt.optBoolean("accepted", false)
+                    || !"tools/list".equals(receipt.optString("method", ""))
+                    || !details.optString("transport_epoch", "").equals(receipt.optString("transport_epoch", ""))
+                    || receipt.optLong("catalog_revision", -1) != details.optLong("catalog_revision", -2)
+                    || !isValidTimestamp(receipt.optString("accepted_at", ""))) return false;
+            try {
+                if (Instant.parse(acceptedAt).isBefore(Instant.parse(receipt.optString("accepted_at", "")))) return false;
+            } catch (Exception ignored) { return false; }
+        }
         // Delivery evidence must belong to the current discovery epoch, not merely be
-        // an old accepted response left over from an earlier stdio child generation.
+        // an old accepted response left over from an earlier child or catalog revision.
         try {
             return !Instant.parse(acceptedAt).isBefore(Instant.parse(toolsObservedAt));
         } catch (Exception ignored) {
@@ -555,16 +567,11 @@ final class RuntimeHealthProbe {
         JSONObject details = root.optJSONObject("details");
         if (details == null) return false;
 
-        // A successful HTTP transport startup probe proves only that the configured
-        // endpoint answered. In v0.0.19 the main HTTP Streamable channel has no
-        // protocol observation (initialize/server-discover/tools/list) bound to the
-        // active tunnel session. Never promote it to MCP READY on endpoint reachability.
-        if ("http-streamable".equals(details.optString("transport", ""))) return false;
-
         JSONObject initialize = details.optJSONObject("initialize");
         JSONObject serverDiscover = details.optJSONObject("server_discover");
         JSONObject tools = details.optJSONObject("tools_list");
         if (tools == null) return false;
+
         boolean legacyInitialized = initialize != null
                 && initialize.optBoolean("ok", false)
                 && initialize.optBoolean("identity_complete", false)
@@ -575,16 +582,11 @@ final class RuntimeHealthProbe {
         JSONArray names = tools.optJSONArray("tool_names");
         int retained = tools.optInt("retained_count", -1);
 
-        return root.optInt("schema_version", 1) == 1
+        boolean catalogReady = root.optInt("schema_version", 1) == 1
                 && (!root.has("component") || "mcp".equals(root.optString("component", "")))
                 && "ok".equals(root.optString("status", ""))
                 && "discovered".equals(root.optString("state", ""))
                 && !root.optBoolean("limited", true)
-                && "stdio".equals(details.optString("transport", ""))
-                && "running".equals(details.optString("child_state", ""))
-                && "same_child".equals(details.optString("evidence", ""))
-                && !details.optString("child_generation", "").isEmpty()
-                && (legacyInitialized || modernDiscovered)
                 && tools.optBoolean("ok", false)
                 && tools.optBoolean("complete", false)
                 && !tools.optBoolean("partial", true)
@@ -593,6 +595,41 @@ final class RuntimeHealthProbe {
                 && names != null
                 && names.length() == retained
                 && (expectedTools == 0 || retained == expectedTools);
+        if (!catalogReady) return false;
+
+        String transport = details.optString("transport", "");
+        if ("http-streamable".equals(transport)) {
+            JSONObject receipt = details.optJSONObject("request_response");
+            String epoch = details.optString("transport_epoch", "");
+            String acceptedAt = receipt == null ? "" : receipt.optString("accepted_at", "");
+            String toolsObservedAt = tools.optString("observed_at", "");
+            if (!"main".equals(details.optString("channel", ""))
+                    || !"running".equals(details.optString("transport_state", ""))
+                    || epoch.isEmpty()
+                    || !"same_transport".equals(details.optString("evidence", ""))
+                    || !legacyInitialized
+                    || !"buddy-phone".equals(initialize.optString("server_name", ""))
+                    || !BuildInfo.VERSION.equals(initialize.optString("server_version", ""))
+                    || receipt == null
+                    || !receipt.optBoolean("accepted", false)
+                    || !"tools/list".equals(receipt.optString("method", ""))
+                    || !epoch.equals(receipt.optString("transport_epoch", ""))
+                    || receipt.optLong("catalog_revision", -1) != details.optLong("catalog_revision", -2)
+                    || !isValidTimestamp(acceptedAt)
+                    || !isValidTimestamp(toolsObservedAt)
+                    || !isRecent(acceptedAt, DELIVERY_FRESH_MS)) return false;
+            try {
+                return !Instant.parse(acceptedAt).isBefore(Instant.parse(toolsObservedAt));
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        return "stdio".equals(transport)
+                && "running".equals(details.optString("child_state", ""))
+                && "same_child".equals(details.optString("evidence", ""))
+                && !details.optString("child_generation", "").isEmpty()
+                && (legacyInitialized || modernDiscovered);
     }
 
     private static JSONObject getHealthJson(File urlFile, String path) throws Exception {
