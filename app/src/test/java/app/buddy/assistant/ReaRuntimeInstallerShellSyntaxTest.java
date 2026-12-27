@@ -49,6 +49,20 @@ public class ReaRuntimeInstallerShellSyntaxTest {
         assertTrue(command.contains("buddy-rea-tools-probe-failure.json"));
     }
 
+    @Test public void sourceCheckoutRecoveryUsesVerifiedGitObjectTransferAndRetriesTransientCloneFailures() throws Exception {
+        String command = ReaRuntimeInstaller.buildSourceCheckoutRecoveryCommand();
+        Process process = new ProcessBuilder("sh", "-n").start();
+        try (OutputStream stdin = process.getOutputStream()) {
+            stdin.write(command.getBytes(StandardCharsets.UTF_8));
+        }
+        assertEquals("Generated REA source recovery must be valid POSIX shell", 0, process.waitFor());
+        assertTrue(command.contains("while [ \"$attempt\" -le 3 ]"));
+        assertTrue(command.contains("git clone --no-hardlinks --no-local"));
+        assertTrue(command.contains("git fsck --full"));
+        assertTrue(command.contains("remote set-url origin https://github.com/morluto/rea.git"));
+        assertTrue(!command.contains("cp -RL"));
+    }
+
     @Test public void freshlyInstalledRuntimeMayProbeBeforePublishingItsMarker() throws Exception {
         String expected = ReaRuntimeInstaller.markerValueForProbe(null, true);
         assertTrue(expected.startsWith("6.5.0\nv26.13.1\n"));
