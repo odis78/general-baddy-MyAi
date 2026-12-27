@@ -55,6 +55,33 @@ final class Linux {
         return new File(root(c), "etc/alpine-release").exists();
     }
 
+    /** Publishes only a staged root with the expected Alpine marker and retains a rollback copy. */
+    static File publishStagedRoot(File root, File staging) throws IOException {
+        File backup = null;
+        if (root.exists()) {
+            backup = new File(root.getParentFile(), "alpine.previous." + System.currentTimeMillis());
+            if (!root.renameTo(backup)) {
+                throw new IOException("Existing Alpine root could not be preserved as a rollback backup");
+            }
+        }
+        if (!staging.renameTo(root)) {
+            restorePreviousRoot(root, backup);
+            throw new IOException("Staged Alpine root could not be published");
+        }
+        if (!new File(root, "etc/alpine-release").exists()) {
+            deleteTree(root);
+            restorePreviousRoot(root, backup);
+            throw new IOException("Staged Alpine root failed its post-install validation");
+        }
+        return backup;
+    }
+
+    private static void restorePreviousRoot(File root, File backup) throws IOException {
+        if (backup != null && backup.exists() && !backup.renameTo(root)) {
+            throw new IOException("Previous Alpine root could not be restored; rollback copy remains at " + backup.getName());
+        }
+    }
+
     /** Downloads and verifies a staged Alpine root; never deletes the existing root before replacement is ready. */
     static synchronized void install(Context c) throws IOException {
         File root = root(c);
@@ -87,24 +114,7 @@ final class Linux {
         if (RuntimeProcessLauncher.hasAnyRunningManagedProcess(c)) {
             throw new IOException("Managed Tunnel Client process is still alive; preserving the existing Alpine root");
         }
-        File backup = null;
-        if (root.exists()) {
-            backup = new File(root.getParentFile(), "alpine.previous." + System.currentTimeMillis());
-            if (!root.renameTo(backup)) throw new IOException("Existing Alpine root could not be preserved as a rollback backup");
-        }
-        if (!staging.renameTo(root)) {
-            if (backup != null && backup.exists() && !backup.renameTo(root)) {
-                throw new IOException("New Alpine root could not be published and the previous root could not be restored");
-            }
-            throw new IOException(c.getString(R.string.linux_move_failed));
-        }
-        if (!installed(c)) {
-            deleteTree(root);
-            if (backup != null && backup.exists() && !backup.renameTo(root)) {
-                throw new IOException("Staged Alpine root failed validation and the previous root could not be restored");
-            }
-            throw new IOException("Staged Alpine root failed its post-install validation");
-        }
+        File backup = publishStagedRoot(root, staging);
         if (backup != null) Log.i("BuddyLinux", "Preserved previous Alpine root at " + backup.getName());
     }
 
