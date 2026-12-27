@@ -208,6 +208,10 @@ final class ReaRuntimeInstaller {
     }
 
     /** True only when the pinned runtime files exist and this process has passed the live public MCP probe. */
+    static String lastProbeFailureSummary() {
+        return diagnosticTail(lastProbeFailure);
+    }
+
     static boolean isReady(Context context) {
         return isVerified(context) && isInstalled(context);
     }
