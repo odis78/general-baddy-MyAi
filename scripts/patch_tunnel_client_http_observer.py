@@ -128,81 +128,48 @@ replace_once(p,
 	return err
 }""")
 replace_once(p,
-"""	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {
+"""	result := ForwardingWriteResult{StartedAt: time.Now()}
+	err = c.base.Write(ctxWithHeaders, msg)
+	result.CompletedAt = time.Now()
+	if carrier != nil {
+		result.StatusCode, result.ResponseHeaders = carrier.ResponseStatusAndHeaders()
+	}
+
+	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {
 		_ = c.base.Close()
 	}""",
-"""	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {
+"""	result := ForwardingWriteResult{StartedAt: time.Now()}
+	err = c.base.Write(ctxWithHeaders, msg)
+	result.CompletedAt = time.Now()
+	if carrier != nil {
+		result.StatusCode, result.ResponseHeaders = carrier.ResponseStatusAndHeaders()
+	}
+
+	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {
 		_ = c.base.Close()
 		c.clearHTTPHandles()
 		if c.httpObservation != nil { c.httpObservation.closeHTTPTransport(c.httpGeneration) }
 	}""",
 )
-replace_once(p,
-"""	if result.StatusCode != 0 && (result.StatusCode < http.StatusOK || result.StatusCode >= http.StatusMultipleChoices) {
-		preserved, responseErr := preservedMCPError(msg, carrier)
-		if preserved != nil {
-			result.PreservedError = preserved
-			return result, nil
-		}
-		if responseErr != nil {
-			return result, responseErr
-		}
-	}
 
-	return result, err
-}""",
-"""	if result.StatusCode != 0 && (result.StatusCode < http.StatusOK || result.StatusCode >= http.StatusMultipleChoices) {
-		preserved, responseErr := preservedMCPError(msg, carrier)
-		if preserved != nil {
-			result.PreservedError = preserved
-			return result, nil
-		}
-		if responseErr != nil {
-			return result, responseErr
-		}
-	}
-
-	if err == nil && result.PreservedError == nil &&
-		(result.StatusCode == 0 || result.StatusCode >= http.StatusOK && result.StatusCode < http.StatusMultipleChoices) &&
-		c.httpObservation != nil {
-		if request, ok := msg.(*jsonrpc.Request); ok {
-			protocolVersion := ""
-			if header != nil {
-				protocolVersion = header.Get("Mcp-Protocol-Version")
-			}
-			handle := c.httpObservation.beginHTTPRequest(c.httpGeneration, request, protocolVersion)
-			if handle != nil {
-				c.httpMu.Lock()
-				if c.httpHandles == nil {
-					c.httpHandles = make(map[jsonrpc.ID]*reaHTTPResponseHandle)
-				}
-				c.httpHandles[request.ID] = handle
-				c.httpMu.Unlock()
-			}
-		}
-	}
-	return result, err
-}""")
 replace_once(p,
 """	msg, err := c.base.Read(ctx)
-	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {""",
+	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {
+		_ = c.base.Close()
+	}
+	return msg, err""",
 """	msg, err := c.base.Read(ctx)
 	if err == nil && msg != nil {
 		c.observeHTTPMessage(msg)
 	}
-	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {""")
-
-
-replace_once(p,
-"""	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {
-		_ = c.base.Close()
-	}""",
-"""	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {
+	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {
 		_ = c.base.Close()
 		c.clearHTTPHandles()
 		if c.httpObservation != nil { c.httpObservation.closeHTTPTransport(c.httpGeneration) }
-	}""",
+	}
+	return msg, err""",
 )
+
 
 # Attach the same request-scoped observer to the stateless Buddy main HTTP MCP endpoint.
 p = root / "pkg/dispatcher/fxmodule.go"
