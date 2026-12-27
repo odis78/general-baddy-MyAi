@@ -173,11 +173,6 @@ replace_once(p,
 		c.observeHTTPMessage(msg)
 	}
 	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {""")
-"""	msg, err := c.base.Read(ctx)
-	if err == nil && msg != nil {
-		c.observeHTTPMessage(msg)
-	}
-	if err != nil && shouldCloseAfterForwardingError(c.base, ctx, err) {""")
 
 
 # Attach the same request-scoped observer to the stateless Buddy main HTTP MCP endpoint.
