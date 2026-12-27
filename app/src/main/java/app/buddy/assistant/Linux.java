@@ -5,6 +5,7 @@ import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.system.Os;
+import android.util.Log;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -90,20 +91,20 @@ final class Linux {
      * Refreshes PRoot's resolver from Android's active network. The original fixed public
      * resolvers remain a first-install fallback only; they are often unreachable behind VPNs.
      */
-    private static void refreshResolverConfig(Context context, File root) throws IOException {
+    private static void refreshResolverConfig(Context context, File root) {
         String resolver = activeDnsConfig(context);
         if (resolver == null) return; // No usable active network DNS: preserve the last working config.
         File etc = new File(root, "etc");
-        if (!etc.isDirectory() && !etc.mkdirs()) throw new IOException("Alpine /etc is unavailable");
-        File target = new File(etc, "resolv.conf");
-        if (target.isFile()) {
-            try {
-                String current = new String(Files.readAllBytes(target.toPath()), StandardCharsets.UTF_8);
-                if (resolver.equals(current)) return;
-            } catch (Exception ignored) { }
-        }
         File staging = new File(etc, "resolv.conf.buddy.tmp");
         try {
+            if (!etc.isDirectory() && !etc.mkdirs()) throw new IOException("Alpine /etc is unavailable");
+            File target = new File(etc, "resolv.conf");
+            if (target.isFile()) {
+                try {
+                    String current = new String(Files.readAllBytes(target.toPath()), StandardCharsets.UTF_8);
+                    if (resolver.equals(current)) return;
+                } catch (Exception ignored) { }
+            }
             write(staging, resolver);
             try {
                 Files.move(staging.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE,
@@ -111,6 +112,9 @@ final class Linux {
             } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
                 Files.move(staging.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
             }
+        } catch (Exception error) {
+            // Resolver refresh is an optional repair. Never block the already-working Buddy tunnel.
+            Log.w("BuddyLinux", "Could not refresh Alpine DNS resolver; preserving existing configuration", error);
         } finally {
             if (staging.exists()) staging.delete();
         }
