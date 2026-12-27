@@ -13,6 +13,7 @@ on:
       - feature/buddy-control-center-2.7.26-audit-stability
       - feature/buddy-control-center-2.7.27-stability-candidate
       - feature/buddy-control-center-2.7.28-evidence-consolidation
+      - fix/buddy-2.7.28-proc-identity
   workflow_dispatch:
 
 permissions:
