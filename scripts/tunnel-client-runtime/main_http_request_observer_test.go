@@ -1,0 +1,122 @@
+package mcpclient
+
+import (
+    "encoding/json"
+    "testing"
+    "time"
+
+    "github.com/modelcontextprotocol/go-sdk/jsonrpc"
+    "github.com/openai/tunnel-client/pkg/healthstate"
+    "github.com/openai/tunnel-client/pkg/runtimeconfig"
+    "github.com/openai/tunnel-client/pkg/types"
+)
+
+func newMainHTTPObservation() *ProtocolObservation {
+    cfg := &runtimeconfig.MCPConfig{ChannelBindings: []runtimeconfig.MCPChannelBinding{{
+        Channel: types.DefaultChannel, TransportKind: runtimeconfig.MCPTransportHTTPStreamable,
+    }}}
+    return NewProtocolObservation(cfg, nil)
+}
+
+func deliverMainHTTPObservation(t *testing.T, observation *ProtocolObservation, method string, params json.RawMessage, result any, accepted bool) bool {
+    t.Helper()
+    id := mustMakeID(t, "main-http-"+method)
+    request := &jsonrpc.Request{ID: id, Method: method, Params: params}
+    handle := observation.beginHTTPRequest(observation.details.ChildGeneration, request, "2025-11-25")
+    if handle == nil { t.Fatalf("no request handle for %s", method) }
+    payload, err := json.Marshal(result)
+    if err != nil { t.Fatal(err) }
+    response := &jsonrpc.Response{ID: id, Result: payload}
+    observation.observeHTTPMessage(observation.details.ChildGeneration, handle, response)
+    return observation.acceptHTTPResponse(handle, method, id, id, accepted)
+}
+
+func TestMainHTTPObservationRequiresAcceptedBuddyInitializeAndCompleteToolsList(t *testing.T) {
+    observation := newMainHTTPObservation()
+    epoch := observation.beginHTTPTransport()
+    if epoch == "" { t.Fatal("missing HTTP transport epoch") }
+
+    initialize := map[string]any{
+        "protocolVersion": "2025-11-25",
+        "capabilities": map[string]any{"tools": map[string]any{}},
+        "serverInfo": map[string]any{"name": "buddy-phone", "version": "2.7.29"},
+    }
+    if !deliverMainHTTPObservation(t, observation, "initialize", json.RawMessage("{}"), initialize, true) {
+        t.Fatal("accepted initialize was not observed")
+    }
+    tools := map[string]any{"tools": []map[string]any{
+        {"name": "read_screen", "inputSchema": map[string]any{"type": "object"}},
+        {"name": "tap", "inputSchema": map[string]any{"type": "object"}},
+    }}
+    if !deliverMainHTTPObservation(t, observation, "tools/list", json.RawMessage("{}"), tools, true) {
+        t.Fatal("accepted complete tools/list was not observed")
+    }
+
+    snapshot := observation.Snapshot(time.Now())
+    details := snapshot.Details.(healthstate.MCPDetails)
+    if snapshot.State != "discovered" || !details.Initialize.OK || !details.ToolsList.Complete {
+        t.Fatalf("discovery incomplete: state=%q details=%+v", snapshot.State, details)
+    }
+    if details.TransportState != "running" || details.TransportEpoch != epoch ||
+        details.ChildState != "" || details.ChildGeneration != "" {
+        t.Fatalf("HTTP epoch was exposed as a child generation: %+v", details)
+    }
+    if details.RequestResponse == nil || !details.RequestResponse.Accepted ||
+        details.RequestResponse.Method != "tools/list" ||
+        details.RequestResponse.TransportEpoch != epoch ||
+        details.RequestResponse.CatalogRevision != details.CatalogRevision {
+        t.Fatalf("accepted discovery receipt is not correlated: %+v", details.RequestResponse)
+    }
+}
+
+func TestMainHTTPObservationRejectsWrongIdentityAndUnacceptedCatalog(t *testing.T) {
+    observation := newMainHTTPObservation()
+    observation.beginHTTPTransport()
+    wrongIdentity := map[string]any{
+        "protocolVersion": "2025-11-25",
+        "capabilities": map[string]any{"tools": map[string]any{}},
+        "serverInfo": map[string]any{"name": "not-buddy", "version": "2.7.29"},
+    }
+    if !deliverMainHTTPObservation(t, observation, "initialize", json.RawMessage("{}"), wrongIdentity, true) {
+        t.Fatal("initialize response should be observed even when identity is wrong")
+    }
+    tools := map[string]any{"tools": []map[string]any{{"name": "read_screen"}}}
+    if deliverMainHTTPObservation(t, observation, "tools/list", json.RawMessage("{}"), tools, false) {
+        t.Fatal("unaccepted tools/list response created a delivery receipt")
+    }
+    snapshot := observation.Snapshot(time.Now())
+    details := snapshot.Details.(healthstate.MCPDetails)
+    if details.RequestResponse != nil && details.RequestResponse.Accepted {
+        t.Fatalf("unaccepted catalog was marked delivered: %+v", details.RequestResponse)
+    }
+}
+
+func TestMainHTTPObservationInvalidatesReceiptOnCatalogRefresh(t *testing.T) {
+    observation := newMainHTTPObservation()
+    observation.beginHTTPTransport()
+    initialize := map[string]any{
+        "protocolVersion": "2025-11-25",
+        "capabilities": map[string]any{"tools": map[string]any{}},
+        "serverInfo": map[string]any{"name": "buddy-phone", "version": "2.7.29"},
+    }
+    if !deliverMainHTTPObservation(t, observation, "initialize", json.RawMessage("{}"), initialize, true) {
+        t.Fatal("initialize not observed")
+    }
+    tools := map[string]any{"tools": []map[string]any{{"name": "read_screen"}}}
+    if !deliverMainHTTPObservation(t, observation, "tools/list", json.RawMessage("{}"), tools, true) {
+        t.Fatal("initial tools/list not observed")
+    }
+    before := observation.Snapshot(time.Now()).Details.(healthstate.MCPDetails)
+    if before.RequestResponse == nil || !before.RequestResponse.Accepted {
+        t.Fatal("initial receipt missing")
+    }
+
+    id := mustMakeID(t, "main-http-refresh")
+    token := observation.requestWritten(observation.details.ChildGeneration,
+        &jsonrpc.Request{ID: id, Method: "tools/list"}, "2025-11-25")
+    if token.generation == "" { t.Fatal("refresh request not correlated") }
+    after := observation.Snapshot(time.Now()).Details.(healthstate.MCPDetails)
+    if after.RequestResponse != nil && after.RequestResponse.Accepted {
+        t.Fatalf("old receipt survived catalog refresh: %+v", after.RequestResponse)
+    }
+}
