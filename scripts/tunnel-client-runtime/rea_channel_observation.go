@@ -74,7 +74,12 @@ func (o *REAChannelObservation) RecordAcceptedResponse(generation, method string
     o.ProtocolObservation.mu.Lock()
     current := generation == o.ProtocolObservation.details.ChildGeneration &&
         o.ProtocolObservation.details.ChildState == "running" &&
-        o.ProtocolObservation.details.Transport == string(runtimeconfig.MCPTransportStdio)
+        o.ProtocolObservation.details.Transport == string(runtimeconfig.MCPTransportStdio) &&
+        o.ProtocolObservation.details.ToolsList.OK &&
+        o.ProtocolObservation.details.ToolsList.Complete &&
+        !o.ProtocolObservation.details.ToolsList.Partial &&
+        !o.ProtocolObservation.details.ToolsList.Limited &&
+        o.ProtocolObservation.details.ToolsList.ObservedAt != nil
     revision := o.ProtocolObservation.catalogRevision
     at := o.ProtocolObservation.now().UTC()
     o.ProtocolObservation.mu.Unlock()
