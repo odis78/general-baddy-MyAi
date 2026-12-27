@@ -22,7 +22,7 @@ def install(source: str, destination: Path) -> None:
     content = src.read_text(encoding="utf-8")
     if destination.exists():
         existing = destination.read_text(encoding="utf-8")
-        if existing == content or existing.startswith(content + "\\nfunc ObserveHTTPStreamableForwardingTransport"):
+        if existing == content or existing.startswith(content + "\nfunc ObserveHTTPStreamableForwardingTransport"):
             return
         raise SystemExit("refusing to overwrite unexpected source: " + str(destination))
     destination.parent.mkdir(parents=True, exist_ok=True)
