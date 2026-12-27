@@ -280,16 +280,9 @@ final class RuntimeProcessLauncher {
                     try { pid = Integer.parseInt(entry.getName()); }
                     catch (NumberFormatException ignored) { continue; }
                     try {
-                        byte[] raw = java.nio.file.Files.readAllBytes(new File(entry, "cmdline").toPath());
-                        String commandLine = new String(raw, StandardCharsets.UTF_8);
-                        String[] args = commandLine.split("\\u0000", -1);
-                        if (args.length < 4 || !expectedBinary.equals(args[0])
-                                || !"run".equals(args[1]) || !"--config".equals(args[2])
-                                || !expectedConfig.equals(args[3])) continue;
-                        if (!processUidMatches(entry, android.os.Process.myUid())) continue;
-                        String startTime = processStartTime(entry);
-                        String executable = new File(entry, "exe").getCanonicalPath();
-                        return new app.jiti.controlcenter.core.ProcessIdentity(pid, startTime, executable, commandLine);
+                        ProcessIdentity identity = readProcessIdentity(
+                                entry, binary, config, android.os.Process.myUid());
+                        if (identity != null) return identity;
                     } catch (Exception ignored) { }
                 }
             }
@@ -300,6 +293,34 @@ final class RuntimeProcessLauncher {
             }
         }
         return null;
+    }
+
+    /**
+     * Verifies the pinned Tunnel Client using its exact exec argv, UID and kernel start time.
+     *
+     * The 2.7.28 runtime sets PR_SET_DUMPABLE=0. On Android/Linux this intentionally makes
+     * /proc/<pid>/exe inaccessible even to the same-UID parent, while cmdline/status/stat
+     * remain readable. The binary path stored as executable identity is therefore the
+     * canonical, checksum-verified binary passed to execve, not a dereference of /proc/exe.
+     */
+    static ProcessIdentity readProcessIdentity(File processDirectory, File binary,
+                                                File config, int expectedUid) throws IOException {
+        if (processDirectory == null || binary == null || config == null
+                || !processDirectory.isDirectory()) return null;
+        int pid;
+        try { pid = Integer.parseInt(processDirectory.getName()); }
+        catch (NumberFormatException ignored) { return null; }
+        String commandLine = new String(
+                Files.readAllBytes(new File(processDirectory, "cmdline").toPath()),
+                StandardCharsets.UTF_8);
+        String[] args = commandLine.split("\\u0000", -1);
+        if (args.length < 4 || !binary.getAbsolutePath().equals(args[0])
+                || !"run".equals(args[1]) || !"--config".equals(args[2])
+                || !config.getAbsolutePath().equals(args[3])) return null;
+        if (!processUidMatches(processDirectory, expectedUid)) return null;
+        String startTime = processStartTime(processDirectory);
+        String executable = binary.getCanonicalPath();
+        return new ProcessIdentity(pid, startTime, executable, commandLine);
     }
 
     private static boolean processUidMatches(File processDirectory, int expectedUid) throws IOException {
@@ -437,16 +458,10 @@ final class RuntimeProcessLauncher {
             if (!entry.isDirectory() || !entry.getName().matches("[0-9]+")) continue;
             try {
                 int pid = Integer.parseInt(entry.getName());
-                String commandLine = new String(Files.readAllBytes(new File(entry, "cmdline").toPath()), StandardCharsets.UTF_8);
-                String[] args = commandLine.split("\\u0000", -1);
-                if (args.length < 4 || !binary.getAbsolutePath().equals(args[0])
-                        || !"run".equals(args[1]) || !"--config".equals(args[2])
-                        || !config.getAbsolutePath().equals(args[3])) continue;
-                if (!processUidMatches(entry, expectedUid)) continue;
-                String startTime = processStartTime(entry);
-                String executable = new File(entry, "exe").getCanonicalPath();
+                ProcessIdentity identity = readProcessIdentity(entry, binary, config, expectedUid);
+                if (identity == null) continue;
                 if (found != null) throw new IllegalStateException("Multiple matching Tunnel Client processes found; refusing to choose an owner");
-                found = new ProcessIdentity(pid, startTime, executable, commandLine);
+                found = identity;
             } catch (IllegalStateException error) {
                 throw error;
             } catch (Exception ignored) { }
