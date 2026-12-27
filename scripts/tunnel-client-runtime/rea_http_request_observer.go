@@ -43,6 +43,10 @@ func (o *REAChannelObservation) beginHTTPTransport() string {
 
 func (o *REAChannelObservation) closeHTTPTransport(generation string) {
     if o == nil || o.ProtocolObservation == nil || generation == "" { return }
+    o.ProtocolObservation.mu.Lock()
+    current := generation == o.ProtocolObservation.details.ChildGeneration
+    o.ProtocolObservation.mu.Unlock()
+    if !current { return }
     o.ProtocolObservation.childClosed(generation, "http_transport_closed")
     o.clearAcceptedResponse()
 }
