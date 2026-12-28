@@ -132,6 +132,13 @@ public final class JitiRuntimeController {
     }
 
     public void restartAll(Listener listener, boolean userConfirmed) {
+        if (!userConfirmed) {
+            submit(listener, () -> {
+                record("system", ComponentStatus.BLOCKED, 0, "Restart all requires explicit user confirmation");
+                return false;
+            });
+            return;
+        }
         submitStop(listener, false, () -> {
             try {
                 requireBuddyMcp();
@@ -151,6 +158,13 @@ public final class JitiRuntimeController {
     }
 
     public void stopAll(Listener listener, boolean userConfirmed) {
+        if (!userConfirmed) {
+            submit(listener, () -> {
+                record("system", ComponentStatus.BLOCKED, 0, "Stop all requires explicit user confirmation");
+                return false;
+            });
+            return;
+        }
         submitStop(listener, true, () -> {
             desiredRunning = false;
             app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, false).apply();
@@ -173,13 +187,16 @@ public final class JitiRuntimeController {
     }
 
     public void stopBuddyTunnel(Listener listener, boolean userConfirmed) {
-        submitStop(listener, false, () -> {
-            if (!userConfirmed) {
+        if (!userConfirmed) {
+            submit(listener, () -> {
                 record("buddy-tunnel", ComponentStatus.BLOCKED, readPid(
                         new File(app.getFilesDir(), "runtime/tunnel-client")),
                         "Buddy tunnel stop requires explicit user confirmation");
                 return false;
-            }
+            });
+            return;
+        }
+        submitStop(listener, false, () -> {
             setProfileDesired("buddy-tunnel", false);
             stopProfile("buddy-tunnel", listener, true);
             RuntimeSnapshot snapshot = store.snapshot("buddy-tunnel");
@@ -188,13 +205,16 @@ public final class JitiRuntimeController {
     }
 
     public void restartProfile(String id, Listener listener, boolean userConfirmed) {
-        submitStop(listener, false, () -> {
-            if (operationCancelled()) return false;
-            if (!userConfirmed || !("buddy-tunnel".equals(id) || "rea-bridge".equals(id) || "droidmcp".equals(id))) {
+        if (!userConfirmed || !("buddy-tunnel".equals(id) || "rea-bridge".equals(id) || "droidmcp".equals(id))) {
+            submit(listener, () -> {
                 record(id == null ? "system" : id, ComponentStatus.BLOCKED, 0,
                         "Restart requires explicit confirmation and one of the three fixed embedded profiles");
                 return false;
-            }
+            });
+            return;
+        }
+        submitStop(listener, false, () -> {
+            if (operationCancelled()) return false;
             if ("droidmcp".equals(id) && !isDroidMcpLaunchAllowed(store.snapshot("rea-bridge"))) {
                 record(id, ComponentStatus.BLOCKED, 0,
                         "DroidMCP restart withheld; REA Bridge must confirm full READY before the existing process is stopped");
