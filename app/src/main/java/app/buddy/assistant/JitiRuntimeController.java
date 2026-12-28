@@ -121,6 +121,7 @@ public final class JitiRuntimeController {
 
     public void startAll(Listener listener) {
         submit(listener, () -> {
+            if (operationCancelled()) return false;
             desiredRunning = true;
             app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
             clearProfileDesiredOverrides();
@@ -225,6 +226,7 @@ public final class JitiRuntimeController {
     }
 
     private boolean startAllInline(Listener listener) throws Exception {
+        if (operationCancelled()) return false;
         desiredRunning = true;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
         clearProfileDesiredOverrides();
