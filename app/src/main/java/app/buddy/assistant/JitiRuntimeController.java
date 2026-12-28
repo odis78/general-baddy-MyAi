@@ -1061,6 +1061,7 @@ public final class JitiRuntimeController {
         final long operationEpoch = cancellationEpoch.get();
         try {
             worker.execute(() -> {
+                if (stopOperation) operationGate.markStopStarted();
                 activeOperationEpoch = operationEpoch;
                 boolean result = false;
                 try {
