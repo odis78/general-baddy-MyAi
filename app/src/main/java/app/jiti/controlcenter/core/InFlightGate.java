@@ -2,13 +2,14 @@ package app.jiti.controlcenter.core;
 
 /**
  * Process-local admission gate for the single JITI lifecycle worker.
- * One normal operation may run; one stop/restart may be queued behind it
- * to cancel it safely. Duplicate normal work and duplicate stop requests are rejected.
+ * One normal operation may run. A small bounded number of stop/restart
+ * operations may queue behind it so a later terminal stop can supersede a restart.
  */
 public final class InFlightGate {
+    private static final int MAX_QUEUED_STOPS = 2;
     private boolean inFlight;
     private boolean active;
-    private boolean stopPending;
+    private int queuedStops;
 
     public synchronized boolean tryAcquire() {
         if (inFlight) return false;
@@ -17,34 +18,43 @@ public final class InFlightGate {
         return true;
     }
 
-    /** Reserves the only queue slot for a stop/restart that must follow active work. */
+    /** Reserves a bounded queue slot for a stop/restart operation. */
     public synchronized boolean tryQueueStop() {
-        if (stopPending) return false;
-        if (!inFlight) inFlight = true;
-        stopPending = true;
+        if (queuedStops >= MAX_QUEUED_STOPS) return false;
+        inFlight = true;
+        queuedStops++;
         return true;
     }
 
-    /** Completes normal work, retaining admission while a stop is queued. */
+    /** Marks a previously reserved stop as the active worker operation. */
+    public synchronized void markStopStarted() {
+        if (queuedStops > 0) queuedStops--;
+        active = true;
+    }
+
+    /** Completes normal work, retaining admission while stop work remains queued. */
     public synchronized void release() {
         active = false;
-        if (!stopPending) inFlight = false;
+        if (queuedStops == 0) inFlight = false;
     }
 
-    /** Completes the reserved stop/restart operation. */
+    /** Completes a stop/restart, retaining admission if another stop is queued. */
     public synchronized void releaseStop() {
-        stopPending = false;
         active = false;
-        inFlight = false;
+        if (queuedStops == 0) inFlight = false;
     }
 
-    /** Rolls back a stop reservation if the executor rejected the queued task. */
+    /** Rolls back the most recently reserved stop if the executor rejected it. */
     public synchronized void cancelQueuedStop() {
-        stopPending = false;
-        if (!active) inFlight = false;
+        if (queuedStops > 0) queuedStops--;
+        if (!active && queuedStops == 0) inFlight = false;
     }
 
     public synchronized boolean isInFlight() {
         return inFlight;
+    }
+
+    public synchronized int queuedStops() {
+        return queuedStops;
     }
 }
