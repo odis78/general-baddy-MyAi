@@ -237,7 +237,7 @@ public final class JitiRuntimeController {
     }
 
     public void checkAll(Listener listener) {
-        submit(listener, () -> {
+        submitMonitor(listener, () -> {
             checkAllInternal();
             progress(listener, "Read-only проверка завершена. Состояния записаны в журнал JITI.");
             return allProfilesReady();
