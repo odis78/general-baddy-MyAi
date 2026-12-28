@@ -839,6 +839,7 @@ public final class JitiRuntimeController {
         boolean anyDesired = isProfileDesired("buddy-tunnel") || isProfileDesired("rea-bridge") || isProfileDesired("droidmcp");
         if (!anyDesired) return;
         for (String id : Arrays.asList("buddy-tunnel", "rea-bridge", "droidmcp")) {
+            if (operationCancelled()) return;
             if (!isProfileDesired(id)) continue;
             RuntimeSnapshot snapshot = store.snapshot(id);
             if (snapshot == null || snapshot.status == ComponentStatus.READY
@@ -871,6 +872,7 @@ public final class JitiRuntimeController {
             retryCounts.put(id, Math.min(attempts + 1, 10));
             retryAfter.put(id, now + decision.delayMillis);
             if ("rea-bridge".equals(id) || "droidmcp".equals(id)) {
+                if (operationCancelled()) return;
                 try {
                     ReaRuntimeInstaller.ensureHelperServers(app);
                 } catch (Exception helperError) {
@@ -882,6 +884,7 @@ public final class JitiRuntimeController {
             startProfile(id, null);
         }
 
+        if (operationCancelled()) return;
         // Reconcile an already-running main profile if the user's REA toggle or the
         // verified runtime state changed. The launcher stops only the exact owned PID.
         File buddyRuntimeDir = new File(app.getFilesDir(), "runtime/tunnel-client");
@@ -895,7 +898,7 @@ public final class JitiRuntimeController {
 
         // REA is an optional channel, not a fourth profile. Recover it independently,
         // then let startProfile perform a verified in-place identity-preserving restart.
-        if (isProfileDesired("buddy-tunnel")
+        if (!operationCancelled() && isProfileDesired("buddy-tunnel")
                 && app.getSharedPreferences("runtime", Context.MODE_PRIVATE).getBoolean("rea_enabled", true)
                 && !LegacyRuntimeConflictDetector.hasLegacyReaConflict()
                 && !ReaRuntimeInstaller.isReady(app)
@@ -1085,7 +1088,9 @@ public final class JitiRuntimeController {
         final long operationEpoch = cancellationEpoch.get();
         if (stopOperation || queuedStart) {
             Thread running = activeWorkerThread;
-            if (running != null && running != Thread.currentThread()) running.interrupt();
+            boolean interruptRunning = stopOperation ? activeWorkerKind != null
+                    : "monitor".equals(activeWorkerKind);
+            if (interruptRunning && running != null && running != Thread.currentThread()) running.interrupt();
         }
         final boolean startWasQueued = queuedStart;
         try {
@@ -1116,7 +1121,7 @@ public final class JitiRuntimeController {
             });
         } catch (RejectedExecutionException rejected) {
             if (stopOperation) operationGate.cancelQueuedStop(terminalStop);
-            else if (startWasQueued) operationGate.release();
+            else if (startWasQueued) operationGate.cancelQueuedStart();
             else operationGate.release();
             event("system", "OPERATION_REJECTED", "Lifecycle worker is shutting down; operation was not queued");
             if (listener != null) listener.onFinished(false);
