@@ -21,6 +21,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicLong;
 
 import app.jiti.controlcenter.core.CircuitBreaker;
 import app.jiti.controlcenter.core.CommandGate;
@@ -28,6 +30,7 @@ import app.jiti.controlcenter.core.ComponentRegistry;
 import app.jiti.controlcenter.core.ComponentStatus;
 import app.jiti.controlcenter.core.DependencyPlanner;
 import app.jiti.controlcenter.core.EmbeddedBuddyRegistry;
+import app.jiti.controlcenter.core.InFlightGate;
 import app.jiti.controlcenter.core.DiagnosticEvent;
 import app.jiti.controlcenter.core.ProcessIdentity;
 import app.jiti.controlcenter.core.RecoveryPolicy;
@@ -77,6 +80,9 @@ public final class JitiRuntimeController {
     private final EventStore store;
     private final ComponentRegistry registry = EmbeddedBuddyRegistry.create();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "jiti-lifecycle-owner"));
+    private final InFlightGate operationGate = new InFlightGate();
+    private final AtomicLong cancellationEpoch = new AtomicLong();
+    private volatile long activeOperationEpoch;
     private final Map<String, Process> ownedProcesses = new ConcurrentHashMap<>();
     private final Map<String, Integer> retryCounts = new ConcurrentHashMap<>();
     private final Map<String, Long> retryAfter = new ConcurrentHashMap<>();
@@ -88,7 +94,6 @@ public final class JitiRuntimeController {
     private final CommandGate commandGate;
     private volatile boolean autoRecovery;
     private volatile boolean desiredRunning;
-    private volatile boolean cancelRequested;
     private volatile boolean closed;
 
     JitiRuntimeController(Context context) {
@@ -115,22 +120,22 @@ public final class JitiRuntimeController {
     }
 
     public void startAll(Listener listener) {
-        cancelRequested = false;
-        desiredRunning = true;
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
-        clearProfileDesiredOverrides();
-        submit(listener, () -> runStartSequence(listener));
+        submit(listener, () -> {
+            desiredRunning = true;
+            app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
+            clearProfileDesiredOverrides();
+            return runStartSequence(listener);
+        });
     }
 
     public void restartAll(Listener listener, boolean userConfirmed) {
-        cancelRequested = true;
-        submit(listener, () -> {
+        cancellationEpoch.incrementAndGet();
+        submitStop(listener, () -> {
             try {
                 requireBuddyMcp();
                 requireControlPlaneKey();
                 RuntimeBinaryLocator.locate(app);
             } catch (Exception prerequisiteFailure) {
-                cancelRequested = false;
                 throw prerequisiteFailure;
             }
             stopAllInternal(listener, userConfirmed);
@@ -144,19 +149,19 @@ public final class JitiRuntimeController {
     }
 
     public void stopAll(Listener listener, boolean userConfirmed) {
-        cancelRequested = true;
+        cancellationEpoch.incrementAndGet();
         desiredRunning = false;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, false).apply();
         clearProfileDesiredOverrides();
-        submit(listener, () -> {
+        submitStop(listener, () -> {
             stopAllInternal(listener, userConfirmed);
             return allProfilesStopped();
         });
     }
 
     public void startBuddyTunnel(Listener listener) {
-        cancelRequested = false;
         submit(listener, () -> {
+            if (operationCancelled()) return false;
             requireBuddyMcp();
             requireControlPlaneKey();
             if (!Linux.installed(app)) throw new IllegalStateException("Buddy Linux/PRoot is not installed");
@@ -167,7 +172,8 @@ public final class JitiRuntimeController {
     }
 
     public void stopBuddyTunnel(Listener listener, boolean userConfirmed) {
-        submit(listener, () -> {
+        cancellationEpoch.incrementAndGet();
+        submitStop(listener, () -> {
             if (!userConfirmed) {
                 record("buddy-tunnel", ComponentStatus.BLOCKED, readPid(
                         new File(app.getFilesDir(), "runtime/tunnel-client")),
@@ -182,7 +188,9 @@ public final class JitiRuntimeController {
     }
 
     public void restartProfile(String id, Listener listener, boolean userConfirmed) {
-        submit(listener, () -> {
+        cancellationEpoch.incrementAndGet();
+        submitStop(listener, () -> {
+            if (operationCancelled()) return false;
             if (!userConfirmed || !("buddy-tunnel".equals(id) || "rea-bridge".equals(id) || "droidmcp".equals(id))) {
                 record(id == null ? "system" : id, ComponentStatus.BLOCKED, 0,
                         "Restart requires explicit confirmation and one of the three fixed embedded profiles");
@@ -192,9 +200,9 @@ public final class JitiRuntimeController {
             requireControlPlaneKey();
             if (!Linux.installed(app)) throw new IllegalStateException("Buddy Linux/PRoot is not installed");
             RuntimeBinaryLocator.locate(app);
-            cancelRequested = false;
             setProfileDesired(id, true);
             stopProfile(id, listener, true);
+            if (operationCancelled()) return false;
             RuntimeSnapshot stopped = store.snapshot(id);
             if (stopped == null || stopped.status != ComponentStatus.STOPPED) {
                 progress(listener, "Перезапуск отменён: безопасная остановка профиля не подтверждена.");
@@ -221,7 +229,6 @@ public final class JitiRuntimeController {
     }
 
     private boolean startAllInline(Listener listener) throws Exception {
-        cancelRequested = false;
         desiredRunning = true;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
         clearProfileDesiredOverrides();
@@ -257,12 +264,12 @@ public final class JitiRuntimeController {
         requireControlPlaneKey();
         stage(listener, "buddy-linux", "Проверка и подготовка Buddy Linux / Alpine / PRoot");
         Linux.install(app);
-        if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
+        if (operationCancelled()) return false;
 
         // The primary Buddy connection must not wait for REA downloads, DNS, or source recovery.
         stage(listener, "buddy-tunnel", "Запуск основного Buddy Tunnel и ожидание полного health / delivery readiness");
         boolean allReady = startProfile("buddy-tunnel", listener);
-        if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
+        if (operationCancelled()) return false;
         // Preserve the audited startup order: main Buddy tunnel, REA runtime,
         // pinned shared Node.js/helper payloads, Bridge, then DroidMCP.
         stage(listener, "rea-android", "Проверка REA 6.5.0 runtime и live-каталога 207 tools / 6 prompts");
@@ -294,7 +301,7 @@ public final class JitiRuntimeController {
             }
         }
 
-        if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
+        if (operationCancelled()) return false;
 
         // Shared helper preparation remains after the REA bootstrap, as required by
         // the audited dependency sequence. Each dependent service gets a visible STARTING state.
@@ -314,7 +321,7 @@ public final class JitiRuntimeController {
                     "Bridge and DroidMCP launches withheld because their shared prerequisite failed");
         }
 
-        if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
+        if (operationCancelled()) return false;
 
         // Attach the verified optional REA channel before the helper MCP profiles.
         // startProfile retains the existing identity-checked, single-process reconciliation.
@@ -326,13 +333,13 @@ public final class JitiRuntimeController {
                     "REA channel is not attached; Buddy main tunnel continues without it");
         }
 
-        if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
+        if (operationCancelled()) return false;
         String droidBlockedDetail = null;
         if (helpersReady) {
             stage(listener, "rea-bridge", "Запуск REA Bridge 0.1.3 и проверка 6 MCP-инструментов");
             boolean bridgeReady = startProfile("rea-bridge", listener);
             allReady &= bridgeReady;
-            if (closed || cancelRequested || Thread.currentThread().isInterrupted()) return false;
+            if (operationCancelled()) return false;
             if (bridgeReady) {
                 stage(listener, "droidmcp", "Запуск DroidMCP 0.4.0 и проверка 7 MCP-инструментов / двух корневых каталогов");
                 allReady &= startProfile("droidmcp", listener);
@@ -378,6 +385,12 @@ public final class JitiRuntimeController {
     }
 
     private boolean startProfile(String id, Listener listener) {
+        if (operationCancelled()) return false;
+        if ("droidmcp".equals(id) && !isDroidMcpLaunchAllowed(store.snapshot("rea-bridge"))) {
+            record(id, ComponentStatus.BLOCKED, 0,
+                    "DroidMCP launch withheld until REA Bridge confirms full READY state");
+            return false;
+        }
         String directory;
         String configName;
         int expectedTools;
@@ -521,7 +534,7 @@ public final class JitiRuntimeController {
     private boolean awaitReady(String id, File runtimeDir, int expectedTools, Listener listener) {
         File health = new File(runtimeDir, "health.url");
         long deadline = System.currentTimeMillis() + PROFILE_WAIT_MS;
-        while (!closed && !cancelRequested && System.currentTimeMillis() < deadline) {
+        while (!operationCancelled() && System.currentTimeMillis() < deadline) {
             Process process = ownedProcesses.get(id);
             if (process != null && !process.isAlive()) {
                 int exitCode = -1;
@@ -618,7 +631,7 @@ public final class JitiRuntimeController {
     private boolean waitForExit(File runtimeDir, File config, ProcessIdentity expected, long timeoutMs) {
         long deadline = System.currentTimeMillis() + timeoutMs;
         File procDirectory = new File("/proc/" + expected.pid);
-        while (System.currentTimeMillis() < deadline) {
+        while (!operationCancelled() && System.currentTimeMillis() < deadline) {
             if (!procDirectory.exists()) return true;
             ProcessIdentity current = readOwnedIdentity(runtimeDir, config);
             if (current == null || !expected.matchesStable(current.pid, current.startTime,
@@ -822,7 +835,7 @@ public final class JitiRuntimeController {
     private void monitorCycle() {
         if (closed) return;
         checkAllInternal();
-        if (cancelRequested || !autoRecovery) return;
+        if (operationCancelled() || !autoRecovery) return;
         boolean anyDesired = isProfileDesired("buddy-tunnel") || isProfileDesired("rea-bridge") || isProfileDesired("droidmcp");
         if (!anyDesired) return;
         for (String id : Arrays.asList("buddy-tunnel", "rea-bridge", "droidmcp")) {
@@ -914,6 +927,7 @@ public final class JitiRuntimeController {
     }
 
     private void requireBuddyMcp() throws Exception {
+        if (operationCancelled()) throw new java.util.concurrent.CancellationException("Runtime operation cancelled");
         // The unified launch may be requested while Buddy's AccessibilityService was
         // dropped by Android. Reuse Buddy's existing guarded recovery path: it restores
         // access only when the user previously enabled it and the configured background
@@ -926,6 +940,7 @@ public final class JitiRuntimeController {
             if (BuddyService.get() != null && RuntimeHealthProbe.isBuddyMcpAvailable(app)) return;
             Thread.sleep(250);
         }
+        if (operationCancelled()) throw new java.util.concurrent.CancellationException("Runtime operation cancelled");
         throw new IllegalStateException("Buddy Accessibility/MCP host is not ready on 127.0.0.1:8766; enable Buddy Accessibility in Android Settings if automatic recovery was not permitted");
     }
 
@@ -1023,20 +1038,62 @@ public final class JitiRuntimeController {
     }
 
     private void submit(Listener listener, Work work) {
+        submitInternal(listener, work, false);
+    }
+
+    /** Stop/restart is the sole operation allowed to queue behind active work. */
+    private void submitStop(Listener listener, Work work) {
+        submitInternal(listener, work, true);
+    }
+
+    private void submitInternal(Listener listener, Work work, boolean stopOperation) {
         if (closed) {
+            if (stopOperation) operationGate.cancelQueuedStop();
             if (listener != null) listener.onFinished(false);
             return;
         }
-        worker.execute(() -> {
-            boolean result = false;
-            try { result = work.run(); }
-            catch (Exception error) {
-                event("system", "ERROR", safe(error));
-                progress(listener, safe(error));
-            } finally {
-                if (listener != null) listener.onFinished(result);
-            }
-        });
+        boolean admitted = stopOperation ? operationGate.tryQueueStop() : operationGate.tryAcquire();
+        if (!admitted) {
+            event("system", "OPERATION_REJECTED",
+                    stopOperation ? "A stop/restart is already pending" : "Another lifecycle operation is already running");
+            if (listener != null) listener.onFinished(false);
+            return;
+        }
+        final long operationEpoch = cancellationEpoch.get();
+        try {
+            worker.execute(() -> {
+                activeOperationEpoch = operationEpoch;
+                boolean result = false;
+                try {
+                    if (!operationCancelled()) result = work.run();
+                } catch (Exception error) {
+                    if (!operationCancelled()) {
+                        event("system", "ERROR", safe(error));
+                        progress(listener, safe(error));
+                    } else {
+                        event("system", "OPERATION_CANCELLED", "Lifecycle operation cancelled by a newer stop/restart request");
+                    }
+                } finally {
+                    if (stopOperation) operationGate.releaseStop();
+                    else operationGate.release();
+                    if (listener != null) listener.onFinished(result);
+                }
+            });
+        } catch (RejectedExecutionException rejected) {
+            if (stopOperation) operationGate.cancelQueuedStop();
+            else operationGate.release();
+            event("system", "OPERATION_REJECTED", "Lifecycle worker is shutting down; operation was not queued");
+            if (listener != null) listener.onFinished(false);
+        }
+    }
+
+    private boolean operationCancelled() {
+        return closed || Thread.currentThread().isInterrupted()
+                || activeOperationEpoch != cancellationEpoch.get();
+    }
+
+    static boolean isDroidMcpLaunchAllowed(RuntimeSnapshot bridge) {
+        return bridge != null && bridge.status == ComponentStatus.READY;
     }
 
     private interface Work { boolean run() throws Exception; }
@@ -1044,7 +1101,7 @@ public final class JitiRuntimeController {
     void shutdown() {
         if (closed) return;
         closed = true;
-        cancelRequested = true;
+        cancellationEpoch.incrementAndGet();
         worker.shutdownNow();
         Thread cleanup = new Thread(this::signalAllOwnedForShutdown, "jiti-shutdown");
         cleanup.setDaemon(false);
