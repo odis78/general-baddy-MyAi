@@ -83,6 +83,8 @@ public final class JitiRuntimeController {
     private final InFlightGate operationGate = new InFlightGate();
     private final AtomicLong cancellationEpoch = new AtomicLong();
     private volatile long activeOperationEpoch;
+    private volatile Thread activeWorkerThread;
+    private volatile String activeWorkerKind;
     private final Map<String, Process> ownedProcesses = new ConcurrentHashMap<>();
     private final Map<String, Integer> retryCounts = new ConcurrentHashMap<>();
     private final Map<String, Long> retryAfter = new ConcurrentHashMap<>();
@@ -120,7 +122,7 @@ public final class JitiRuntimeController {
     }
 
     public void startAll(Listener listener) {
-        submit(listener, () -> {
+        submitStart(listener, () -> {
             if (operationCancelled()) return false;
             desiredRunning = true;
             app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, true).apply();
@@ -159,7 +161,7 @@ public final class JitiRuntimeController {
     }
 
     public void startBuddyTunnel(Listener listener) {
-        submit(listener, () -> {
+        submitStart(listener, () -> {
             if (operationCancelled()) return false;
             requireBuddyMcp();
             requireControlPlaneKey();
@@ -219,7 +221,7 @@ public final class JitiRuntimeController {
 
     /** Called only by the user-started foreground monitor; the controller remains the sole process/recovery owner. */
     public void monitorNow(Listener listener) {
-        submit(listener, () -> {
+        submitMonitor(listener, () -> {
             monitorCycle();
             return allProfilesReady();
         });
@@ -1036,40 +1038,64 @@ public final class JitiRuntimeController {
     }
 
     private void submit(Listener listener, Work work) {
-        submitInternal(listener, work, false);
+        submitInternal(listener, work, false, false, "operation", false);
     }
 
-    /** Stop/restart is the sole operation allowed to queue behind active work. */
+    private void submitStart(Listener listener, Work work) {
+        submitInternal(listener, work, false, false, "start", true);
+    }
+
+    private void submitMonitor(Listener listener, Work work) {
+        submitInternal(listener, work, false, false, "monitor", false);
+    }
+
     private void submitStop(Listener listener, boolean terminalStop, Work work) {
-        submitInternal(listener, work, true, terminalStop);
+        submitInternal(listener, work, true, terminalStop, "stop", false);
     }
 
-    private void submitInternal(Listener listener, Work work, boolean stopOperation) {
-        submitInternal(listener, work, stopOperation, false);
-    }
-
-    private void submitInternal(Listener listener, Work work, boolean stopOperation, boolean terminalStop) {
+    private void submitInternal(Listener listener, Work work, boolean stopOperation,
+                                boolean terminalStop, String operationKind, boolean priorityStart) {
         if (closed) {
             if (stopOperation) operationGate.cancelQueuedStop(terminalStop);
             if (listener != null) listener.onFinished(false);
             return;
         }
-        boolean admitted = stopOperation
-                ? operationGate.tryQueueStop(terminalStop) : operationGate.tryAcquire();
+        boolean queuedStart = false;
+        boolean admitted;
+        if (stopOperation) {
+            admitted = operationGate.tryQueueStop(terminalStop);
+        } else if (priorityStart) {
+            admitted = operationGate.tryAcquire("start");
+            if (!admitted && operationGate.tryQueueStartBehindMonitor()) {
+                admitted = true;
+                queuedStart = true;
+            }
+        } else {
+            admitted = operationGate.tryAcquire(operationKind);
+        }
         if (!admitted) {
             event("system", "OPERATION_REJECTED",
-                    stopOperation ? "A stop/restart is already pending" : "Another lifecycle operation is already running");
+                    stopOperation ? "A stop/restart is already pending"
+                            : "Another lifecycle operation is already running");
             if (listener != null) listener.onFinished(false);
             return;
         }
-        // Advance only after reserving the stop slot. A duplicate stop must not
-        // invalidate the already-queued stop operation.
-        if (stopOperation) cancellationEpoch.incrementAndGet();
+        // Only accepted preempting operations advance the epoch.
+        if (stopOperation || queuedStart) cancellationEpoch.incrementAndGet();
         final long operationEpoch = cancellationEpoch.get();
+        if (stopOperation || queuedStart) {
+            Thread running = activeWorkerThread;
+            if (running != null && running != Thread.currentThread()) running.interrupt();
+        }
+        final boolean startWasQueued = queuedStart;
         try {
             worker.execute(() -> {
+                if (!closed) Thread.interrupted(); // clear an interrupt left by the preceding, cancelled task
                 if (stopOperation) operationGate.markStopStarted(terminalStop);
+                else if (startWasQueued) operationGate.markStartStarted();
                 activeOperationEpoch = operationEpoch;
+                activeWorkerThread = Thread.currentThread();
+                activeWorkerKind = operationKind;
                 boolean result = false;
                 try {
                     if (!operationCancelled()) result = work.run();
@@ -1078,9 +1104,11 @@ public final class JitiRuntimeController {
                         event("system", "ERROR", safe(error));
                         progress(listener, safe(error));
                     } else {
-                        event("system", "OPERATION_CANCELLED", "Lifecycle operation cancelled by a newer stop/restart request");
+                        event("system", "OPERATION_CANCELLED", "Lifecycle operation cancelled by a newer stop/start request");
                     }
                 } finally {
+                    activeWorkerThread = null;
+                    activeWorkerKind = null;
                     if (stopOperation) operationGate.releaseStop(terminalStop);
                     else operationGate.release();
                     if (listener != null) listener.onFinished(result);
@@ -1088,6 +1116,7 @@ public final class JitiRuntimeController {
             });
         } catch (RejectedExecutionException rejected) {
             if (stopOperation) operationGate.cancelQueuedStop(terminalStop);
+            else if (startWasQueued) operationGate.release();
             else operationGate.release();
             event("system", "OPERATION_REJECTED", "Lifecycle worker is shutting down; operation was not queued");
             if (listener != null) listener.onFinished(false);
