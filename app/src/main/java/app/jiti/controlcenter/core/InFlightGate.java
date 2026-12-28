@@ -1,14 +1,17 @@
 package app.jiti.controlcenter.core;
 
 /**
- * Process-local admission gate for the single JITI lifecycle worker.
- * One normal operation may run. A small bounded number of stop/restart
- * operations may queue behind it so a later terminal stop can supersede a restart.
+ * Admission gate for the single JITI lifecycle worker.
+ * One normal operation may run; stop/restart work has a small bounded queue.
+ * A terminal stop has a reserved slot and cannot be followed by a restart request.
  */
 public final class InFlightGate {
-    private static final int MAX_QUEUED_STOPS = 2;
+    private static final int MAX_QUEUED_RESTARTS = 2;
+    private static final int MAX_QUEUED_STOPS = MAX_QUEUED_RESTARTS + 1;
     private boolean inFlight;
     private boolean active;
+    private boolean terminalStopQueued;
+    private boolean terminalStopActive;
     private int queuedStops;
 
     public synchronized boolean tryAcquire() {
@@ -18,35 +21,41 @@ public final class InFlightGate {
         return true;
     }
 
-    /** Reserves a bounded queue slot for a stop/restart operation. */
-    public synchronized boolean tryQueueStop() {
-        if (queuedStops >= MAX_QUEUED_STOPS) return false;
+    public synchronized boolean tryQueueStop(boolean terminalStop) {
+        if (terminalStop) {
+            if (terminalStopQueued || queuedStops >= MAX_QUEUED_STOPS) return false;
+            terminalStopQueued = true;
+        } else {
+            if (terminalStopQueued || terminalStopActive || queuedStops >= MAX_QUEUED_RESTARTS) return false;
+        }
         inFlight = true;
         queuedStops++;
         return true;
     }
 
-    /** Marks a previously reserved stop as the active worker operation. */
-    public synchronized void markStopStarted() {
+    public synchronized void markStopStarted(boolean terminalStop) {
         if (queuedStops > 0) queuedStops--;
+        if (terminalStop) {
+            terminalStopQueued = false;
+            terminalStopActive = true;
+        }
         active = true;
     }
 
-    /** Completes normal work, retaining admission while stop work remains queued. */
     public synchronized void release() {
         active = false;
         if (queuedStops == 0) inFlight = false;
     }
 
-    /** Completes a stop/restart, retaining admission if another stop is queued. */
-    public synchronized void releaseStop() {
+    public synchronized void releaseStop(boolean terminalStop) {
         active = false;
+        if (terminalStop) terminalStopActive = false;
         if (queuedStops == 0) inFlight = false;
     }
 
-    /** Rolls back the most recently reserved stop if the executor rejected it. */
-    public synchronized void cancelQueuedStop() {
+    public synchronized void cancelQueuedStop(boolean terminalStop) {
         if (queuedStops > 0) queuedStops--;
+        if (terminalStop) terminalStopQueued = false;
         if (!active && queuedStops == 0) inFlight = false;
     }
 
