@@ -719,9 +719,9 @@ jobs:
           chmod 600 "$RUNNER_TEMP/buddy-release.jks"
           test -s "$RUNNER_TEMP/buddy-release.jks"
           "$TOOLS/aapt" dump badging "$BASELINE_APK" | grep -F "package: name='app.buddy.assistant.internal'"
-          "$TOOLS/aapt" dump badging "$BASELINE_APK" | grep -F "versionCode='453' versionName='2.7.30'"
+          "$TOOLS/aapt" dump badging "$BASELINE_APK" | grep -F "versionCode='452' versionName='2.7.29'"
           "$TOOLS/aapt" dump badging "$CANDIDATE_APK" | grep -F "package: name='app.buddy.assistant.internal'"
-          "$TOOLS/aapt" dump badging "$CANDIDATE_APK" | grep -F "versionCode='452' versionName='2.7.29'"
+          "$TOOLS/aapt" dump badging "$CANDIDATE_APK" | grep -F "versionCode='453' versionName='2.7.30'"
           for original in "$BASELINE_APK" "$CANDIDATE_APK"; do
             "$TOOLS/apksigner" verify --verbose "$original"
             cert="$("$TOOLS/apksigner" verify --print-certs "$original" | sed -nE 's/^.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\1/p' | head -n 1 | tr -d ':')"
@@ -746,7 +746,7 @@ jobs:
           UPGRADE_TEST_CERT="$("$TOOLS/apksigner" verify --print-certs dist/update-test/upgrade-test.apk | sed -nE 's/^.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\1/p' | head -n 1 | tr -d ':')"
           test -n "$UPGRADE_TEST_CERT" && test "$(printf '%s' "$UPGRADE_TEST_CERT" | tr '[:upper:]' '[:lower:]')" = "$EXPECTED_CERT"
           {
-            echo "baseline=2.7.29 versionCode=453 package=app.buddy.assistant.internal"
+            echo "baseline=2.7.29 versionCode=452 package=app.buddy.assistant.internal"
             echo "candidate=2.7.30 versionCode=453 package=app.buddy.assistant.internal"
             echo "release_certificate_sha256=$EXPECTED_CERT"
             echo "upgrade_instrumentation_certificate_sha256=$UPGRADE_TEST_CERT"
@@ -776,7 +776,7 @@ jobs:
           "$ADB" install dist/update-test/baseline.apk | tee dist/package-update-baseline-install.txt
           "$ADB" shell dumpsys package app.buddy.assistant.internal | tee dist/package-update-baseline-state.txt
           grep -E 'versionCode=452([[:space:]]|$)' dist/package-update-baseline-state.txt
-          grep -F 'versionName=2.7.30' dist/package-update-baseline-state.txt
+          grep -F 'versionName=2.7.29' dist/package-update-baseline-state.txt
           "$ADB" install dist/update-test/upgrade-test.apk | tee dist/package-update-instrumentation-install.txt
           "$ADB" shell am instrument -w -r -e class app.buddy.assistant.UpgradePersistenceTest -e mode write \
             app.buddy.assistant.internal.test/androidx.test.runner.AndroidJUnitRunner \
@@ -787,8 +787,8 @@ jobs:
           sleep 2
           "$ADB" install -r dist/update-test/candidate.apk | tee dist/package-update-candidate-install.txt
           "$ADB" shell dumpsys package app.buddy.assistant.internal | tee dist/package-update-candidate-state.txt
-          grep -E 'versionCode=452([[:space:]]|$)' dist/package-update-candidate-state.txt
-          grep -F 'versionName=2.7.29' dist/package-update-candidate-state.txt
+          grep -E 'versionCode=453([[:space:]]|$)' dist/package-update-candidate-state.txt
+          grep -F 'versionName=2.7.30' dist/package-update-candidate-state.txt
           "$ADB" shell am instrument -w -r -e class app.buddy.assistant.UpgradePersistenceTest -e mode verify \
             app.buddy.assistant.internal.test/androidx.test.runner.AndroidJUnitRunner \
             | tee dist/package-update-persistence-verify.txt
