@@ -6,6 +6,8 @@ package app.jiti.controlcenter.core;
  * A user start may supersede a monitor cycle, and a terminal stop has priority.
  */
 public final class InFlightGate {
+    public enum StartAdmission { ACQUIRED, QUEUED_BEHIND_MONITOR, REJECTED }
+
     private static final int MAX_QUEUED_RESTARTS = 2;
     private static final int MAX_QUEUED_STOPS = MAX_QUEUED_RESTARTS + 1;
     private boolean inFlight;
@@ -28,12 +30,19 @@ public final class InFlightGate {
         return true;
     }
 
-    /** Reserves one user-start slot only while the monitor owns the worker. */
-    public synchronized boolean tryQueueStartBehindMonitor() {
-        if (!inFlight || !active || !"monitor".equals(activeKind)
-                || queuedStart || queuedStops > 0) return false;
+    /** Atomically acquires an idle worker or queues a user start behind monitor-only work. */
+    public synchronized StartAdmission tryAcquireStart() {
+        if (!inFlight) {
+            inFlight = true;
+            active = true;
+            activeKind = "start";
+            return StartAdmission.ACQUIRED;
+        }
+        if (!active || !"monitor".equals(activeKind) || queuedStart || queuedStops > 0) {
+            return StartAdmission.REJECTED;
+        }
         queuedStart = true;
-        return true;
+        return StartAdmission.QUEUED_BEHIND_MONITOR;
     }
 
     public synchronized boolean isMonitorActive() {
