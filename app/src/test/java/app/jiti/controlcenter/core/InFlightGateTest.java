@@ -21,4 +21,35 @@ public class InFlightGateTest {
         assertFalse(gate.isInFlight());
         assertTrue(gate.tryAcquire());
     }
+
+    @Test public void oneStopMayQueueBehindActiveOperationAndKeepsGateHeld() {
+        InFlightGate gate = new InFlightGate();
+        assertTrue(gate.tryAcquire());
+        assertTrue(gate.tryQueueStop());
+        assertFalse(gate.tryQueueStop());
+        assertFalse(gate.tryAcquire());
+        gate.release();
+        assertTrue(gate.isInFlight());
+        gate.releaseStop();
+        assertFalse(gate.isInFlight());
+        assertTrue(gate.tryAcquire());
+    }
+
+    @Test public void stopCanAcquireIdleGateAndReleaseIt() {
+        InFlightGate gate = new InFlightGate();
+        assertTrue(gate.tryQueueStop());
+        assertFalse(gate.tryAcquire());
+        gate.releaseStop();
+        assertFalse(gate.isInFlight());
+    }
+
+    @Test public void rejectedStopReservationCanBeRolledBackWithoutReleasingActiveWork() {
+        InFlightGate gate = new InFlightGate();
+        assertTrue(gate.tryAcquire());
+        assertTrue(gate.tryQueueStop());
+        gate.cancelQueuedStop();
+        assertTrue(gate.isInFlight());
+        gate.release();
+        assertFalse(gate.isInFlight());
+    }
 }
