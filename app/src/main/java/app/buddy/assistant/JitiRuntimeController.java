@@ -1082,11 +1082,9 @@ public final class JitiRuntimeController {
         if (stopOperation) {
             admitted = operationGate.tryQueueStop(terminalStop);
         } else if (priorityStart) {
-            admitted = operationGate.tryAcquire("start");
-            if (!admitted && operationGate.tryQueueStartBehindMonitor()) {
-                admitted = true;
-                queuedStart = true;
-            }
+            InFlightGate.StartAdmission startAdmission = operationGate.tryAcquireStart();
+            admitted = startAdmission != InFlightGate.StartAdmission.REJECTED;
+            queuedStart = startAdmission == InFlightGate.StartAdmission.QUEUED_BEHIND_MONITOR;
         } else {
             admitted = operationGate.tryAcquire(operationKind);
         }
