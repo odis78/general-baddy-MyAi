@@ -215,7 +215,7 @@ public final class JitiRuntimeController {
         }
         submitStop(listener, false, () -> {
             if (operationCancelled()) return false;
-            if ("droidmcp".equals(id) && !isDroidMcpLaunchAllowed(store.snapshot("rea-bridge"))) {
+            if ("droidmcp".equals(id) && !isBridgeLiveReady()) {
                 record(id, ComponentStatus.BLOCKED, 0,
                         "DroidMCP restart withheld; REA Bridge must confirm full READY before the existing process is stopped");
                 return false;
@@ -416,7 +416,7 @@ public final class JitiRuntimeController {
 
     private boolean startProfile(String id, Listener listener) {
         if (operationCancelled()) return false;
-        if ("droidmcp".equals(id) && !isDroidMcpLaunchAllowed(store.snapshot("rea-bridge"))) {
+        if ("droidmcp".equals(id) && !isBridgeLiveReady()) {
             record(id, ComponentStatus.BLOCKED, 0,
                     "DroidMCP launch withheld until REA Bridge confirms full READY state");
             return false;
@@ -1165,8 +1165,23 @@ public final class JitiRuntimeController {
                 || activeOperationEpoch != cancellationEpoch.get();
     }
 
-    static boolean isDroidMcpLaunchAllowed(RuntimeSnapshot bridge) {
-        return bridge != null && bridge.status == ComponentStatus.READY;
+    private boolean isBridgeLiveReady() {
+        File runtimeDir = new File(app.getFilesDir(), "runtime/bridge-tunnel");
+        File config = new File(runtimeDir, "stdio-mcp.yaml");
+        File health = new File(runtimeDir, "health.url");
+        RuntimeSnapshot bridge = store.snapshot("rea-bridge");
+        boolean identityVerified = readOwnedIdentity(runtimeDir, config) != null;
+        boolean healthReady = RuntimeHealthProbe.isReady(health);
+        boolean mcpDiscovered = RuntimeHealthProbe.isMcpDiscovered(health, 6);
+        boolean remoteAccepted = RuntimeHealthProbe.isRemoteConnected(health, 6);
+        return isDroidMcpLaunchAllowed(bridge, identityVerified, healthReady, mcpDiscovered, remoteAccepted);
+    }
+
+    static boolean isDroidMcpLaunchAllowed(RuntimeSnapshot bridge, boolean identityVerified,
+                                           boolean healthReady, boolean mcpDiscovered,
+                                           boolean remoteAccepted) {
+        return bridge != null && bridge.status == ComponentStatus.READY
+                && identityVerified && healthReady && mcpDiscovered && remoteAccepted;
     }
 
     private interface Work { boolean run() throws Exception; }
