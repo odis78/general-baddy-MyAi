@@ -46,6 +46,11 @@ public final class InFlightGate {
         activeKind = "start";
     }
 
+    public synchronized void cancelQueuedStart() {
+        queuedStart = false;
+        if (!active && queuedStops == 0) inFlight = false;
+    }
+
     public synchronized boolean tryQueueStop(boolean terminalStop) {
         if (terminalStop) {
             if (terminalStopQueued || queuedStops >= MAX_QUEUED_STOPS) return false;
