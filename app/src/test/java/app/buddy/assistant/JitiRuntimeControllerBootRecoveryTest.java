@@ -34,14 +34,19 @@ public class JitiRuntimeControllerBootRecoveryTest {
         assertFalse(JitiRuntimeController.shouldAttachReaChannel(false, false, true, true, true));
         assertFalse(JitiRuntimeController.shouldAttachReaChannel(true, true, true, true, true));
     }
-    @Test public void droidMcpLaunchRequiresBridgeFullReadiness() {
-        assertFalse(JitiRuntimeController.isDroidMcpLaunchAllowed(null));
-        assertFalse(JitiRuntimeController.isDroidMcpLaunchAllowed(new RuntimeSnapshot(
-                "rea-bridge", ComponentStatus.RUNNING, 1L, 10, 0, 0, "health only")));
-        assertFalse(JitiRuntimeController.isDroidMcpLaunchAllowed(new RuntimeSnapshot(
-                "rea-bridge", ComponentStatus.NOT_READY, 1L, 10, 0, 0, "delivery pending")));
-        assertTrue(JitiRuntimeController.isDroidMcpLaunchAllowed(new RuntimeSnapshot(
-                "rea-bridge", ComponentStatus.READY, 1L, 10, 0, 0, "full readiness")));
+    @Test public void droidMcpLaunchRequiresFreshBridgeIdentityAndDeliveryProof() {
+        RuntimeSnapshot ready = new RuntimeSnapshot(
+                "rea-bridge", ComponentStatus.READY, 1L, 10, 0, 0, "full readiness");
+        assertFalse(JitiRuntimeController.isDroidMcpLaunchAllowed(
+                null, true, true, true, true));
+        assertFalse(JitiRuntimeController.isDroidMcpLaunchAllowed(
+                new RuntimeSnapshot("rea-bridge", ComponentStatus.RUNNING, 1L, 10, 0, 0, "health only"),
+                true, true, true, true));
+        assertFalse(JitiRuntimeController.isDroidMcpLaunchAllowed(ready, false, true, true, true));
+        assertFalse(JitiRuntimeController.isDroidMcpLaunchAllowed(ready, true, false, true, true));
+        assertFalse(JitiRuntimeController.isDroidMcpLaunchAllowed(ready, true, true, false, true));
+        assertFalse(JitiRuntimeController.isDroidMcpLaunchAllowed(ready, true, true, true, false));
+        assertTrue(JitiRuntimeController.isDroidMcpLaunchAllowed(ready, true, true, true, true));
     }
 
 }
