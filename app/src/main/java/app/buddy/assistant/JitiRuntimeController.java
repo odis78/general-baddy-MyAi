@@ -303,6 +303,7 @@ public final class JitiRuntimeController {
                 record("rea-android", ComponentStatus.AVAILABLE, 0,
                         "REA runtime verified; reconciling optional channel rea in the existing Buddy main profile");
             } catch (Exception reaError) {
+                if (operationCancelled()) return false;
                 reaFailureDetail = "REA channel unavailable; Buddy main tunnel remains independent: " + safe(reaError);
                 record("rea-android", ComponentStatus.ERROR, 0, reaFailureDetail);
                 allReady = false;
@@ -322,6 +323,7 @@ public final class JitiRuntimeController {
             event("system", "HELPER_RUNTIME_READY",
                     "Pinned Node.js and both helper MCP payloads passed installation and integrity checks");
         } catch (Exception helperError) {
+            if (operationCancelled()) return false;
             helpersReady = false;
             allReady = false;
             helperFailureDetail = "Внутренние Bridge/DroidMCP компоненты не подготовлены: " + safe(helperError);
@@ -464,6 +466,7 @@ public final class JitiRuntimeController {
         }
         if (readOwnedIdentity(runtimeDir, config) != null) {
             boolean ready = awaitReady(id, runtimeDir, expectedTools, listener);
+            if (operationCancelled()) return false;
             if (!ready) {
                 record(id, ComponentStatus.NOT_READY, readPid(runtimeDir),
                         "Existing verified process retained; no duplicate start attempted. " + profileDiagnostics(runtimeDir));
@@ -512,6 +515,7 @@ public final class JitiRuntimeController {
             else process = RuntimeProcessLauncher.startConfigured(app, includeReaChannel);
             ownedProcesses.put(id, process);
             boolean ready = awaitReady(id, runtimeDir, expectedTools, listener);
+            if (operationCancelled()) return false;
             if (ready) {
                 breakers.computeIfAbsent(id, key -> new CircuitBreaker(2, 120_000L)).recordSuccess();
                 retryCounts.remove(id);
@@ -525,6 +529,7 @@ public final class JitiRuntimeController {
             }
             return ready;
         } catch (Exception error) {
+            if (operationCancelled()) return false;
             record(id, ComponentStatus.ERROR, readPid(runtimeDir), safe(error));
             breakers.computeIfAbsent(id, key -> new CircuitBreaker(2, 120_000L))
                     .recordFailure(error.getClass().getSimpleName(), System.currentTimeMillis());
@@ -884,6 +889,7 @@ public final class JitiRuntimeController {
                 try {
                     ReaRuntimeInstaller.ensureHelperServers(app);
                 } catch (Exception helperError) {
+                    if (operationCancelled()) return;
                     record(id, ComponentStatus.ERROR, 0, "Helper payload recovery failed: " + safe(helperError));
                     breaker.recordFailure("helper-payload-recovery", now);
                     continue;
@@ -929,6 +935,7 @@ public final class JitiRuntimeController {
                         startProfile("buddy-tunnel", null);
                     }
                 } catch (Exception error) {
+                    if (operationCancelled()) return;
                     record("rea-android", ComponentStatus.ERROR, 0,
                             "Automatic REA recovery failed; Buddy main tunnel remains independent: " + safe(error));
                     breaker.recordFailure(error.getClass().getSimpleName(), now);
