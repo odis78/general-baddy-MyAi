@@ -330,7 +330,18 @@ final class Linux {
             }
         });
         reader.start();
-        boolean done = p.waitFor(timeoutSec, TimeUnit.SECONDS);
+        boolean done;
+        try {
+            done = p.waitFor(timeoutSec, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            // Controller cancellation must not strand the PRoot process tree.
+            try { killTree(p); }
+            catch (RuntimeException cleanupFailure) { interrupted.addSuppressed(cleanupFailure); }
+            try { reader.join(2000); }
+            catch (InterruptedException readerInterrupted) { interrupted.addSuppressed(readerInterrupted); }
+            Thread.currentThread().interrupt();
+            throw interrupted;
+        }
         if (!done) killTree(p);
         reader.join(2000);
         String text;
