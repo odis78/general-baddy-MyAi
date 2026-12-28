@@ -151,10 +151,10 @@ public final class JitiRuntimeController {
     }
 
     public void stopAll(Listener listener, boolean userConfirmed) {
-        desiredRunning = false;
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, false).apply();
-        clearProfileDesiredOverrides();
         submitStop(listener, true, () -> {
+            desiredRunning = false;
+            app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, false).apply();
+            clearProfileDesiredOverrides();
             stopAllInternal(listener, userConfirmed);
             return allProfilesStopped();
         });
