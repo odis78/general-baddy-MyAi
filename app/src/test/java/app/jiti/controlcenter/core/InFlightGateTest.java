@@ -111,4 +111,14 @@ public class InFlightGateTest {
         assertFalse(gate.isInFlight());
     }
 
+    @Test public void rejectedQueuedStartReleasesReservationAfterMonitorCompletes() {
+        InFlightGate gate = new InFlightGate();
+        assertTrue(gate.tryAcquire("monitor"));
+        assertTrue(gate.tryQueueStartBehindMonitor());
+        gate.release();
+        assertTrue(gate.isInFlight());
+        gate.cancelQueuedStart();
+        assertFalse(gate.isInFlight());
+    }
+
 }
