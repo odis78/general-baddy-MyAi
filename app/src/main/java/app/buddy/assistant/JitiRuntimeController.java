@@ -1067,7 +1067,6 @@ public final class JitiRuntimeController {
     private void submitInternal(Listener listener, Work work, boolean stopOperation,
                                 boolean terminalStop, String operationKind, boolean priorityStart) {
         if (closed) {
-            if (stopOperation) operationGate.cancelQueuedStop(terminalStop);
             if (listener != null) listener.onFinished(false);
             return;
         }
