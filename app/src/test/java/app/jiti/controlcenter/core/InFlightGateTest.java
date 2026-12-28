@@ -82,4 +82,33 @@ public class InFlightGateTest {
         gate.release();
         assertFalse(gate.isInFlight());
     }
+    @Test public void userStartQueuesBehindAndSupersedesMonitorOnlyWork() {
+        InFlightGate gate = new InFlightGate();
+        assertTrue(gate.tryAcquire("monitor"));
+        assertTrue(gate.isMonitorActive());
+        assertTrue(gate.tryQueueStartBehindMonitor());
+        assertFalse(gate.tryQueueStartBehindMonitor());
+        assertFalse(gate.tryAcquire("start"));
+        gate.release();
+        assertTrue(gate.isInFlight());
+        gate.markStartStarted();
+        assertFalse(gate.isMonitorActive());
+        gate.release();
+        assertFalse(gate.isInFlight());
+    }
+
+    @Test public void userStartDoesNotQueueBehindLifecycleWorkOrStop() {
+        InFlightGate gate = new InFlightGate();
+        assertTrue(gate.tryAcquire("start"));
+        assertFalse(gate.tryQueueStartBehindMonitor());
+        gate.release();
+        assertTrue(gate.tryAcquire("monitor"));
+        assertTrue(gate.tryQueueStop(true));
+        assertFalse(gate.tryQueueStartBehindMonitor());
+        gate.release();
+        gate.markStopStarted(true);
+        gate.releaseStop(true);
+        assertFalse(gate.isInFlight());
+    }
+
 }
