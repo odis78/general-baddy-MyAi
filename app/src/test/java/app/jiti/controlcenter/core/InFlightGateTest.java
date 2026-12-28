@@ -82,12 +82,13 @@ public class InFlightGateTest {
         gate.release();
         assertFalse(gate.isInFlight());
     }
+
     @Test public void userStartQueuesBehindAndSupersedesMonitorOnlyWork() {
         InFlightGate gate = new InFlightGate();
         assertTrue(gate.tryAcquire("monitor"));
         assertTrue(gate.isMonitorActive());
-        assertTrue(gate.tryQueueStartBehindMonitor());
-        assertFalse(gate.tryQueueStartBehindMonitor());
+        assertEquals(InFlightGate.StartAdmission.QUEUED_BEHIND_MONITOR, gate.tryAcquireStart());
+        assertEquals(InFlightGate.StartAdmission.REJECTED, gate.tryAcquireStart());
         assertFalse(gate.tryAcquire("start"));
         gate.release();
         assertTrue(gate.isInFlight());
@@ -99,12 +100,12 @@ public class InFlightGateTest {
 
     @Test public void userStartDoesNotQueueBehindLifecycleWorkOrStop() {
         InFlightGate gate = new InFlightGate();
-        assertTrue(gate.tryAcquire("start"));
-        assertFalse(gate.tryQueueStartBehindMonitor());
+        assertEquals(InFlightGate.StartAdmission.ACQUIRED, gate.tryAcquireStart());
+        assertEquals(InFlightGate.StartAdmission.REJECTED, gate.tryAcquireStart());
         gate.release();
         assertTrue(gate.tryAcquire("monitor"));
         assertTrue(gate.tryQueueStop(true));
-        assertFalse(gate.tryQueueStartBehindMonitor());
+        assertEquals(InFlightGate.StartAdmission.REJECTED, gate.tryAcquireStart());
         gate.release();
         gate.markStopStarted(true);
         gate.releaseStop(true);
@@ -114,11 +115,10 @@ public class InFlightGateTest {
     @Test public void rejectedQueuedStartReleasesReservationAfterMonitorCompletes() {
         InFlightGate gate = new InFlightGate();
         assertTrue(gate.tryAcquire("monitor"));
-        assertTrue(gate.tryQueueStartBehindMonitor());
+        assertEquals(InFlightGate.StartAdmission.QUEUED_BEHIND_MONITOR, gate.tryAcquireStart());
         gate.release();
         assertTrue(gate.isInFlight());
         gate.cancelQueuedStart();
         assertFalse(gate.isInFlight());
     }
-
 }
