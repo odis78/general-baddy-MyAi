@@ -129,7 +129,6 @@ public final class JitiRuntimeController {
     }
 
     public void restartAll(Listener listener, boolean userConfirmed) {
-        cancellationEpoch.incrementAndGet();
         submitStop(listener, () -> {
             try {
                 requireBuddyMcp();
@@ -149,7 +148,6 @@ public final class JitiRuntimeController {
     }
 
     public void stopAll(Listener listener, boolean userConfirmed) {
-        cancellationEpoch.incrementAndGet();
         desiredRunning = false;
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DESIRED_RUNNING, false).apply();
         clearProfileDesiredOverrides();
@@ -172,7 +170,6 @@ public final class JitiRuntimeController {
     }
 
     public void stopBuddyTunnel(Listener listener, boolean userConfirmed) {
-        cancellationEpoch.incrementAndGet();
         submitStop(listener, () -> {
             if (!userConfirmed) {
                 record("buddy-tunnel", ComponentStatus.BLOCKED, readPid(
@@ -188,7 +185,6 @@ public final class JitiRuntimeController {
     }
 
     public void restartProfile(String id, Listener listener, boolean userConfirmed) {
-        cancellationEpoch.incrementAndGet();
         submitStop(listener, () -> {
             if (operationCancelled()) return false;
             if (!userConfirmed || !("buddy-tunnel".equals(id) || "rea-bridge".equals(id) || "droidmcp".equals(id))) {
@@ -1059,6 +1055,9 @@ public final class JitiRuntimeController {
             if (listener != null) listener.onFinished(false);
             return;
         }
+        // Advance only after reserving the stop slot. A duplicate stop must not
+        // invalidate the already-queued stop operation.
+        if (stopOperation) cancellationEpoch.incrementAndGet();
         final long operationEpoch = cancellationEpoch.get();
         try {
             worker.execute(() -> {
