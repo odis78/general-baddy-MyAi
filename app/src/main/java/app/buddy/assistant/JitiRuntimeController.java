@@ -1136,6 +1136,7 @@ public final class JitiRuntimeController {
                 boolean result = false;
                 try {
                     if (!operationCancelled()) result = work.run();
+                    if (operationCancelled()) result = false;
                 } catch (Exception error) {
                     if (!operationCancelled()) {
                         event("system", "ERROR", safe(error));
@@ -1144,6 +1145,7 @@ public final class JitiRuntimeController {
                         event("system", "OPERATION_CANCELLED", "Lifecycle operation cancelled by a newer stop/start request");
                     }
                 } finally {
+                    if (operationCancelled()) result = false;
                     activeWorkerThread = null;
                     activeWorkerKind = null;
                     if (stopOperation) operationGate.releaseStop(terminalStop);
