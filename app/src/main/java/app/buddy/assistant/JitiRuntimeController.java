@@ -195,6 +195,11 @@ public final class JitiRuntimeController {
                         "Restart requires explicit confirmation and one of the three fixed embedded profiles");
                 return false;
             }
+            if ("droidmcp".equals(id) && !isDroidMcpLaunchAllowed(store.snapshot("rea-bridge"))) {
+                record(id, ComponentStatus.BLOCKED, 0,
+                        "DroidMCP restart withheld; REA Bridge must confirm full READY before the existing process is stopped");
+                return false;
+            }
             requireBuddyMcp();
             requireControlPlaneKey();
             if (!Linux.installed(app)) throw new IllegalStateException("Buddy Linux/PRoot is not installed");
@@ -242,11 +247,14 @@ public final class JitiRuntimeController {
             ready = startAllSequence(listener);
             return ready;
         } catch (Exception error) {
-            event("system", "START_SEQUENCE_FAILED", safe(error));
+            if (!operationCancelled()) event("system", "START_SEQUENCE_FAILED", safe(error));
             throw error;
         } finally {
-            event("system", ready ? "START_SEQUENCE_FINISHED" : "START_SEQUENCE_FAILED",
+            String outcome = ready ? "START_SEQUENCE_FINISHED"
+                    : operationCancelled() ? "START_SEQUENCE_CANCELLED" : "START_SEQUENCE_FAILED";
+            event("system", outcome,
                     ready ? "All required readiness contracts passed"
+                            : operationCancelled() ? "Startup sequence cancelled by a newer lifecycle request"
                             : "Sequence ended without full readiness; inspect stage and component evidence");
         }
     }
