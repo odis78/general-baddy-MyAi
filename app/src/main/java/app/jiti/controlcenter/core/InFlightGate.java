@@ -62,7 +62,7 @@ public final class InFlightGate {
 
     public synchronized boolean tryQueueStop(boolean terminalStop) {
         if (terminalStop) {
-            if (terminalStopQueued || queuedStops >= MAX_QUEUED_STOPS) return false;
+            if (terminalStopQueued || terminalStopActive || queuedStops >= MAX_QUEUED_STOPS) return false;
             terminalStopQueued = true;
         } else {
             if (terminalStopQueued || terminalStopActive || queuedStops >= MAX_QUEUED_RESTARTS) return false;
