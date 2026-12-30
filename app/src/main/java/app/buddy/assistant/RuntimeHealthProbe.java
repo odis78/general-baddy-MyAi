@@ -339,7 +339,7 @@ final class RuntimeHealthProbe {
                 || response.optLong("catalog_revision", -1) != details.optLong("catalog_revision", -2)) return false;
         String acceptedAt = response.optString("accepted_at", "");
         String toolsObservedAt = tools.optString("observed_at", "");
-        if (!isValidTimestamp(acceptedAt) || !isValidTimestamp(toolsObservedAt) || !isRecent(acceptedAt, DELIVERY_FRESH_MS)) return false;
+        if (!isValidTimestamp(acceptedAt) || !isValidTimestamp(toolsObservedAt)) return false;
         try { return !Instant.parse(acceptedAt).isBefore(Instant.parse(toolsObservedAt)); }
         catch (Exception ignored) { return false; }
     }

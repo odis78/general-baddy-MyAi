@@ -401,6 +401,31 @@ public class RuntimeHealthProbeTest {
         }
     }
 
+    @Test public void acceptedDeliveryRemainsValidDuringIdleAfterCurrentDiscovery() throws Exception {
+        File dir = Files.createTempDirectory("buddy-remote-idle-health-test").toFile();
+        String now = Instant.now().toString();
+        String toolsObservedAt = Instant.now().minusSeconds(720).toString();
+        String acceptedAt = Instant.now().minusSeconds(660).toString();
+        String body = "{\"schema_version\":1,\"live\":true,\"ready\":true,\"components\":{"
+                + "\"mcp\":{\"status\":\"ok\",\"state\":\"discovered\",\"limited\":false,\"details\":{"
+                + "\"transport\":\"stdio\",\"child_state\":\"running\",\"child_generation\":\"child-1\",\"evidence\":\"same_child\","
+                + "\"initialize\":{\"ok\":true,\"identity_complete\":true,\"limited\":false},
+                + "\"tools_list\":{\"ok\":true,\"complete\":true,\"partial\":false,\"limited\":false,\"retained_count\":2,\"tool_names\":[\"alpha\",\"beta\"],\"observed_at\":\"" + toolsObservedAt + "\"}}},
+                + "\"control-plane\":{\"status\":\"ok\",\"state\":\"idle\",\"details\":{\"consecutive_failures\":0,\"configured_wait_seconds\":30,\"deadline_seconds\":60,\"last_success\":\"" + now + "\"}},
+                + "\"response-delivery\":{\"status\":\"ok\",\"state\":\"accepted\",\"details\":{\"accepted\":1,\"last_accepted\":\"" + acceptedAt + "\"}}}}";
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Thread responder = respondOnce(server, body);
+            File url = new File(dir, "health.url");
+            Files.write(url.toPath(), ("http://127.0.0.1:" + server.getLocalPort()).getBytes(StandardCharsets.UTF_8));
+            assertTrue("An accepted response after current discovery must remain valid while the control-plane poll is fresh",
+                    RuntimeHealthProbe.isRemoteConnected(url, 2));
+            responder.join(2000);
+        } finally {
+            new File(dir, "health.url").delete();
+            dir.delete();
+        }
+    }
+
     @Test public void acceptsSuccessfulControlPlanePollBeforeAnyResponseIsDelivered() throws Exception {
         File dir = Files.createTempDirectory("buddy-control-plane-health-test").toFile();
         String now = Instant.now().toString();
