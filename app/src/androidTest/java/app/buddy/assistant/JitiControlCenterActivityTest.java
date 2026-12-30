@@ -47,6 +47,48 @@ public final class JitiControlCenterActivityTest {
         }
     }
 
+    @Test
+    public void terminalStopRemainsAvailableWhileUnifiedStartIsInFlight() {
+        try (ActivityScenario<JitiControlCenterActivity> scenario =
+                     ActivityScenario.launch(JitiControlCenterActivity.class)) {
+            scenario.onActivity(activity -> {
+                try {
+                    java.lang.reflect.Field inFlight = JitiControlCenterActivity.class
+                            .getDeclaredField("buddyOperationInFlight");
+                    inFlight.setAccessible(true);
+                    inFlight.setBoolean(activity, true);
+                    java.lang.reflect.Field activeAction = JitiControlCenterActivity.class
+                            .getDeclaredField("activeControllerAction");
+                    activeAction.setAccessible(true);
+                    activeAction.set(activity, "start");
+                    java.lang.reflect.Method refresh = JitiControlCenterActivity.class
+                            .getDeclaredMethod("refreshRuntimeControls");
+                    refresh.setAccessible(true);
+                    refresh.invoke(activity);
+
+                    Button stopAll = findButton(activity.getWindow().getDecorView(), "Остановить всё");
+                    assertTrue("Terminal Stop must remain available to cancel unified startup",
+                            stopAll != null && stopAll.isEnabled());
+                    Button stopBuddy = findButton(activity.getWindow().getDecorView(), "Остановить Buddy");
+                    assertTrue("Profile-specific Stop must not be enabled by unified-stop preemption",
+                            stopBuddy == null || !stopBuddy.isEnabled());
+                } catch (Exception error) {
+                    throw new AssertionError("Unable to verify stop preemption UI state", error);
+                }
+            });
+        }
+    }
+
+    @Test
+    public void supersededControllerCallbacksCannotRemainCurrent() {
+        assertTrue(JitiControlCenterActivity.isCurrentControllerAction(7L, 7L));
+        assertTrue(!JitiControlCenterActivity.isCurrentControllerAction(6L, 7L));
+        assertTrue(JitiControlCenterActivity.shouldAllowStopPreemption(true, "start"));
+        assertTrue(JitiControlCenterActivity.shouldAllowStopPreemption(true, "restart"));
+        assertTrue(!JitiControlCenterActivity.shouldAllowStopPreemption(true, "stop"));
+        assertTrue(!JitiControlCenterActivity.shouldAllowStopPreemption(false, "start"));
+    }
+
     private static Button findButton(View view, String label) {
         if (view instanceof Button) {
             CharSequence text = ((Button) view).getText();
