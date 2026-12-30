@@ -16,6 +16,7 @@ on:
       - fix/buddy-2.7.28-proc-identity
       - fix/buddy-2.7.29-full-readiness
       - fix/buddy-2.7.30-runtime-stability
+      - fix/buddy-2.7.31-stop-preemption-ui
   workflow_dispatch:
 
 permissions:
