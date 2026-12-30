@@ -552,7 +552,7 @@ final class RuntimeHealthProbe {
                 || deliveryDetails.optLong("accepted", 0) < 1) return false;
         String acceptedAt = deliveryDetails.optString("last_accepted", "");
         String toolsObservedAt = tools.optString("observed_at", "");
-        if (!isValidTimestamp(acceptedAt) || !isValidTimestamp(toolsObservedAt) || !isRecent(acceptedAt, DELIVERY_FRESH_MS)) return false;
+        if (!isValidTimestamp(acceptedAt) || !isValidTimestamp(toolsObservedAt)) return false;
         JSONObject details = mcp.optJSONObject("details");
         if (details != null && "http-streamable".equals(details.optString("transport", ""))) {
             JSONObject receipt = details.optJSONObject("request_response");
