@@ -80,6 +80,8 @@ public final class JitiControlCenterActivity extends Screen {
     private Switch autoRecoverySwitch;
     private boolean diagnosticsInFlight;
     private boolean buddyOperationInFlight;
+    private long controllerActionGeneration;
+    private String activeControllerAction;
 
     private final Runnable refreshRunnable = new Runnable() {
         @Override public void run() {
@@ -322,7 +324,8 @@ public final class JitiControlCenterActivity extends Screen {
     }
 
     private void runControllerAction(String action, ControllerAction operation) {
-        if (buddyOperationInFlight) {
+        boolean stopPreemption = "stop".equals(action) && canPreemptWithStop();
+        if (buddyOperationInFlight && !stopPreemption) {
             diagnostics.setText("Операция уже выполняется. Повторная команда заблокирована.");
             return;
         }
@@ -331,6 +334,8 @@ public final class JitiControlCenterActivity extends Screen {
             summary.setText("Внутренний JITI controller недоступен.");
             return;
         }
+        final long actionGeneration = ++controllerActionGeneration;
+        activeControllerAction = action;
         buddyOperationInFlight = true;
         setMainButtons(false);
         refreshRuntimeControls();
@@ -340,13 +345,19 @@ public final class JitiControlCenterActivity extends Screen {
         uiHandler.postDelayed(refreshRunnable, 1_000L);
         operation.run(controller, new JitiRuntimeController.Listener() {
             @Override public void onProgress(String message) {
-                runOnUiThread(() -> { if (isFinishing() || isDestroyed()) return; diagnostics.setText(SecretRedactor.redact(message)); });
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()
+                            || !isCurrentControllerAction(actionGeneration, controllerActionGeneration)) return;
+                    diagnostics.setText(SecretRedactor.redact(message));
+                });
             }
             @Override public void onFinished(boolean success) {
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
+                    if (isFinishing() || isDestroyed()
+                            || !isCurrentControllerAction(actionGeneration, controllerActionGeneration)) return;
                     diagnostics.setText(action + (success ? ": операция подтверждена." :
                             ": операция завершена не полностью. Проверь live-состояния и журнал."));
+                    activeControllerAction = null;
                     buddyOperationInFlight = false;
                     setMainButtons(true);
                     refreshAll();
@@ -605,6 +616,20 @@ public final class JitiControlCenterActivity extends Screen {
         return ((BuddyApp) getApplication()).jitiRuntimeController();
     }
 
+    static boolean shouldAllowStopPreemption(boolean operationInFlight, String activeAction) {
+        return operationInFlight && ("start".equals(activeAction)
+                || "restart".equals(activeAction)
+                || "Buddy Tunnel start".equals(activeAction));
+    }
+
+    static boolean isCurrentControllerAction(long callbackGeneration, long currentGeneration) {
+        return callbackGeneration == currentGeneration;
+    }
+
+    private boolean canPreemptWithStop() {
+        return shouldAllowStopPreemption(buddyOperationInFlight, activeControllerAction);
+    }
+
     private void setMainButtons(boolean enabled) {
         if (checkButton != null) checkButton.setEnabled(enabled && !buddyOperationInFlight);
         if (startButton != null) startButton.setEnabled(enabled && !buddyOperationInFlight);
@@ -636,7 +661,9 @@ public final class JitiControlCenterActivity extends Screen {
         // Monitoring observes/recoveries an already-selected runtime; it must not be a
         // prerequisite for the first explicit start (otherwise Start All is unreachable
         // until a separate service has been started manually).
-        boolean canStop = binary && !buddyOperationInFlight;
+        // A terminal Stop remains available while a Start/Restart is running so the
+        // controller can advance its cancellation epoch and interrupt the active worker.
+        boolean canStop = (binary && !buddyOperationInFlight) || canPreemptWithStop();
         boolean controlsReady = canStop;
         boolean canStart = controlsReady && linux && mcp && key;
         if (buddyStartButton != null) buddyStartButton.setEnabled(canStart);
