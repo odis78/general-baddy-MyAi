@@ -619,7 +619,8 @@ public final class JitiControlCenterActivity extends Screen {
     static boolean shouldAllowStopPreemption(boolean operationInFlight, String activeAction) {
         return operationInFlight && ("start".equals(activeAction)
                 || "restart".equals(activeAction)
-                || "Buddy Tunnel start".equals(activeAction));
+                || "Buddy Tunnel start".equals(activeAction)
+                || (activeAction != null && activeAction.endsWith(" restart")));
     }
 
     static boolean isCurrentControllerAction(long callbackGeneration, long currentGeneration) {
