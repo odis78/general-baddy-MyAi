@@ -60,12 +60,16 @@ public final class JitiRuntimeControllerLifecycleIntegrationTest {
         CountDownLatch stopEntered = new CountDownLatch(1);
         CountDownLatch stopRelease = new CountDownLatch(1);
         ListenerResult firstStart = new ListenerResult();
+        ListenerResult duplicateStart = new ListenerResult();
         ListenerResult stop = new ListenerResult();
         ListenerResult prematureStart = new ListenerResult();
         ListenerResult retryStart = new ListenerResult();
         try {
             submit(controller, firstStart, interruptibleWork(startEntered, startInterrupted), false, false, "start", true);
             await(startEntered, "First Start worker did not enter");
+            submit(controller, duplicateStart, () -> true, false, false, "start", true);
+            await(duplicateStart.finished, "Duplicate Start rejection was not reported");
+            assertFalse("A second Start must not enter while the first Start is active", duplicateStart.value());
             submit(controller, stop, () -> {
                 stopEntered.countDown();
                 await(stopRelease, "Stop worker release timed out");
@@ -83,6 +87,33 @@ public final class JitiRuntimeControllerLifecycleIntegrationTest {
             submit(controller, retryStart, () -> true, false, false, "start", true);
             await(retryStart.finished, "New Start after Stop did not finish");
             assertTrue("Start should be admitted after Stop releases the gate", retryStart.value());
+        } finally {
+            stopRelease.countDown();
+            controller.shutdown();
+        }
+    }
+
+    @Test
+    public void duplicateTerminalStopIsRejectedWhileFirstStopIsActive() throws Exception {
+        JitiRuntimeController controller = newController();
+        CountDownLatch stopEntered = new CountDownLatch(1);
+        CountDownLatch stopRelease = new CountDownLatch(1);
+        ListenerResult firstStop = new ListenerResult();
+        ListenerResult duplicateStop = new ListenerResult();
+        try {
+            submit(controller, firstStop, () -> {
+                stopEntered.countDown();
+                await(stopRelease, "First Stop release timed out");
+                return true;
+            }, true, true, "stop", false);
+            await(stopEntered, "First terminal Stop did not enter");
+            submit(controller, duplicateStop, () -> true, true, true, "stop", false);
+            await(duplicateStop.finished, "Duplicate Stop rejection was not reported");
+            assertFalse("A duplicate terminal Stop must be rejected while the first is active",
+                    duplicateStop.value());
+            stopRelease.countDown();
+            await(firstStop.finished, "First terminal Stop did not finish");
+            assertTrue("First terminal Stop should complete", firstStop.value());
         } finally {
             stopRelease.countDown();
             controller.shutdown();
