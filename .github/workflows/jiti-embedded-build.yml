@@ -15,6 +15,7 @@ on:
       - feature/buddy-control-center-2.7.28-evidence-consolidation
       - fix/buddy-2.7.28-proc-identity
       - fix/buddy-2.7.29-full-readiness
+      - fix/buddy-2.7.30-runtime-stability
   workflow_dispatch:
 
 permissions:
@@ -445,11 +446,11 @@ jobs:
           test -n "$DEBUG_APK" && test -s "$DEBUG_APK"
           TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           "$TOOLS/aapt" dump badging "$APK" | grep -F "package: name='app.buddy.assistant.internal'"
-          "$TOOLS/aapt" dump badging "$APK" | grep -F "versionCode='452' versionName='2.7.29'"
+          "$TOOLS/aapt" dump badging "$APK" | grep -F "versionCode='454' versionName='2.7.31'"
           "$TOOLS/apksigner" verify --verbose "$APK"
           APKSIGNER_CERT_OUTPUT="$("$TOOLS/apksigner" verify --print-certs "$APK")"
           printf '%s\n' "$APKSIGNER_CERT_OUTPUT"
-          ACTUAL_CERT="$(printf '%s\n' "$APKSIGNER_CERT_OUTPUT" | sed -nE 's/^(Signer #1|V[0-9]+ Signer): certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\2/p' | head -n 1 | tr -d ':')"
+          ACTUAL_CERT="$(printf '%s\n' "$APKSIGNER_CERT_OUTPUT" | sed -nE 's/^.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\1/p' | head -n 1 | tr -d ':')"
           EXPECTED_CERT="$(printf '%s' "$BUDDY_SIGNING_CERT_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
           echo "APK certificate SHA-256: $ACTUAL_CERT"
           echo "Expected certificate SHA-256: $EXPECTED_CERT"
@@ -695,7 +696,7 @@ jobs:
           test -n "$APP_CERT" && test "$APP_CERT" = "$TEST_CERT"
           echo "EMULATOR_TEST_CERT_SHA256=$APP_CERT" | tee dist/emulator-test-signature.txt
           echo "EMULATOR_TEST_APKS_NATIVE_PAYLOAD=EXCLUDED"
-      - name: Download approved 2.7.28 baseline and prepare signed upgrade fixtures
+      - name: Download approved 2.7.29 baseline and prepare signed upgrade fixtures
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -707,7 +708,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist/baseline dist/update-test
-          gh run download 52094184245 --repo odis78/general-baddy-MyAi --name buddy-control-center-apk --dir dist/baseline
+          gh run download 52131708523 --repo odis78/general-baddy-MyAi --name buddy-control-center-apk --dir dist/baseline
           BASELINE_APK="$(find dist/baseline -type f -name 'buddy-control-center.apk' -print -quit)"
           CANDIDATE_APK="dist/buddy-control-center.apk"
           test -n "$BASELINE_APK" && test -s "$BASELINE_APK"
@@ -718,9 +719,9 @@ jobs:
           chmod 600 "$RUNNER_TEMP/buddy-release.jks"
           test -s "$RUNNER_TEMP/buddy-release.jks"
           "$TOOLS/aapt" dump badging "$BASELINE_APK" | grep -F "package: name='app.buddy.assistant.internal'"
-          "$TOOLS/aapt" dump badging "$BASELINE_APK" | grep -F "versionCode='451' versionName='2.7.28'"
+          "$TOOLS/aapt" dump badging "$BASELINE_APK" | grep -F "versionCode='452' versionName='2.7.29'"
           "$TOOLS/aapt" dump badging "$CANDIDATE_APK" | grep -F "package: name='app.buddy.assistant.internal'"
-          "$TOOLS/aapt" dump badging "$CANDIDATE_APK" | grep -F "versionCode='452' versionName='2.7.29'"
+          "$TOOLS/aapt" dump badging "$CANDIDATE_APK" | grep -F "versionCode='454' versionName='2.7.31'"
           for original in "$BASELINE_APK" "$CANDIDATE_APK"; do
             "$TOOLS/apksigner" verify --verbose "$original"
             cert="$("$TOOLS/apksigner" verify --print-certs "$original" | sed -nE 's/^.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\1/p' | head -n 1 | tr -d ':')"
@@ -745,8 +746,8 @@ jobs:
           UPGRADE_TEST_CERT="$("$TOOLS/apksigner" verify --print-certs dist/update-test/upgrade-test.apk | sed -nE 's/^.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\1/p' | head -n 1 | tr -d ':')"
           test -n "$UPGRADE_TEST_CERT" && test "$(printf '%s' "$UPGRADE_TEST_CERT" | tr '[:upper:]' '[:lower:]')" = "$EXPECTED_CERT"
           {
-            echo "baseline=2.7.28 versionCode=451 package=app.buddy.assistant.internal"
-            echo "candidate=2.7.29 versionCode=452 package=app.buddy.assistant.internal"
+            echo "baseline=2.7.29 versionCode=452 package=app.buddy.assistant.internal"
+            echo "candidate=2.7.31 versionCode=454 package=app.buddy.assistant.internal"
             echo "release_certificate_sha256=$EXPECTED_CERT"
             echo "upgrade_instrumentation_certificate_sha256=$UPGRADE_TEST_CERT"
             echo "update_test_apks_native_payload=STRIPPED_FOR_X86_64_PACKAGE_MANAGER_TEST_ONLY"
@@ -765,7 +766,7 @@ jobs:
             | tee dist/instrumentation-results.txt
           grep -E 'OK \([0-9]+ tests?\)' dist/instrumentation-results.txt
           ! grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' dist/instrumentation-results.txt
-      - name: Verify signed package update and app-data preservation over approved 2.7.28
+      - name: Verify signed package update and app-data preservation over approved 2.7.29
         shell: bash
         run: |
           set -euo pipefail
@@ -774,8 +775,8 @@ jobs:
           "$ADB" uninstall app.buddy.assistant.internal || true
           "$ADB" install dist/update-test/baseline.apk | tee dist/package-update-baseline-install.txt
           "$ADB" shell dumpsys package app.buddy.assistant.internal | tee dist/package-update-baseline-state.txt
-          grep -E 'versionCode=451([[:space:]]|$)' dist/package-update-baseline-state.txt
-          grep -F 'versionName=2.7.28' dist/package-update-baseline-state.txt
+          grep -E 'versionCode=452([[:space:]]|$)' dist/package-update-baseline-state.txt
+          grep -F 'versionName=2.7.29' dist/package-update-baseline-state.txt
           "$ADB" install dist/update-test/upgrade-test.apk | tee dist/package-update-instrumentation-install.txt
           "$ADB" shell am instrument -w -r -e class app.buddy.assistant.UpgradePersistenceTest -e mode write \
             app.buddy.assistant.internal.test/androidx.test.runner.AndroidJUnitRunner \
@@ -786,14 +787,14 @@ jobs:
           sleep 2
           "$ADB" install -r dist/update-test/candidate.apk | tee dist/package-update-candidate-install.txt
           "$ADB" shell dumpsys package app.buddy.assistant.internal | tee dist/package-update-candidate-state.txt
-          grep -E 'versionCode=452([[:space:]]|$)' dist/package-update-candidate-state.txt
-          grep -F 'versionName=2.7.29' dist/package-update-candidate-state.txt
+          grep -E 'versionCode=454([[:space:]]|$)' dist/package-update-candidate-state.txt
+          grep -F 'versionName=2.7.31' dist/package-update-candidate-state.txt
           "$ADB" shell am instrument -w -r -e class app.buddy.assistant.UpgradePersistenceTest -e mode verify \
             app.buddy.assistant.internal.test/androidx.test.runner.AndroidJUnitRunner \
             | tee dist/package-update-persistence-verify.txt
           grep -E 'OK \(1 test\)' dist/package-update-persistence-verify.txt
           ! grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' dist/package-update-persistence-verify.txt
-          echo "PACKAGE_MANAGER_UPGRADE_2.7.28_451_TO_2.7.29_452_DATA_AND_KEYSTORE_PRESERVED=PASS" | tee dist/package-update-validation.txt
+          echo "PACKAGE_MANAGER_UPGRADE_2.7.29_452_TO_2.7.31_454_DATA_AND_KEYSTORE_PRESERVED=PASS" | tee dist/package-update-validation.txt
       - name: Capture emulator diagnostics
         if: always()
         timeout-minutes: 2

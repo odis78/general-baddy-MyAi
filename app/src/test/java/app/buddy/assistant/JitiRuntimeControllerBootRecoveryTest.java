@@ -2,6 +2,9 @@ package app.buddy.assistant;
 
 import org.junit.Test;
 
+import app.jiti.controlcenter.core.ComponentStatus;
+import app.jiti.controlcenter.core.RuntimeSnapshot;
+
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -31,4 +34,19 @@ public class JitiRuntimeControllerBootRecoveryTest {
         assertFalse(JitiRuntimeController.shouldAttachReaChannel(false, false, true, true, true));
         assertFalse(JitiRuntimeController.shouldAttachReaChannel(true, true, true, true, true));
     }
+    @Test public void droidMcpLaunchRequiresFreshBridgeIdentityAndDeliveryProof() {
+        RuntimeSnapshot ready = new RuntimeSnapshot(
+                "rea-bridge", ComponentStatus.READY, 1L, 10, 0, 0, "full readiness");
+        assertFalse(JitiRuntimeController.isDroidMcpLaunchAllowed(
+                null, true, true, true, true));
+        assertFalse(JitiRuntimeController.isDroidMcpLaunchAllowed(
+                new RuntimeSnapshot("rea-bridge", ComponentStatus.RUNNING, 1L, 10, 0, 0, "health only"),
+                true, true, true, true));
+        assertFalse(JitiRuntimeController.isDroidMcpLaunchAllowed(ready, false, true, true, true));
+        assertFalse(JitiRuntimeController.isDroidMcpLaunchAllowed(ready, true, false, true, true));
+        assertFalse(JitiRuntimeController.isDroidMcpLaunchAllowed(ready, true, true, false, true));
+        assertFalse(JitiRuntimeController.isDroidMcpLaunchAllowed(ready, true, true, true, false));
+        assertTrue(JitiRuntimeController.isDroidMcpLaunchAllowed(ready, true, true, true, true));
+    }
+
 }

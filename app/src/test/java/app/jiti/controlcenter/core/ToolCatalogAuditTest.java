@@ -45,5 +45,15 @@ public class ToolCatalogAuditTest {
                 java.util.Arrays.asList("read_screen", "read_screen"), 2, 1);
         assertEquals(1, audit.liveNames.size());
         assertEquals(2, audit.reportedCount);
+        assertFalse(audit.baseCatalogReady());
+    }
+
+    @Test public void duplicateBaseEntryDoesNotPassCatalogReadiness() {
+        List<String> live = new ArrayList<>();
+        for (ToolSpec spec : ToolCatalog.all()) if (!spec.optionalFeature) live.add(spec.name);
+        live.add(live.get(0));
+        ToolCatalogAudit audit = ToolCatalogAudit.analyze(live, live.size(), 1);
+        assertEquals(ToolCatalog.baseCount(), audit.liveNames.size());
+        assertFalse(audit.baseCatalogReady());
     }
 }
