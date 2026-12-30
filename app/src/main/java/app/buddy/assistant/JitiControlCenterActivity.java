@@ -663,7 +663,8 @@ public final class JitiControlCenterActivity extends Screen {
         // until a separate service has been started manually).
         // A terminal Stop remains available while a Start/Restart is running so the
         // controller can advance its cancellation epoch and interrupt the active worker.
-        boolean canStop = (binary && !buddyOperationInFlight) || canPreemptWithStop();
+        boolean canStop = binary && !buddyOperationInFlight;
+        boolean canStopAll = canStop || canPreemptWithStop();
         boolean controlsReady = canStop;
         boolean canStart = controlsReady && linux && mcp && key;
         if (buddyStartButton != null) buddyStartButton.setEnabled(canStart);
@@ -673,7 +674,7 @@ public final class JitiControlCenterActivity extends Screen {
         // Do not block first-time setup on snapshots that can only be produced by that sequence.
         if (startButton != null) startButton.setEnabled(currentController() != null && !buddyOperationInFlight);
         if (restartButton != null) restartButton.setEnabled(canStart);
-        if (stopButton != null) stopButton.setEnabled(canStop);
+        if (stopButton != null) stopButton.setEnabled(canStopAll);
         for (Button profileRestart : profileRestartButtons.values()) profileRestart.setEnabled(canStart);
         if (buddyControlStatusView != null) {
             String state = buddyOperationInFlight ? "Операция Buddy уже выполняется."
