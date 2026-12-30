@@ -399,7 +399,7 @@ public final class JitiRuntimeController {
                 allReady = false;
             }
         }
-        return allReady;
+        return allProfilesReady();
     }
 
     private void stopAllInternal(Listener listener, boolean userConfirmed) {
@@ -786,6 +786,12 @@ public final class JitiRuntimeController {
         // not by whether this Android process has already cached REA installer verification.
         // Do not make the main Buddy tunnel depend on the optional REA catalog.
         checkProfileState("buddy-tunnel", "tunnel-client", "buddy-myai.yaml", 0);
+        RuntimeSnapshot bridgeState = store.snapshot("rea-bridge");
+        RuntimeSnapshot droidState = store.snapshot("droidmcp");
+        if (shouldDowngradeDroidReadiness(droidState, bridgeState)) {
+            record("droidmcp", ComponentStatus.NOT_READY, droidState.pid,
+                    "DroidMCP process remains owned and running, but readiness is withheld until REA Bridge is READY");
+        }
 
         boolean reaEnabled = app.getSharedPreferences("runtime", Context.MODE_PRIVATE)
                 .getBoolean("rea_enabled", true);
@@ -875,6 +881,7 @@ public final class JitiRuntimeController {
             if (operationCancelled()) return;
             if (!isProfileDesired(id)) continue;
             RuntimeSnapshot snapshot = store.snapshot(id);
+            if ("droidmcp".equals(id) && !isBridgeLiveReady()) continue;
             if (snapshot == null || snapshot.status == ComponentStatus.READY
                     || snapshot.status == ComponentStatus.BLOCKED) continue;
             boolean missingProfile = snapshot.status == ComponentStatus.UNAVAILABLE
@@ -1065,14 +1072,47 @@ public final class JitiRuntimeController {
     }
 
     private boolean allProfilesReady() {
-        for (String id : Arrays.asList("rea-bridge", "droidmcp", "buddy-tunnel")) {
-            RuntimeSnapshot snapshot = store.snapshot(id);
-            if (snapshot == null || snapshot.status != ComponentStatus.READY) return false;
-        }
-        RuntimeSnapshot rea = store.snapshot("rea-android");
         boolean reaEnabled = app.getSharedPreferences("runtime", Context.MODE_PRIVATE)
                 .getBoolean("rea_enabled", true);
-        return rea != null && rea.status == (reaEnabled ? ComponentStatus.READY : ComponentStatus.STOPPED);
+        return areRequiredComponentsReady(
+                store.snapshot("buddy-mcp"),
+                store.snapshot("buddy-mcp-auth"),
+                store.snapshot("buddy-tools"),
+                store.snapshot("buddy-linux"),
+                store.snapshot("rea-bridge"),
+                store.snapshot("droidmcp"),
+                store.snapshot("buddy-tunnel"),
+                store.snapshot("rea-android"),
+                reaEnabled);
+    }
+
+    static boolean areRequiredComponentsReady(RuntimeSnapshot buddyMcp,
+                                               RuntimeSnapshot buddyMcpAuth,
+                                               RuntimeSnapshot buddyTools,
+                                               RuntimeSnapshot buddyLinux,
+                                               RuntimeSnapshot bridge,
+                                               RuntimeSnapshot droid,
+                                               RuntimeSnapshot buddyTunnel,
+                                               RuntimeSnapshot rea,
+                                               boolean reaEnabled) {
+        return isStatus(buddyMcp, ComponentStatus.READY)
+                && isStatus(buddyMcpAuth, ComponentStatus.READY)
+                && isStatus(buddyTools, ComponentStatus.READY)
+                && (isStatus(buddyLinux, ComponentStatus.AVAILABLE)
+                    || isStatus(buddyLinux, ComponentStatus.READY))
+                && isStatus(bridge, ComponentStatus.READY)
+                && isStatus(droid, ComponentStatus.READY)
+                && isStatus(buddyTunnel, ComponentStatus.READY)
+                && isStatus(rea, reaEnabled ? ComponentStatus.READY : ComponentStatus.STOPPED);
+    }
+
+    private static boolean isStatus(RuntimeSnapshot snapshot, ComponentStatus expected) {
+        return snapshot != null && snapshot.status == expected;
+    }
+
+    static boolean shouldDowngradeDroidReadiness(RuntimeSnapshot droid, RuntimeSnapshot bridge) {
+        return droid != null && droid.status == ComponentStatus.READY
+                && (bridge == null || bridge.status != ComponentStatus.READY);
     }
 
     private void submit(Listener listener, Work work) {

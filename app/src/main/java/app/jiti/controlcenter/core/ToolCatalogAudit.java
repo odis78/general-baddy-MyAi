@@ -42,7 +42,9 @@ public final class ToolCatalogAudit {
                 Math.max(reportedCount, 0), Math.max(pageCount, 0));
     }
 
-    public boolean baseCatalogReady() { return missingBase.isEmpty(); }
+    public boolean baseCatalogReady() {
+        return missingBase.isEmpty() && reportedCount == liveNames.size();
+    }
 
     public String summary(String authSource) {
         return "Authenticated tools/list: live=" + reportedCount
@@ -51,6 +53,7 @@ public final class ToolCatalogAudit {
                 + ", missing base=" + missingBase
                 + ", optional missing=" + missingOptional
                 + ", extra=" + extra
+                + ", count mismatch=" + Math.abs(reportedCount - liveNames.size())
                 + ", pages=" + pageCount
                 + ", auth source name=" + (authSource == null ? "unknown" : authSource);
     }

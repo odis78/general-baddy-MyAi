@@ -812,7 +812,7 @@ public final class JitiControlCenterActivity extends Screen {
 
     private void refreshLaunchProgress() {
         if (launchProgressView == null || eventStore == null) return;
-        java.util.List<DiagnosticEvent> events = eventStore.recent(100);
+        java.util.List<DiagnosticEvent> events = eventStore.recent(2000);
         DiagnosticEvent begin = null;
         for (DiagnosticEvent event : events) {
             if ("system".equals(event.componentId) && "START_SEQUENCE_BEGIN".equals(event.eventType)) {
@@ -833,7 +833,8 @@ public final class JitiControlCenterActivity extends Screen {
             if (event.timestampEpochMillis < begin.timestampEpochMillis) continue;
             if (currentStage == null && "START_STAGE".equals(event.eventType)) currentStage = event;
             if (finished == null && ("START_SEQUENCE_FINISHED".equals(event.eventType)
-                    || "START_SEQUENCE_FAILED".equals(event.eventType))) finished = event;
+                    || "START_SEQUENCE_FAILED".equals(event.eventType)
+                    || "START_SEQUENCE_CANCELLED".equals(event.eventType))) finished = event;
             if (lastFailure == null && ("ERROR".equals(event.eventType)
                     || "BLOCKED".equals(event.eventType) || "NOT_READY".equals(event.eventType)
                     || "UNAVAILABLE".equals(event.eventType) || "READINESS_TIMEOUT".equals(event.eventType)
@@ -847,7 +848,8 @@ public final class JitiControlCenterActivity extends Screen {
         long elapsed = Math.max(0L, now - begin.timestampEpochMillis) / 1000L;
         StringBuilder value = new StringBuilder();
         value.append(finished == null ? "ВЫПОЛНЯЕТСЯ" :
-                ("START_SEQUENCE_FINISHED".equals(finished.eventType) ? "ЗАВЕРШЁН" : "НЕ ЗАВЕРШЁН"))
+                ("START_SEQUENCE_FINISHED".equals(finished.eventType) ? "ЗАВЕРШЁН"
+                        : "START_SEQUENCE_CANCELLED".equals(finished.eventType) ? "ОТМЕНЁН" : "НЕ ЗАВЕРШЁН"))
                 .append(" • общее время ").append(String.format(Locale.ROOT, "%02d:%02d", elapsed / 60L, elapsed % 60L));
         if (currentStage != null) {
             value.append("\nТекущий этап: ").append(currentStage.componentId)

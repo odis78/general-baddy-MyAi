@@ -106,7 +106,7 @@ public final class EventStore extends SQLiteOpenHelper {
     }
 
     public synchronized List<DiagnosticEvent> recent(int limit) {
-        int safeLimit = Math.max(1, Math.min(limit, 200));
+        int safeLimit = Math.max(1, Math.min(limit, MAX_ROWS));
         List<DiagnosticEvent> events = new ArrayList<>();
         try (Cursor cursor = getReadableDatabase().rawQuery(
                 "SELECT timestamp_ms, component_id, event_type, message FROM " + TABLE
