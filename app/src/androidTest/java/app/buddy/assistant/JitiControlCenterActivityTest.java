@@ -85,6 +85,7 @@ public final class JitiControlCenterActivityTest {
         assertTrue(!JitiControlCenterActivity.isCurrentControllerAction(6L, 7L));
         assertTrue(JitiControlCenterActivity.shouldAllowStopPreemption(true, "start"));
         assertTrue(JitiControlCenterActivity.shouldAllowStopPreemption(true, "restart"));
+        assertTrue(JitiControlCenterActivity.shouldAllowStopPreemption(true, "droidmcp restart"));
         assertTrue(!JitiControlCenterActivity.shouldAllowStopPreemption(true, "stop"));
         assertTrue(!JitiControlCenterActivity.shouldAllowStopPreemption(false, "start"));
     }
