@@ -64,6 +64,16 @@ public class InFlightGateTest {
         assertFalse(gate.isInFlight());
     }
 
+    @Test public void duplicateTerminalStopIsRejectedWhileTerminalStopIsActive() {
+        InFlightGate gate = new InFlightGate();
+        assertTrue(gate.tryQueueStop(true));
+        gate.markStopStarted(true);
+        assertFalse(gate.tryQueueStop(true));
+        assertFalse(gate.tryQueueStop(false));
+        gate.releaseStop(true);
+        assertFalse(gate.isInFlight());
+    }
+
     @Test public void stopCanAcquireIdleGateAndReleaseIt() {
         InFlightGate gate = new InFlightGate();
         assertTrue(gate.tryQueueStop(true));
