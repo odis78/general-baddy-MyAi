@@ -321,14 +321,14 @@ func (r responsePostResult) errorAttrs() []any {
 }""",
 )
 processor_source = processor_path.read_text()
-http_accepted_expression = 'accepted := response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusBadRequest && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted'
+http_accepted_expression = 'accepted := response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusMultipleChoices && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted'
 http_recorder_call = 'recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)'
 http_accepted_variant = http_accepted_expression in processor_source and http_recorder_call in processor_source
 if not http_accepted_variant:
     # Older patched source recorded only tools/call. HTTP Streamable readiness
     # requires the Control Plane receipt for tools/list (and accepted initialize
     # evidence); the stdio REA recorder independently filters to tools/call.
-    old_method_only = 'accepted := req.Method == "tools/call" && response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusBadRequest && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted'
+    old_method_only = 'accepted := req.Method == "tools/call" && response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusMultipleChoices && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted'
     if old_method_only in processor_source:
         processor_source = processor_source.replace(old_method_only, http_accepted_expression, 1)
         processor_path.write_text(processor_source, encoding="utf-8")
@@ -343,7 +343,7 @@ if not http_accepted_variant:
 
 		post := p.postTunnelResponseWithDisposition(ttlCtx, cmd.RequestID(), tunnelResponse)
 		if recorder, ok := conn.(interface { RecordAcceptedControlPlaneResponse(string, jsonrpc.ID, jsonrpc.ID, bool) }); ok {
-			accepted := response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusBadRequest && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted
+			accepted := response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusMultipleChoices && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted
 			recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)
 		}
 		if post.err != nil {""",
