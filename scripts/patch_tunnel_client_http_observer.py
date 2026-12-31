@@ -279,15 +279,37 @@ func (c *forwardingConnection) clearHTTPHandles() {
 
 # The actual receipt is accepted only after Control Plane POST returns the
 # explicit Accepted disposition for the exact initialize/tools/list response.
+# The runtime patcher may already have installed this same terminal-response hook.
+# Recognize that exact state instead of trying to replace the now-absent legacy anchor.
 p = root / "pkg/dispatcher/internal/processor.go"
-replace_once(p,
-"""			accepted := req.Method == "tools/call" && response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusBadRequest && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted
-			recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)""",
-"""			accepted := response.Error == nil && post.err == nil &&
-				post.deliveryDisposition == controlplane.DeliveryDispositionAccepted &&
-				responseCode >= http.StatusOK && responseCode < http.StatusMultipleChoices &&
-				(req.Method == "initialize" || req.Method == "tools/list" || req.Method == "tools/call")
-			recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)""")
+processor_source = p.read_text(encoding="utf-8")
+accepted_expression = "accepted := response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusMultipleChoices && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted"
+recorder_call = "recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)"
+disposition_post = "post := p.postTunnelResponseWithDisposition(ttlCtx, cmd.RequestID(), tunnelResponse)"
+runtime_hook_installed = (
+    accepted_expression in processor_source
+    and recorder_call in processor_source
+    and disposition_post in processor_source
+)
+if not runtime_hook_installed:
+    legacy_method_only = "accepted := req.Method == \"tools/call\" && response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusBadRequest && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted"
+    if legacy_method_only in processor_source:
+        processor_source = processor_source.replace(legacy_method_only, accepted_expression, 1)
+        p.write_text(processor_source, encoding="utf-8")
+    else:
+        replace_once(p,
+            """\t\ttunnelResponse = withResponseTiming(tunnelResponse, transportKind, startedAt, completedAt)
+
+\t\tpost := p.postTunnelResponse(ttlCtx, cmd.RequestID(), tunnelResponse)
+\t\tif post.err != nil {""",
+            """\t\ttunnelResponse = withResponseTiming(tunnelResponse, transportKind, startedAt, completedAt)
+
+\t\tpost := p.postTunnelResponseWithDisposition(ttlCtx, cmd.RequestID(), tunnelResponse)
+\t\tif recorder, ok := conn.(interface { RecordAcceptedControlPlaneResponse(string, jsonrpc.ID, jsonrpc.ID, bool) }); ok {
+\t\t\taccepted := response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusMultipleChoices && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted
+\t\t\trecorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)
+\t\t}
+\t\tif post.err != nil {""")
 
 # Keep the existing stdio observer lifecycle unchanged; HTTP uses request-scoped handles.
 install("rea_http_request_observer_test.go", root / "pkg/mcpclient/rea_http_request_observer_test.go")
