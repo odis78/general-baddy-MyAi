@@ -221,7 +221,7 @@ jobs:
           readelf -h dist/tunnel-client-runtime | grep -E 'Class:.*ELF64|Machine:.*AArch64'
           ! readelf -l dist/tunnel-client-runtime | grep -q INTERP
           sha256sum dist/tunnel-client-runtime
-          echo 'b48daf8fb38cffede15b8dc2b68c24713bbcc1a6e9c88848fe1716648afb1774  dist/tunnel-client-runtime' | sha256sum --check
+          echo '1c3abec0874a257d8d2e78814f0ac8e3d93c8573aa4c76a23393d16e8682957c  dist/tunnel-client-runtime' | sha256sum --check
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: tunnel-client-0.0.19-arm64
@@ -276,7 +276,7 @@ jobs:
           grep -E 'Shared library: \[libc\.so\]' dist/android-elf-dynamic.txt
           test -x dist/tunnel-client-android-arm64
           sha256sum dist/tunnel-client-android-arm64
-          echo '994d542a1c8ed168b59b9b16c9c10f4d732414d9bcc197b355dffd9a43abfd21  dist/tunnel-client-android-arm64' | sha256sum --check
+          echo '9f1ce8f43e6d3826b54a069e86c1b1b496b1a0d70184f7b744c09a142bb6c8dd  dist/tunnel-client-android-arm64' | sha256sum --check
           cp dist/tunnel-client-android-arm64 dist/tunnel-client-runtime
           chmod 755 dist/tunnel-client-runtime
           echo 'ANDROID_CGO_RUNTIME=ELF_AND_SHA256_VERIFIED'
@@ -386,7 +386,7 @@ jobs:
           set -euo pipefail
           mkdir -p app/src/main/assets/runtime app/src/main/jniLibs/arm64-v8a
           echo '531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699  rea-dist/rea-agents-6.5.0.tgz' | sha256sum --check
-          echo '994d542a1c8ed168b59b9b16c9c10f4d732414d9bcc197b355dffd9a43abfd21  dist/tunnel-client-runtime' | sha256sum --check
+          echo '9f1ce8f43e6d3826b54a069e86c1b1b496b1a0d70184f7b744c09a142bb6c8dd  dist/tunnel-client-runtime' | sha256sum --check
           readelf -l dist/tunnel-client-runtime | grep -F '/system/bin/linker64'
           readelf -d dist/tunnel-client-runtime | grep -F 'Shared library: [libc.so]'
           cp rea-dist/rea-agents-6.5.0.tgz app/src/main/assets/runtime/
@@ -462,7 +462,7 @@ jobs:
           unzip -Z1 "$APK" | grep -Fx 'lib/arm64-v8a/libtunnel-client.so'
           unzip -Z1 "$APK" | grep -Fx 'assets/runtime/rea-agents-6.5.0.tgz'
           unzip -p "$APK" lib/arm64-v8a/libtunnel-client.so > dist/apk-tunnel-client
-          sha256sum dist/apk-tunnel-client | grep -F '994d542a1c8ed168b59b9b16c9c10f4d732414d9bcc197b355dffd9a43abfd21'
+          sha256sum dist/apk-tunnel-client | grep -F '9f1ce8f43e6d3826b54a069e86c1b1b496b1a0d70184f7b744c09a142bb6c8dd'
           readelf -l dist/apk-tunnel-client | grep -F '/system/bin/linker64'
           readelf -d dist/apk-tunnel-client | grep -F 'Shared library: [libc.so]'
           unzip -p "$APK" assets/runtime/rea-agents-6.5.0.tgz | sha256sum | grep -F '531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699'
