@@ -14,7 +14,7 @@ import java.security.MessageDigest;
  */
 final class RuntimeBinaryLocator {
     static final String LIBRARY_NAME = "libtunnel-client.so";
-    static final String EXPECTED_SHA256 = "994d542a1c8ed168b59b9b16c9c10f4d732414d9bcc197b355dffd9a43abfd21";
+    static final String EXPECTED_SHA256 = "9f1ce8f43e6d3826b54a069e86c1b1b496b1a0d70184f7b744c09a142bb6c8dd";
 
     private RuntimeBinaryLocator() { }
 
