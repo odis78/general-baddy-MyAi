@@ -14,6 +14,7 @@ import java.security.MessageDigest;
  */
 final class RuntimeBinaryLocator {
     static final String LIBRARY_NAME = "libtunnel-client.so";
+    // Exact digest of the pinned Android ARM64 binary after the ordered Tunnel Client hardening patchers.
     static final String EXPECTED_SHA256 = "9f1ce8f43e6d3826b54a069e86c1b1b496b1a0d70184f7b744c09a142bb6c8dd";
 
     private RuntimeBinaryLocator() { }
