@@ -14,6 +14,9 @@ import org.junit.Test;
 
 import org.junit.runner.RunWith;
 
+import app.jiti.controlcenter.core.DiagnosticEvent;
+import app.jiti.controlcenter.storage.EventStore;
+
 @RunWith(AndroidJUnit4.class)
 public final class JitiControlCenterActivityTest {
     @Test
@@ -43,6 +46,54 @@ public final class JitiControlCenterActivityTest {
                 Button unifiedLaunch = findButton(activity.getWindow().getDecorView(), "Единый запуск всего контура");
                 assertTrue("Unified startup must remain available before runtime snapshots exist",
                         unifiedLaunch != null && unifiedLaunch.isEnabled());
+            });
+        }
+    }
+
+    @Test
+    public void staleBeginIsNotRenderedAsRunningAndTerminalFreezesStageTimer() {
+        try (ActivityScenario<JitiControlCenterActivity> scenario =
+                     ActivityScenario.launch(JitiControlCenterActivity.class)) {
+            scenario.onActivity(activity -> {
+                EventStore store = null;
+                try {
+                    java.lang.reflect.Field storeField = JitiControlCenterActivity.class
+                            .getDeclaredField("eventStore");
+                    storeField.setAccessible(true);
+                    store = (EventStore) storeField.get(activity);
+                    long now = System.currentTimeMillis();
+                    store.append(new DiagnosticEvent(now - 300_000L, "system",
+                            "START_SEQUENCE_BEGIN", "d01-test-stale-begin"));
+                    store.append(new DiagnosticEvent(now - 299_000L, "buddy-tunnel",
+                            "START_STAGE", "d01-test-old-stage"));
+
+                    java.lang.reflect.Method refresh = JitiControlCenterActivity.class
+                            .getDeclaredMethod("refreshLaunchProgress");
+                    refresh.setAccessible(true);
+                    refresh.invoke(activity);
+                    java.lang.reflect.Field progressField = JitiControlCenterActivity.class
+                            .getDeclaredField("launchProgressView");
+                    progressField.setAccessible(true);
+                    TextView progress = (TextView) progressField.get(activity);
+                    String stale = progress.getText().toString();
+                    assertContains(stale, "СТАТУС НЕ ПОДТВЕРЖДЁН");
+                    assertTrue(!stale.contains("ВЫПОЛНЯЕТСЯ"));
+                    assertTrue(!stale.contains("Ожидание этапа:"));
+
+                    store.append(new DiagnosticEvent(now - 298_000L, "system",
+                            "START_SEQUENCE_FINISHED", "d01-test-completed"));
+                    refresh.invoke(activity);
+                    String completed = progress.getText().toString();
+                    assertContains(completed, "ЗАВЕРШЁН");
+                    assertTrue(!completed.contains("Ожидание этапа:"));
+                } catch (Exception error) {
+                    throw new AssertionError("Unable to verify truthful launch progress projection", error);
+                } finally {
+                    if (store != null) {
+                        store.getWritableDatabase().delete("events", "message LIKE ?",
+                                new String[]{"d01-test-%"});
+                    }
+                }
             });
         }
     }

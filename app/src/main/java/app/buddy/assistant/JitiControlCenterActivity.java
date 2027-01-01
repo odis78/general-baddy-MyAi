@@ -34,6 +34,7 @@ import app.jiti.controlcenter.core.ComponentRegistry;
 import app.jiti.controlcenter.core.ComponentSpec;
 import app.jiti.controlcenter.core.ComponentStatus;
 import app.jiti.controlcenter.core.DiagnosticEvent;
+import app.jiti.controlcenter.core.LaunchProgressProjection;
 import app.jiti.controlcenter.core.EvidenceStatus;
 import app.jiti.controlcenter.core.RuntimeSnapshot;
 import app.jiti.controlcenter.core.SecretRedactor;
@@ -82,6 +83,7 @@ public final class JitiControlCenterActivity extends Screen {
     private boolean buddyOperationInFlight;
     private long controllerActionGeneration;
     private String activeControllerAction;
+    private long activeControllerActionStartEventId;
 
     private final Runnable refreshRunnable = new Runnable() {
         @Override public void run() {
@@ -336,6 +338,7 @@ public final class JitiControlCenterActivity extends Screen {
         }
         final long actionGeneration = ++controllerActionGeneration;
         activeControllerAction = action;
+        activeControllerActionStartEventId = eventStore == null ? 0L : eventStore.latestEventId();
         buddyOperationInFlight = true;
         setMainButtons(false);
         refreshRuntimeControls();
@@ -358,6 +361,7 @@ public final class JitiControlCenterActivity extends Screen {
                     diagnostics.setText(action + (success ? ": операция подтверждена." :
                             ": операция завершена не полностью. Проверь live-состояния и журнал."));
                     activeControllerAction = null;
+                    activeControllerActionStartEventId = 0L;
                     buddyOperationInFlight = false;
                     setMainButtons(true);
                     refreshAll();
@@ -842,50 +846,40 @@ public final class JitiControlCenterActivity extends Screen {
     private void refreshLaunchProgress() {
         if (launchProgressView == null || eventStore == null) return;
         java.util.List<DiagnosticEvent> events = eventStore.recent(2000);
-        DiagnosticEvent begin = null;
-        for (DiagnosticEvent event : events) {
-            if ("system".equals(event.componentId) && "START_SEQUENCE_BEGIN".equals(event.eventType)) {
-                begin = event;
-                break;
-            }
-        }
-        if (begin == null) {
+        long now = System.currentTimeMillis();
+        boolean unifiedStartAction = buddyOperationInFlight
+                && ("start".equals(activeControllerAction) || "restart".equals(activeControllerAction));
+        LaunchProgressProjection projection = LaunchProgressProjection.from(events, now,
+                unifiedStartAction, activeControllerActionStartEventId);
+        if (projection.begin == null) {
             launchProgressView.setText("Единый запуск ещё не выполнялся.");
             launchProgressView.setTextColor(MUTED);
             return;
         }
 
-        DiagnosticEvent currentStage = null;
-        DiagnosticEvent finished = null;
-        DiagnosticEvent lastFailure = null;
-        for (DiagnosticEvent event : events) {
-            if (event.timestampEpochMillis < begin.timestampEpochMillis) continue;
-            if (currentStage == null && "START_STAGE".equals(event.eventType)) currentStage = event;
-            if (finished == null && ("START_SEQUENCE_FINISHED".equals(event.eventType)
-                    || "START_SEQUENCE_FAILED".equals(event.eventType)
-                    || "START_SEQUENCE_CANCELLED".equals(event.eventType))) finished = event;
-            if (lastFailure == null && ("ERROR".equals(event.eventType)
-                    || "BLOCKED".equals(event.eventType) || "NOT_READY".equals(event.eventType)
-                    || "UNAVAILABLE".equals(event.eventType) || "READINESS_TIMEOUT".equals(event.eventType)
-                    || "HELPER_RUNTIME_FAILED".equals(event.eventType)
-                    || "DEPENDENCY_BLOCKED".equals(event.eventType))) {
-                lastFailure = event;
-            }
+        DiagnosticEvent currentStage = projection.currentStage;
+        DiagnosticEvent finished = projection.terminal;
+        DiagnosticEvent lastFailure = projection.lastFailure;
+        String stateLabel = finished == null
+                ? (projection.running ? "ВЫПОЛНЯЕТСЯ" : "СТАТУС НЕ ПОДТВЕРЖДЁН")
+                : ("START_SEQUENCE_FINISHED".equals(finished.eventType) ? "ЗАВЕРШЁН"
+                        : "START_SEQUENCE_CANCELLED".equals(finished.eventType) ? "ОТМЕНЁН" : "НЕ ЗАВЕРШЁН");
+        StringBuilder value = new StringBuilder(stateLabel);
+        if (finished != null || projection.running) {
+            value.append(" • общее время ").append(String.format(Locale.ROOT, "%02d:%02d",
+                    projection.elapsedSeconds / 60L, projection.elapsedSeconds % 60L));
+        } else {
+            value.append("\nАктивная операция не подтверждена. Историческая запись не означает, что запуск ещё выполняется.");
         }
-
-        long now = System.currentTimeMillis();
-        long elapsed = Math.max(0L, now - begin.timestampEpochMillis) / 1000L;
-        StringBuilder value = new StringBuilder();
-        value.append(finished == null ? "ВЫПОЛНЯЕТСЯ" :
-                ("START_SEQUENCE_FINISHED".equals(finished.eventType) ? "ЗАВЕРШЁН"
-                        : "START_SEQUENCE_CANCELLED".equals(finished.eventType) ? "ОТМЕНЁН" : "НЕ ЗАВЕРШЁН"))
-                .append(" • общее время ").append(String.format(Locale.ROOT, "%02d:%02d", elapsed / 60L, elapsed % 60L));
         if (currentStage != null) {
-            value.append("\nТекущий этап: ").append(currentStage.componentId)
+            value.append(projection.running ? "\nТекущий этап: " : "\nПоследний записанный этап: ")
+                    .append(currentStage.componentId)
                     .append("\n").append(SecretRedactor.redact(currentStage.message));
-            long stageSeconds = Math.max(0L, now - currentStage.timestampEpochMillis) / 1000L;
-            value.append("\nОжидание этапа: ")
-                    .append(String.format(Locale.ROOT, "%02d:%02d", stageSeconds / 60L, stageSeconds % 60L));
+            if (projection.running) {
+                value.append("\nОжидание этапа: ")
+                        .append(String.format(Locale.ROOT, "%02d:%02d",
+                                projection.stageElapsedSeconds / 60L, projection.stageElapsedSeconds % 60L));
+            }
             RuntimeSnapshot snapshot = eventStore.snapshot(currentStage.componentId);
             if (snapshot != null) {
                 value.append("\nСостояние: ").append(statusLabel(snapshot.status))
@@ -914,8 +908,9 @@ public final class JitiControlCenterActivity extends Screen {
                     .append(" • ").append(SecretRedactor.redact(lastFailure.message));
         }
         launchProgressView.setText(value.toString());
-        launchProgressView.setTextColor(finished == null ? AMBER :
-                ("START_SEQUENCE_FINISHED".equals(finished.eventType) ? GREEN : AMBER));
+        launchProgressView.setTextColor(finished == null
+                ? (projection.running ? AMBER : MUTED)
+                : ("START_SEQUENCE_FINISHED".equals(finished.eventType) ? GREEN : AMBER));
     }
 
     private void saveProbeSnapshot(String id, ComponentStatus status, String detail) {
