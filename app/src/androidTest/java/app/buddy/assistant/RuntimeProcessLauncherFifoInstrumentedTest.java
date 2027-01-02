@@ -74,6 +74,7 @@ public class RuntimeProcessLauncherFifoInstrumentedTest {
             assertArrayEquals("FIFO reader must receive the exact one-shot secret",
                     expected, received.toByteArray());
             writerTask.get(5, TimeUnit.SECONDS);
+            writerThread.join(1000);
             assertTrue("writer thread must finish after one successful handoff",
                     !writerThread.isAlive());
         } finally {
