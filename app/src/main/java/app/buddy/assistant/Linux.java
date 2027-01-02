@@ -43,6 +43,8 @@ final class Linux {
     /** The DNS servers Buddy's Linux asks unless a mirror is chosen (resolv.conf). */
     static final String DNS = "nameserver 8.8.8.8\nnameserver 1.1.1.1\n";
     static final String ALPINE_SHA256 = "9bf70a7f18ea44094cbb5f70c58f9af129c8214745743db0e68e5502cc2ce773";
+    static final long DOWNLOAD_DEADLINE_MS = 180_000L;
+    private static final int DOWNLOAD_READ_TIMEOUT_MS = 10_000;
 
     private Linux() {
     }
@@ -89,33 +91,46 @@ final class Linux {
             refreshResolverConfig(c, root);
             return;
         }
+        checkInstallCancelled();
         if (RuntimeProcessLauncher.hasAnyRunningManagedProcess(c)) {
             throw new IOException("Managed or legacy tunnel process is still alive; preserving the existing Alpine root");
         }
         File tgz = new File(c.getCacheDir(), "alpine.tar.gz");
-        download(Mirrors.alpine(c) + ALPINE_PATH, tgz);
-        String sum = sha256(tgz);
-        if (!ALPINE_SHA256.equals(sum)) {
-            tgz.delete();
-            throw new IOException(c.getString(R.string.linux_download_corrupt, sum));
-        }
         File staging = new File(root.getParentFile(), "alpine.partial");
-        deleteTree(staging);
-        staging.mkdirs();
-        try (InputStream in = new GZIPInputStream(new BufferedInputStream(new FileInputStream(tgz)))) {
-            untar(in, staging);
+        try {
+            download(Mirrors.alpine(c) + ALPINE_PATH, tgz, DOWNLOAD_DEADLINE_MS);
+            checkInstallCancelled();
+            String sum = sha256(tgz);
+            if (!ALPINE_SHA256.equals(sum)) throw new IOException(c.getString(R.string.linux_download_corrupt, sum));
+            checkInstallCancelled();
+            deleteTree(staging);
+            if (!staging.mkdirs() && !staging.isDirectory()) throw new IOException("Alpine staging directory unavailable");
+            try (InputStream in = new GZIPInputStream(new BufferedInputStream(new FileInputStream(tgz)))) {
+                untar(in, staging);
+            }
+            checkInstallCancelled();
+            String resolver = activeDnsConfig(c);
+            write(new File(staging, "etc/resolv.conf"), resolver == null ? DNS : resolver);
+            write(new File(staging, "etc/hosts"), "127.0.0.1 localhost\\n::1 localhost\\n");
+            new File(staging, "root").mkdirs();
+            new File(staging, "tmp").mkdirs();
+            checkInstallCancelled();
+            if (RuntimeProcessLauncher.hasAnyRunningManagedProcess(c)) {
+                throw new IOException("Managed Tunnel Client process is still alive; preserving the existing Alpine root");
+            }
+            checkInstallCancelled();
+            File backup = publishStagedRoot(root, staging);
+            if (backup != null) Log.i("BuddyLinux", "Preserved previous Alpine root at " + backup.getName());
+        } finally {
+            if (tgz.exists() && !tgz.delete()) Log.w("BuddyLinux", "Could not remove temporary Alpine archive");
+            if (staging.exists()) deleteTree(staging);
         }
-        String resolver = activeDnsConfig(c);
-        write(new File(staging, "etc/resolv.conf"), resolver == null ? DNS : resolver);
-        write(new File(staging, "etc/hosts"), "127.0.0.1 localhost\n::1 localhost\n");
-        new File(staging, "root").mkdirs();
-        new File(staging, "tmp").mkdirs();
-        tgz.delete();
-        if (RuntimeProcessLauncher.hasAnyRunningManagedProcess(c)) {
-            throw new IOException("Managed Tunnel Client process is still alive; preserving the existing Alpine root");
+    }
+
+    static void checkInstallCancelled() throws IOException {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new java.util.concurrent.CancellationException("Alpine installation cancelled");
         }
-        File backup = publishStagedRoot(root, staging);
-        if (backup != null) Log.i("BuddyLinux", "Preserved previous Alpine root at " + backup.getName());
     }
 
     /**
@@ -417,16 +432,33 @@ final class Linux {
 
     // ------------------------------------------------------------------ helpers
 
-    private static void download(String url, File to) throws IOException {
+    private static void download(String url, File to, long deadlineMs) throws IOException {
+        File temporary = new File(to.getParentFile(), to.getName() + ".part");
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(deadlineMs);
         con.setConnectTimeout(20000);
-        con.setReadTimeout(60000);
-        try (InputStream in = openOk(con); OutputStream out = new FileOutputStream(to)) {
-            byte[] buf = new byte[64 * 1024];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        con.setReadTimeout(DOWNLOAD_READ_TIMEOUT_MS);
+        try {
+            checkInstallCancelled();
+            try (InputStream in = openOk(con); OutputStream out = new FileOutputStream(temporary)) {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    checkInstallCancelled();
+                    if (System.nanoTime() >= deadline) throw new java.net.SocketTimeoutException("Alpine download exceeded total deadline");
+                    out.write(buf, 0, n);
+                }
+            }
+            checkInstallCancelled();
+            if (System.nanoTime() >= deadline) throw new java.net.SocketTimeoutException("Alpine download exceeded total deadline");
+            try {
+                Files.move(temporary.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                Files.move(temporary.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
         } finally {
             con.disconnect();
+            if (temporary.exists()) temporary.delete();
         }
     }
 
@@ -447,7 +479,7 @@ final class Linux {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             byte[] buf = new byte[64 * 1024];
             int n;
-            while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+            while ((n = in.read(buf)) > 0) { checkInstallCancelled(); md.update(buf, 0, n); }
             StringBuilder sb = new StringBuilder();
             for (byte b : md.digest()) sb.append(String.format("%02x", b));
             return sb.toString();
