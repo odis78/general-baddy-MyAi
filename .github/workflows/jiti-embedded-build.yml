@@ -40,6 +40,7 @@ jobs:
           set -euo pipefail
           python3 -m py_compile scripts/patch_tunnel_client_runtime.py scripts/patch_tunnel_client_http_observer.py
           node --check scripts/mcp_stdio_smoke.mjs
+          node --check scripts/node_stdio_shutdown_smoke.mjs
           node --check app/src/main/assets/runtime/droidmcp-filesystem-0.4.0.mjs
           node --check scripts/verify_rea_mcp_doctor.mjs
           npm --prefix mcp-bridge test
@@ -309,6 +310,7 @@ jobs:
             test "$(uname -m)" = aarch64
             apk add --no-cache nodejs-current npm python3 make g++ linux-headers git android-tools >/dev/null
             ! command -v java
+            node /work/scripts/node_stdio_shutdown_smoke.mjs
             mkdir -p /tmp/rea-package /root/rea
             npm pack rea-agents@6.5.0 --pack-destination /tmp/rea-package >/dev/null
             PACKED_REA="$(find /tmp/rea-package /work/dist -maxdepth 1 -type f -name "rea-agents-6.5.0.tgz" -print -quit)"
