@@ -48,6 +48,25 @@ public final class JitiRuntimeController {
         void onFinished(boolean allReady);
     }
 
+    /** Narrow injection seam for deterministic tests of the real unified-start orchestration. */
+    interface StartupHooks {
+        void requireBuddyMcp() throws Exception;
+        void requireControlPlaneKey();
+        void installLinux() throws Exception;
+        boolean isReaEnabled();
+        boolean hasLegacyReaConflict();
+        void ensureReaReady(StartupProgress progress) throws Exception;
+        boolean isReaReady();
+        void ensureHelperNodeRuntime() throws Exception;
+        void ensureHelperServers() throws Exception;
+        boolean startProfile(String id, Listener listener);
+        void checkAllInternal();
+    }
+
+    interface StartupProgress {
+        void onProgress(String message);
+    }
+
     private static final String PREFS = "jiti_control_center";
     private static final String AUTO_RECOVERY = "auto_recovery";
     // Recovery is opt-in. A fresh install must never enable background process recovery by default.
@@ -78,6 +97,7 @@ public final class JitiRuntimeController {
 
     private final Context app;
     private final EventStore store;
+    private final StartupHooks startupHooks;
     private final ComponentRegistry registry = EmbeddedBuddyRegistry.create();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "jiti-lifecycle-owner"));
     private final InFlightGate operationGate = new InFlightGate();
@@ -99,6 +119,10 @@ public final class JitiRuntimeController {
     private volatile boolean closed;
 
     JitiRuntimeController(Context context) {
+        this(context, null);
+    }
+
+    JitiRuntimeController(Context context, StartupHooks startupHooks) {
         app = context.getApplicationContext();
         store = new EventStore(app);
         Set<String> operations = new LinkedHashSet<>(Arrays.asList(
@@ -108,6 +132,7 @@ public final class JitiRuntimeController {
         SharedPreferences preferences = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         autoRecovery = preferences.getBoolean(AUTO_RECOVERY, DEFAULT_AUTO_RECOVERY);
         desiredRunning = preferences.getBoolean(DESIRED_RUNNING, false);
+        this.startupHooks = startupHooks == null ? new ProductionStartupHooks() : startupHooks;
     }
 
     public boolean isAutoRecoveryEnabled() { return autoRecovery; }
@@ -287,28 +312,27 @@ public final class JitiRuntimeController {
      */
     private boolean startAllSequence(Listener listener) throws Exception {
         stage(listener, "buddy-mcp", "Проверка живого Buddy MCP и Accessibility host");
-        requireBuddyMcp();
+        startupHooks.requireBuddyMcp();
         stage(listener, "control-plane-key", "Проверка Control Plane API Key");
-        requireControlPlaneKey();
+        startupHooks.requireControlPlaneKey();
         stage(listener, "buddy-linux", "Проверка и подготовка Buddy Linux / Alpine / PRoot");
-        Linux.install(app);
+        startupHooks.installLinux();
         if (operationCancelled()) return false;
 
         // The primary Buddy connection must not wait for REA downloads, DNS, or source recovery.
         stage(listener, "buddy-tunnel", "Запуск основного Buddy Tunnel и ожидание полного health / delivery readiness");
-        boolean allReady = startProfile("buddy-tunnel", listener);
+        boolean allReady = startupHooks.startProfile("buddy-tunnel", listener);
         if (operationCancelled()) return false;
         // Preserve the audited startup order: main Buddy tunnel, REA runtime,
         // pinned shared Node.js/helper payloads, Bridge, then DroidMCP.
         stage(listener, "rea-android", "Проверка REA 6.5.0 runtime и live-каталога 207 tools / 6 prompts");
         boolean reaReady = false;
-        boolean reaEnabled = app.getSharedPreferences("runtime", Context.MODE_PRIVATE)
-                .getBoolean("rea_enabled", true);
+        boolean reaEnabled = startupHooks.isReaEnabled();
         String reaFailureDetail = null;
         if (!reaEnabled) {
             record("rea-android", ComponentStatus.STOPPED, 0,
                     "Optional REA channel is disabled; the Buddy main tunnel runs independently");
-        } else if (LegacyRuntimeConflictDetector.hasLegacyReaConflict()) {
+        } else if (startupHooks.hasLegacyReaConflict()) {
             record("rea-android", ComponentStatus.BLOCKED, 0,
                     "Legacy REA-Termux-Android health port is occupied; separate legacy tunnel is not touched and rea channel is withheld");
             allReady = false;
@@ -317,8 +341,8 @@ public final class JitiRuntimeController {
                 record("rea-android", ComponentStatus.STARTING, 0,
                         "Preparing pinned REA 6.5.0 runtime; live probe requires 207 tools and 6 prompts");
                 progress(listener, "Проверка и установка REA 6.5.0, live probe 207 tools / 6 prompts");
-                ReaRuntimeInstaller.ensureReady(app, message -> progress(listener, message));
-                reaReady = ReaRuntimeInstaller.isReady(app);
+                startupHooks.ensureReaReady(message -> progress(listener, message));
+                reaReady = startupHooks.isReaReady();
                 if (!reaReady) throw new IllegalStateException("REA 6.5.0 live readiness probe did not pass");
                 record("rea-android", ComponentStatus.AVAILABLE, 0,
                         "REA runtime verified; reconciling optional channel rea in the existing Buddy main profile");
@@ -338,8 +362,8 @@ public final class JitiRuntimeController {
         String helperFailureDetail = null;
         try {
             stage(listener, "helper-runtime", "Подготовка общего pinned Node.js runtime и проверка payload Bridge / DroidMCP");
-            ReaRuntimeInstaller.ensureHelperNodeRuntime(app);
-            ReaRuntimeInstaller.ensureHelperServers(app);
+            startupHooks.ensureHelperNodeRuntime();
+            startupHooks.ensureHelperServers();
             event("system", "HELPER_RUNTIME_READY",
                     "Pinned Node.js and both helper MCP payloads passed installation and integrity checks");
         } catch (Exception helperError) {
@@ -357,7 +381,7 @@ public final class JitiRuntimeController {
         // startProfile retains the existing identity-checked, single-process reconciliation.
         if (reaReady) {
             stage(listener, "buddy-tunnel", "Подключение проверенного REA 6.5.0 к основному Buddy tunnel");
-            allReady &= startProfile("buddy-tunnel", listener);
+            allReady &= startupHooks.startProfile("buddy-tunnel", listener);
         } else if (reaEnabled) {
             event("rea-android", "OPTIONAL_CHANNEL",
                     "REA channel is not attached; Buddy main tunnel continues without it");
@@ -367,12 +391,12 @@ public final class JitiRuntimeController {
         String droidBlockedDetail = null;
         if (helpersReady) {
             stage(listener, "rea-bridge", "Запуск REA Bridge 0.1.3 и проверка 6 MCP-инструментов");
-            boolean bridgeReady = startProfile("rea-bridge", listener);
+            boolean bridgeReady = startupHooks.startProfile("rea-bridge", listener);
             allReady &= bridgeReady;
             if (operationCancelled()) return false;
             if (bridgeReady) {
                 stage(listener, "droidmcp", "Запуск DroidMCP 0.4.0 и проверка 7 MCP-инструментов / двух корневых каталогов");
-                allReady &= startProfile("droidmcp", listener);
+                allReady &= startupHooks.startProfile("droidmcp", listener);
             } else {
                 droidBlockedDetail = "DroidMCP launch withheld: preceding REA Bridge did not confirm full readiness";
                 allReady = false;
@@ -381,7 +405,7 @@ public final class JitiRuntimeController {
         }
 
         stage(listener, "final-audit", "Финальная read-only проверка всех компонентов и подтверждённых контрактов");
-        checkAllInternal();
+        startupHooks.checkAllInternal();
         // Keep prerequisite failures visible without overwriting an already healthy independent process.
         if (!helpersReady) {
             recordBlockedIfNotReady("rea-bridge", helperFailureDetail);
@@ -1224,6 +1248,43 @@ public final class JitiRuntimeController {
                                            boolean remoteAccepted) {
         return bridge != null && bridge.status == ComponentStatus.READY
                 && identityVerified && healthReady && mcpDiscovered && remoteAccepted;
+    }
+
+    private final class ProductionStartupHooks implements StartupHooks {
+        @Override public void requireBuddyMcp() throws Exception {
+            JitiRuntimeController.this.requireBuddyMcp();
+        }
+        @Override public void requireControlPlaneKey() {
+            JitiRuntimeController.this.requireControlPlaneKey();
+        }
+        @Override public void installLinux() throws Exception {
+            Linux.install(app);
+        }
+        @Override public boolean isReaEnabled() {
+            return app.getSharedPreferences("runtime", Context.MODE_PRIVATE)
+                    .getBoolean("rea_enabled", true);
+        }
+        @Override public boolean hasLegacyReaConflict() {
+            return LegacyRuntimeConflictDetector.hasLegacyReaConflict();
+        }
+        @Override public void ensureReaReady(StartupProgress progress) throws Exception {
+            ReaRuntimeInstaller.ensureReady(app, progress::onProgress);
+        }
+        @Override public boolean isReaReady() {
+            return ReaRuntimeInstaller.isReady(app);
+        }
+        @Override public void ensureHelperNodeRuntime() throws Exception {
+            ReaRuntimeInstaller.ensureHelperNodeRuntime(app);
+        }
+        @Override public void ensureHelperServers() throws Exception {
+            ReaRuntimeInstaller.ensureHelperServers(app);
+        }
+        @Override public boolean startProfile(String id, Listener listener) {
+            return JitiRuntimeController.this.startProfile(id, listener);
+        }
+        @Override public void checkAllInternal() {
+            JitiRuntimeController.this.checkAllInternal();
+        }
     }
 
     private interface Work { boolean run() throws Exception; }

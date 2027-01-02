@@ -109,14 +109,21 @@ public final class EventStore extends SQLiteOpenHelper {
         int safeLimit = Math.max(1, Math.min(limit, MAX_ROWS));
         List<DiagnosticEvent> events = new ArrayList<>();
         try (Cursor cursor = getReadableDatabase().rawQuery(
-                "SELECT timestamp_ms, component_id, event_type, message FROM " + TABLE
+                "SELECT id, timestamp_ms, component_id, event_type, message FROM " + TABLE
                         + " ORDER BY id DESC LIMIT " + safeLimit, null)) {
             while (cursor.moveToNext()) {
-                events.add(new DiagnosticEvent(cursor.getLong(0), cursor.getString(1),
-                        cursor.getString(2), cursor.getString(3)));
+                events.add(new DiagnosticEvent(cursor.getLong(0), cursor.getLong(1),
+                        cursor.getString(2), cursor.getString(3), cursor.getString(4)));
             }
         }
         return events;
+    }
+
+    public synchronized long latestEventId() {
+        try (Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT COALESCE(MAX(id), 0) FROM " + TABLE, null)) {
+            return cursor.moveToFirst() ? cursor.getLong(0) : 0L;
+        }
     }
 
     public synchronized int countType(String eventType) {

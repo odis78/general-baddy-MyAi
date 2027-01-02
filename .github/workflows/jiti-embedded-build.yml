@@ -16,6 +16,7 @@ on:
       - fix/buddy-2.7.28-proc-identity
       - fix/buddy-2.7.29-full-readiness
       - fix/buddy-2.7.30-runtime-stability
+      - fix/buddy-2.7.31-stop-preemption-ui
   workflow_dispatch:
 
 permissions:
@@ -37,8 +38,9 @@ jobs:
       - name: Static source and secret-boundary audit
         run: |
           set -euo pipefail
-          python3 -m py_compile scripts/patch_tunnel_client_runtime.py scripts/patch_tunnel_client_http_observer.py
+          python3 -m py_compile scripts/patch_tunnel_client_runtime.py scripts/patch_tunnel_client_http_observer.py scripts/proot_node_stdio_shutdown_smoke.py
           node --check scripts/mcp_stdio_smoke.mjs
+          node --check scripts/node_stdio_shutdown_smoke.mjs
           node --check app/src/main/assets/runtime/droidmcp-filesystem-0.4.0.mjs
           node --check scripts/verify_rea_mcp_doctor.mjs
           npm --prefix mcp-bridge test
@@ -98,15 +100,18 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           source = Path("app/src/main/java/app/buddy/assistant/JitiRuntimeController.java").read_text()
-          main_start = source.index('boolean allReady = startProfile("buddy-tunnel", listener);')
-          rea_install = source.index('ReaRuntimeInstaller.ensureReady(app, message -> progress(listener, message));')
-          helper_node = source.index('ReaRuntimeInstaller.ensureHelperNodeRuntime(app);')
-          helper_install = source.index('ReaRuntimeInstaller.ensureHelperServers(app);')
+          main_start = source.index('boolean allReady = startupHooks.startProfile("buddy-tunnel", listener);')
+          rea_install = source.index('startupHooks.ensureReaReady(message -> progress(listener, message));')
+          helper_node = source.index('startupHooks.ensureHelperNodeRuntime();')
+          helper_install = source.index('startupHooks.ensureHelperServers();')
           assert main_start < rea_install < helper_node < helper_install, "the main tunnel must start first; the pinned helper Node.js prerequisite must be verified before Bridge/DroidMCP installation"
+          assert 'private final class ProductionStartupHooks implements StartupHooks' in source, "production startup hooks must remain wired to the real runtime operations"
+          assert 'Linux.install(app);' in source and 'ReaRuntimeInstaller.ensureReady(app, progress::onProgress);' in source
+          assert 'ReaRuntimeInstaller.ensureHelperNodeRuntime(app);' in source and 'ReaRuntimeInstaller.ensureHelperServers(app);' in source
           assert 'RecoveryPolicy.ErrorClass.PROCESS_MISSING' in source, "missing profiles must be eligible for bounded recovery"
           assert 'private boolean startAllInline(Listener listener) throws Exception' in source
           assert 'return runStartSequence(listener);' in source and 'ready = startAllSequence(listener);' in source, "start and restart must share one lifecycle sequence"
-          assert 'boolean bridgeReady = startProfile("rea-bridge", listener);' in source and 'if (bridgeReady)' in source, "DroidMCP must wait for Bridge readiness"
+          assert 'boolean bridgeReady = startupHooks.startProfile("rea-bridge", listener);' in source and 'if (bridgeReady)' in source, "DroidMCP must wait for Bridge readiness"
           assert 'recordBlockedIfNotReady("droidmcp"' in source, "dependent DroidMCP failure must remain visible without overwriting a healthy process"
           assert 'Pinned REA 207-tool/6-prompt local probe passed' in source
           assert 'RuntimeHealthProbe.isReaChannelReady' in source, "REA READY must require channel-specific remote evidence"
@@ -220,7 +225,7 @@ jobs:
           readelf -h dist/tunnel-client-runtime | grep -E 'Class:.*ELF64|Machine:.*AArch64'
           ! readelf -l dist/tunnel-client-runtime | grep -q INTERP
           sha256sum dist/tunnel-client-runtime
-          echo 'b48daf8fb38cffede15b8dc2b68c24713bbcc1a6e9c88848fe1716648afb1774  dist/tunnel-client-runtime' | sha256sum --check
+          echo '1c3abec0874a257d8d2e78814f0ac8e3d93c8573aa4c76a23393d16e8682957c  dist/tunnel-client-runtime' | sha256sum --check
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: tunnel-client-0.0.19-arm64
@@ -275,7 +280,8 @@ jobs:
           grep -E 'Shared library: \[libc\.so\]' dist/android-elf-dynamic.txt
           test -x dist/tunnel-client-android-arm64
           sha256sum dist/tunnel-client-android-arm64
-          echo '994d542a1c8ed168b59b9b16c9c10f4d732414d9bcc197b355dffd9a43abfd21  dist/tunnel-client-android-arm64' | sha256sum --check
+          # Digest pins the exact patched output from pinned Tunnel Client source 01d67bb4 and the ordered runtime/HTTP observer patchers.
+          echo '9f1ce8f43e6d3826b54a069e86c1b1b496b1a0d70184f7b744c09a142bb6c8dd  dist/tunnel-client-android-arm64' | sha256sum --check
           cp dist/tunnel-client-android-arm64 dist/tunnel-client-runtime
           chmod 755 dist/tunnel-client-runtime
           echo 'ANDROID_CGO_RUNTIME=ELF_AND_SHA256_VERIFIED'
@@ -290,20 +296,55 @@ jobs:
     needs: [source-audit]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: true
       - name: Verify native ARM64 runner
         run: |
           set -euo pipefail
           test "$(uname -m)" = aarch64
           docker info --format '{{.Architecture}}' | grep -E '^(aarch64|arm64)'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "26.13.1"
+      - name: Run pinned PRoot and Node shutdown smoke on native ARM64 host
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libtalloc-dev libcap-dev libseccomp-dev
+          make -s -C third_party/proot/src proot HAS_LOADER_32BIT=
+          install -m 755 third_party/proot/src/proot "$RUNNER_TEMP/buddy-proot-host"
+          node --version
+          test "$(uname -m)" = aarch64
+          PROOT_NO_SECCOMP=1 python3 scripts/proot_node_stdio_shutdown_smoke.py "$RUNNER_TEMP/buddy-proot-host"
+          node scripts/node_stdio_shutdown_smoke.mjs
+          # Artificially close stdout in the narrow window between ResetStdio's
+          # successful fstat and its F_GETFL. This validates the failure signature,
+          # not the existence or cause of the production race.
+          cc -shared -fPIC -O2 -Wall -Wextra -Werror \
+            -o "$RUNNER_TEMP/libbuddy-resetstdio-inject.so" \
+            scripts/node_resetstdio_fault_injection.c -ldl
+          ulimit -c 0
+          node scripts/node_resetstdio_fault_injection.mjs "$RUNNER_TEMP/libbuddy-resetstdio-inject.so"
+          # Export a real Alpine/musl Node rootfs, then run PRoot from the native host.
+          # This avoids nested ptrace restrictions while exercising the exact Alpine Node binary.
+          docker run --name buddy-alpine-node-root alpine:3.24.2 sh -c 'apk add --no-cache nodejs-current=26.13.1-r0'
+          mkdir -p "$RUNNER_TEMP/alpine-node-root"
+          docker export buddy-alpine-node-root | tar -xf - -C "$RUNNER_TEMP/alpine-node-root"
+          docker rm buddy-alpine-node-root
+          PROOT_NO_SECCOMP=1 python3 scripts/proot_node_stdio_shutdown_smoke.py "$RUNNER_TEMP/buddy-proot-host" "$RUNNER_TEMP/alpine-node-root"
       - name: Package and test pinned MCP servers
         run: |
           set -euo pipefail
           mkdir -p dist
-          docker run --rm -v "$PWD:/work" -w /work alpine:3.24.2 sh -c '
+          docker run --rm --cap-add=SYS_PTRACE --security-opt seccomp=unconfined -v "$PWD:/work" -w /work alpine:3.24.2 sh -c '
             set -eux
             test "$(uname -m)" = aarch64
-            apk add --no-cache nodejs-current npm python3 make g++ linux-headers git android-tools >/dev/null
+            apk add --no-cache nodejs-current=26.13.1-r0 npm python3 make g++ build-base talloc-dev bsd-compat-headers linux-headers git android-tools >/dev/null
             ! command -v java
+            test "$(node --version)" = "v26.13.1"
+            node --version
+            node /work/scripts/node_stdio_shutdown_smoke.mjs
             mkdir -p /tmp/rea-package /root/rea
             npm pack rea-agents@6.5.0 --pack-destination /tmp/rea-package >/dev/null
             PACKED_REA="$(find /tmp/rea-package /work/dist -maxdepth 1 -type f -name "rea-agents-6.5.0.tgz" -print -quit)"
@@ -385,7 +426,7 @@ jobs:
           set -euo pipefail
           mkdir -p app/src/main/assets/runtime app/src/main/jniLibs/arm64-v8a
           echo '531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699  rea-dist/rea-agents-6.5.0.tgz' | sha256sum --check
-          echo '994d542a1c8ed168b59b9b16c9c10f4d732414d9bcc197b355dffd9a43abfd21  dist/tunnel-client-runtime' | sha256sum --check
+          echo '9f1ce8f43e6d3826b54a069e86c1b1b496b1a0d70184f7b744c09a142bb6c8dd  dist/tunnel-client-runtime' | sha256sum --check
           readelf -l dist/tunnel-client-runtime | grep -F '/system/bin/linker64'
           readelf -d dist/tunnel-client-runtime | grep -F 'Shared library: [libc.so]'
           cp rea-dist/rea-agents-6.5.0.tgz app/src/main/assets/runtime/
@@ -461,7 +502,7 @@ jobs:
           unzip -Z1 "$APK" | grep -Fx 'lib/arm64-v8a/libtunnel-client.so'
           unzip -Z1 "$APK" | grep -Fx 'assets/runtime/rea-agents-6.5.0.tgz'
           unzip -p "$APK" lib/arm64-v8a/libtunnel-client.so > dist/apk-tunnel-client
-          sha256sum dist/apk-tunnel-client | grep -F '994d542a1c8ed168b59b9b16c9c10f4d732414d9bcc197b355dffd9a43abfd21'
+          sha256sum dist/apk-tunnel-client | grep -F '9f1ce8f43e6d3826b54a069e86c1b1b496b1a0d70184f7b744c09a142bb6c8dd'
           readelf -l dist/apk-tunnel-client | grep -F '/system/bin/linker64'
           readelf -d dist/apk-tunnel-client | grep -F 'Shared library: [libc.so]'
           unzip -p "$APK" assets/runtime/rea-agents-6.5.0.tgz | sha256sum | grep -F '531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699'

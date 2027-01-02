@@ -14,6 +14,9 @@ import org.junit.Test;
 
 import org.junit.runner.RunWith;
 
+import app.jiti.controlcenter.core.DiagnosticEvent;
+import app.jiti.controlcenter.storage.EventStore;
+
 @RunWith(AndroidJUnit4.class)
 public final class JitiControlCenterActivityTest {
     @Test
@@ -45,6 +48,98 @@ public final class JitiControlCenterActivityTest {
                         unifiedLaunch != null && unifiedLaunch.isEnabled());
             });
         }
+    }
+
+    @Test
+    public void staleBeginIsNotRenderedAsRunningAndTerminalFreezesStageTimer() {
+        try (ActivityScenario<JitiControlCenterActivity> scenario =
+                     ActivityScenario.launch(JitiControlCenterActivity.class)) {
+            scenario.onActivity(activity -> {
+                EventStore store = null;
+                try {
+                    java.lang.reflect.Field storeField = JitiControlCenterActivity.class
+                            .getDeclaredField("eventStore");
+                    storeField.setAccessible(true);
+                    store = (EventStore) storeField.get(activity);
+                    long now = System.currentTimeMillis();
+                    store.append(new DiagnosticEvent(now - 300_000L, "system",
+                            "START_SEQUENCE_BEGIN", "d01-test-stale-begin"));
+                    store.append(new DiagnosticEvent(now - 299_000L, "buddy-tunnel",
+                            "START_STAGE", "d01-test-old-stage"));
+
+                    java.lang.reflect.Method refresh = JitiControlCenterActivity.class
+                            .getDeclaredMethod("refreshLaunchProgress");
+                    refresh.setAccessible(true);
+                    refresh.invoke(activity);
+                    java.lang.reflect.Field progressField = JitiControlCenterActivity.class
+                            .getDeclaredField("launchProgressView");
+                    progressField.setAccessible(true);
+                    TextView progress = (TextView) progressField.get(activity);
+                    String stale = progress.getText().toString();
+                    assertContains(stale, "СТАТУС НЕ ПОДТВЕРЖДЁН");
+                    assertTrue(!stale.contains("ВЫПОЛНЯЕТСЯ"));
+                    assertTrue(!stale.contains("Ожидание этапа:"));
+
+                    store.append(new DiagnosticEvent(now - 298_000L, "system",
+                            "START_SEQUENCE_FINISHED", "d01-test-completed"));
+                    refresh.invoke(activity);
+                    String completed = progress.getText().toString();
+                    assertContains(completed, "ЗАВЕРШЁН");
+                    assertTrue(!completed.contains("Ожидание этапа:"));
+                } catch (Exception error) {
+                    throw new AssertionError("Unable to verify truthful launch progress projection", error);
+                } finally {
+                    if (store != null) {
+                        store.getWritableDatabase().delete("events", "message LIKE ?",
+                                new String[]{"d01-test-%"});
+                    }
+                }
+            });
+        }
+    }
+
+    @Test
+    public void terminalStopRemainsAvailableWhileUnifiedStartIsInFlight() {
+        try (ActivityScenario<JitiControlCenterActivity> scenario =
+                     ActivityScenario.launch(JitiControlCenterActivity.class)) {
+            scenario.onActivity(activity -> {
+                try {
+                    java.lang.reflect.Field inFlight = JitiControlCenterActivity.class
+                            .getDeclaredField("buddyOperationInFlight");
+                    inFlight.setAccessible(true);
+                    inFlight.setBoolean(activity, true);
+                    java.lang.reflect.Field activeAction = JitiControlCenterActivity.class
+                            .getDeclaredField("activeControllerAction");
+                    activeAction.setAccessible(true);
+                    activeAction.set(activity, "start");
+                    java.lang.reflect.Method refresh = JitiControlCenterActivity.class
+                            .getDeclaredMethod("refreshRuntimeControls");
+                    refresh.setAccessible(true);
+                    refresh.invoke(activity);
+
+                    Button stopAll = findButton(activity.getWindow().getDecorView(), "Остановить всё");
+                    assertTrue("Terminal Stop must remain available to cancel unified startup",
+                            stopAll != null && stopAll.isEnabled());
+                    Button stopBuddy = findButton(activity.getWindow().getDecorView(), "Остановить Buddy");
+                    assertTrue("Profile-specific Stop must not be enabled by unified-stop preemption",
+                            stopBuddy == null || !stopBuddy.isEnabled());
+                } catch (Exception error) {
+                    throw new AssertionError("Unable to verify stop preemption UI state", error);
+                }
+            });
+        }
+    }
+
+    @Test
+    public void supersededControllerCallbacksCannotRemainCurrent() {
+        assertTrue(JitiControlCenterActivity.isCurrentControllerAction(7L, 7L));
+        assertTrue(!JitiControlCenterActivity.isCurrentControllerAction(6L, 7L));
+        assertTrue(JitiControlCenterActivity.shouldAllowStopPreemption(true, "start"));
+        assertTrue(JitiControlCenterActivity.shouldAllowStopPreemption(true, "restart"));
+        assertTrue(JitiControlCenterActivity.shouldAllowStopPreemption(true, "droidmcp restart"));
+        assertTrue(JitiControlCenterActivity.shouldAllowStopPreemption(true, "rea-bridge restart"));
+        assertTrue(!JitiControlCenterActivity.shouldAllowStopPreemption(true, "stop"));
+        assertTrue(!JitiControlCenterActivity.shouldAllowStopPreemption(false, "start"));
     }
 
     private static Button findButton(View view, String label) {

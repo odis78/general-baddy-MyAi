@@ -42,6 +42,16 @@ if fifo_target.exists() and fifo_target.read_text(encoding="utf-8") != fifo_cont
     raise SystemExit("refusing to overwrite unexpected FIFO test")
 fifo_target.write_text(fifo_content, encoding="utf-8")
 
+# Exercise the exact --config file-profile secret resolution path used by Buddy.
+profile_fifo_test = bundle / "file_config_fifo_test.go"
+profile_fifo_target = root / "pkg/runtimeconfig" / "buddy_file_config_fifo_test.go"
+if not profile_fifo_test.is_file():
+    raise SystemExit("missing file-profile FIFO test")
+profile_fifo_content = profile_fifo_test.read_text(encoding="utf-8")
+if profile_fifo_target.exists() and profile_fifo_target.read_text(encoding="utf-8") != profile_fifo_content:
+    raise SystemExit("refusing to overwrite unexpected file-profile FIFO test")
+profile_fifo_target.write_text(profile_fifo_content, encoding="utf-8")
+
 # P1-5A: install an independent, passive observer for canonical REA stdio.
 def replace_once(path: Path, old: str, new: str) -> None:
     content = path.read_text(encoding="utf-8")
@@ -321,28 +331,33 @@ func (r responsePostResult) errorAttrs() []any {
 }""",
 )
 processor_source = processor_path.read_text()
-http_accepted_variant = (
-    'accepted := response.Error == nil && post.err == nil &&' in processor_source
-    and 'req.Method == "initialize"' in processor_source
-    and 'req.Method == "tools/list"' in processor_source
-    and 'recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)' in processor_source
-)
+http_accepted_expression = 'accepted := response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusMultipleChoices && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted'
+http_recorder_call = 'recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)'
+http_accepted_variant = http_accepted_expression in processor_source and http_recorder_call in processor_source
 if not http_accepted_variant:
-    replace_once(
-        processor_path,
-        """		tunnelResponse = withResponseTiming(tunnelResponse, transportKind, startedAt, completedAt)
+    # Older patched source recorded only tools/call. HTTP Streamable readiness
+    # requires the Control Plane receipt for tools/list (and accepted initialize
+    # evidence); the stdio REA recorder independently filters to tools/call.
+    old_method_only = 'accepted := req.Method == "tools/call" && response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusMultipleChoices && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted'
+    if old_method_only in processor_source:
+        processor_source = processor_source.replace(old_method_only, http_accepted_expression, 1)
+        processor_path.write_text(processor_source, encoding="utf-8")
+    else:
+        replace_once(
+            processor_path,
+            """		tunnelResponse = withResponseTiming(tunnelResponse, transportKind, startedAt, completedAt)
 
 		post := p.postTunnelResponse(ttlCtx, cmd.RequestID(), tunnelResponse)
 		if post.err != nil {""",
-        """		tunnelResponse = withResponseTiming(tunnelResponse, transportKind, startedAt, completedAt)
+            """		tunnelResponse = withResponseTiming(tunnelResponse, transportKind, startedAt, completedAt)
 
 		post := p.postTunnelResponseWithDisposition(ttlCtx, cmd.RequestID(), tunnelResponse)
 		if recorder, ok := conn.(interface { RecordAcceptedControlPlaneResponse(string, jsonrpc.ID, jsonrpc.ID, bool) }); ok {
-			accepted := req.Method == "tools/call" && response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusBadRequest && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted
+			accepted := response.Error == nil && responseCode >= http.StatusOK && responseCode < http.StatusMultipleChoices && post.err == nil && post.deliveryDisposition == controlplane.DeliveryDispositionAccepted
 			recorder.RecordAcceptedControlPlaneResponse(req.Method, req.ID, response.ID, accepted)
 		}
 		if post.err != nil {""",
-    )
+        )
 
 install_exact(
     bundle / "dispatcher_delivery_disposition_test.go",
