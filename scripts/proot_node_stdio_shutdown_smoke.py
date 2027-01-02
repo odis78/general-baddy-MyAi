@@ -58,29 +58,26 @@ import fs from 'node:fs';
 const ready = process.argv[2];
 const exited = process.argv[3];
 const stdoutError = process.argv[4];
-let stopping = false;
-const pulse = setInterval(() => {
-  if (!stopping) process.stdout.write('x'.repeat(4096));
-}, 1);
-process.stdout.on('error', (error) => {
-  if (error && error.code === 'EPIPE') {
-    stopping = true;
-    fs.writeFileSync(stdoutError, 'EPIPE');
-    clearInterval(pulse);
-    return;
-  }
-  throw error;
-});
-process.stdin.on('end', () => {
-  stopping = true;
-  clearInterval(pulse);
-  setTimeout(() => {
-    fs.writeFileSync(exited, 'stdin-eof');
-    process.exit(0);
-  }, 25);
-});
-process.stdin.resume();
 fs.writeFileSync(ready, 'ready');
+const payload = Buffer.alloc(4096);
+const waitCell = new Int32Array(new SharedArrayBuffer(4));
+for (;;) {
+  try {
+    fs.writeSync(1, payload);
+  } catch (error) {
+    if (error && error.code === 'EAGAIN') {
+      Atomics.wait(waitCell, 0, 0, 1);
+      continue;
+    }
+    if (!error || error.code !== 'EPIPE') throw error;
+    fs.writeFileSync(stdoutError, 'EPIPE');
+    break;
+  }
+}
+const input = Buffer.alloc(1);
+while (fs.readSync(0, input, 0, 1, null) > 0) {}
+fs.writeFileSync(exited, 'stdin-eof');
+process.exit(0);
 """.strip()
                 + "\n",
                 encoding="utf-8",
