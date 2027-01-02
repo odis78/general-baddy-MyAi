@@ -21,7 +21,7 @@ func TestBuddyFileConfigSecretReferenceReadsOneShotFIFO(t *testing.T) {
 		t.Fatalf("create FIFO: %v", err)
 	}
 	profile := filepath.Join(dir, "buddy.yaml")
-	yaml := fmt.Sprintf("config_version: 1\ncontrol_plane:\n  tunnel_id: tunnel_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n  api_key: %q\n", "file:"+fifo)
+	yaml := fmt.Sprintf("config_version: 1\ncontrol_plane:\n  tunnel_id: tunnel_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n  api_key: %q\nmcp:\n  server_urls:\n    - channel: main\n      url: https://mcp.example/mcp\n", "file:"+fifo)
 	if err := os.WriteFile(profile, []byte(yaml), 0600); err != nil {
 		t.Fatalf("write profile: %v", err)
 	}
