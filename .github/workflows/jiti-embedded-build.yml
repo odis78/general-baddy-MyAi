@@ -314,7 +314,7 @@ jobs:
             ! command -v java
             test "$(node --version)" = "v26.13.1"
             node --version
-            make -s -C /work/third_party/proot/src proot HAS_LOADER_32BIT=
+            make -s -C /work/third_party/proot/src proot HAS_LOADER_32BIT= CPPFLAGS='-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -D_LARGEFILE64_SOURCE -I. -I/work/third_party/proot/src'
             install -m 755 /work/third_party/proot/src/proot /usr/local/bin/buddy-proot
             buddy-proot --version
             python3 /work/scripts/proot_node_stdio_shutdown_smoke.py /usr/local/bin/buddy-proot
