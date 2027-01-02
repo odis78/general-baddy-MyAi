@@ -29,18 +29,32 @@ def fail(message, process=None):
 
 
 def main():
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: proot_node_stdio_shutdown_smoke.py /path/to/proot")
+    if len(sys.argv) not in (2, 3):
+        raise SystemExit("usage: proot_node_stdio_shutdown_smoke.py /path/to/proot [alpine-rootfs]")
 
     proot = str(Path(sys.argv[1]).resolve())
+    rootfs = Path(sys.argv[2]).resolve() if len(sys.argv) == 3 else None
     if not os.path.isfile(proot) or not os.access(proot, os.X_OK):
         raise SystemExit(f"PRoot executable is missing: {proot}")
-    node = shutil.which("node")
+    node = "/usr/bin/node" if rootfs else shutil.which("node")
     if not node:
         raise SystemExit("Pinned Node executable is not on PATH")
-    node = str(Path(node).resolve())
-    if not os.path.isfile(node) or not os.access(node, os.X_OK):
-        raise SystemExit(f"Pinned Node executable is missing: {node}")
+    if rootfs is None:
+        node = str(Path(node).resolve())
+        if not os.path.isfile(node) or not os.access(node, os.X_OK):
+            raise SystemExit(f"Pinned Node executable is missing: {node}")
+    else:
+        if not rootfs.is_dir():
+            raise SystemExit(f"Alpine rootfs directory is missing: {rootfs}")
+        probe = subprocess.run(
+            [proot, "--kill-on-exit", "-r", str(rootfs), "-w", "/", node, "--version"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if probe.stdout.strip() != "v26.13.1":
+            raise SystemExit(f"Unexpected Alpine Node version: {probe.stdout.strip()!r}")
 
     with tempfile.TemporaryDirectory(prefix="buddy-proot-node-stop-") as temp:
         root = Path(temp)
@@ -87,15 +101,20 @@ process.exit(0);
                 proot,
                 "--kill-on-exit",
                 "-r",
-                "/",
+                str(rootfs) if rootfs else "/",
                 "-w",
                 "/",
-                node,
-                str(server),
-                str(ready),
-                str(exited),
-                str(stdout_error),
             ]
+            if rootfs:
+                command.extend(["-b", f"{case}:{case}"])
+            guest_case = Path("/tmp") / case.name
+            command.extend([
+                node,
+                str(server) if rootfs is None else str(guest_case / server.name),
+                str(ready) if rootfs is None else str(guest_case / ready.name),
+                str(exited) if rootfs is None else str(guest_case / exited.name),
+                str(stdout_error) if rootfs is None else str(guest_case / stdout_error.name),
+            ])
             stderr_log = case / "proot-stderr.log"
             with stderr_log.open("wb") as stderr_handle:
                 process = subprocess.Popen(
