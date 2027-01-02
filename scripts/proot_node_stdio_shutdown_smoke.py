@@ -63,6 +63,8 @@ setInterval(() => {}, 1000);
 
         command = [
             proot,
+            "-v",
+            "9",
             "--kill-on-exit",
             "-r",
             "/",
