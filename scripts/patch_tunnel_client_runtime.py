@@ -42,6 +42,16 @@ if fifo_target.exists() and fifo_target.read_text(encoding="utf-8") != fifo_cont
     raise SystemExit("refusing to overwrite unexpected FIFO test")
 fifo_target.write_text(fifo_content, encoding="utf-8")
 
+# Exercise the exact --config file-profile secret resolution path used by Buddy.
+profile_fifo_test = bundle / "file_config_fifo_test.go"
+profile_fifo_target = root / "pkg/runtimeconfig" / "buddy_file_config_fifo_test.go"
+if not profile_fifo_test.is_file():
+    raise SystemExit("missing file-profile FIFO test")
+profile_fifo_content = profile_fifo_test.read_text(encoding="utf-8")
+if profile_fifo_target.exists() and profile_fifo_target.read_text(encoding="utf-8") != profile_fifo_content:
+    raise SystemExit("refusing to overwrite unexpected file-profile FIFO test")
+profile_fifo_target.write_text(profile_fifo_content, encoding="utf-8")
+
 # P1-5A: install an independent, passive observer for canonical REA stdio.
 def replace_once(path: Path, old: str, new: str) -> None:
     content = path.read_text(encoding="utf-8")
