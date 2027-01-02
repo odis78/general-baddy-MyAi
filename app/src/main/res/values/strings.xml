@@ -3559,4 +3559,6 @@
 
     <string name="jiti_control_center_title">GT Control Center</string>
     <string name="jiti_control_center_row">Туннели, MCP, реестр компонентов и диагностика Buddy</string>
+    <string name="chat_open_chatgpt">Open ChatGPT</string>
+    <string name="chat_open_chatgpt_unavailable">No app or browser can open ChatGPT.</string>
 </resources>
