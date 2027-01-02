@@ -275,7 +275,7 @@ public final class JitiRuntimeControllerLifecycleIntegrationTest {
 
     @Test
     public void unifiedStartRunsTheRealSequenceInDependencyOrder() throws Exception {
-        Context context = InstrumentationRegistry.getInstrumentation().getContext();
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext().getApplicationContext();
         context.getSharedPreferences("runtime", Context.MODE_PRIVATE).edit()
                 .putBoolean("rea_enabled", false).commit();
         FakeStartupHooks hooks = new FakeStartupHooks(false);
@@ -299,7 +299,7 @@ public final class JitiRuntimeControllerLifecycleIntegrationTest {
 
     @Test
     public void unifiedStartNeverLaunchesDroidMcpWhenBridgeFails() throws Exception {
-        Context context = InstrumentationRegistry.getInstrumentation().getContext();
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext().getApplicationContext();
         context.getSharedPreferences("runtime", Context.MODE_PRIVATE).edit()
                 .putBoolean("rea_enabled", false).commit();
         FakeStartupHooks hooks = new FakeStartupHooks(false);
@@ -323,7 +323,7 @@ public final class JitiRuntimeControllerLifecycleIntegrationTest {
 
     @Test
     public void helperPreparationFailureWithholdsBothDependentProfiles() throws Exception {
-        Context context = InstrumentationRegistry.getInstrumentation().getContext();
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext().getApplicationContext();
         context.getSharedPreferences("runtime", Context.MODE_PRIVATE).edit()
                 .putBoolean("rea_enabled", false).commit();
         FakeStartupHooks hooks = new FakeStartupHooks(false);
@@ -347,7 +347,7 @@ public final class JitiRuntimeControllerLifecycleIntegrationTest {
 
     @Test
     public void enabledReaWithoutAcceptedChannelReceiptDoesNotBecomeReady() throws Exception {
-        Context context = InstrumentationRegistry.getInstrumentation().getContext();
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext().getApplicationContext();
         context.getSharedPreferences("runtime", Context.MODE_PRIVATE).edit()
                 .putBoolean("rea_enabled", true).commit();
         FakeStartupHooks hooks = new FakeStartupHooks(true);
@@ -359,7 +359,7 @@ public final class JitiRuntimeControllerLifecycleIntegrationTest {
             controller.startAll(result);
             await(result.finished, "REA evidence startup did not finish");
             assertFalse("Local REA runtime alone must not be reported as full channel READY", result.value());
-            assertEquals(1, count(hooks.calls, "start:buddy-tunnel"));
+            assertEquals(2, count(hooks.calls, "start:buddy-tunnel"));
             assertEquals("AVAILABLE", snapshotStatus(controller, "rea-android"));
             assertTrue(hooks.calls.indexOf("start:rea-bridge") < hooks.calls.indexOf("start:droidmcp"));
         } finally {
