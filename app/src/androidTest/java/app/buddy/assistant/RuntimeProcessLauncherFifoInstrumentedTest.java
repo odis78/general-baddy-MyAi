@@ -18,6 +18,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
+import java.io.FileDescriptor;
 import java.io.OutputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -32,7 +33,7 @@ public class RuntimeProcessLauncherFifoInstrumentedTest {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         File fifo = new File(context.getCacheDir(), "buddy-fifo-" + System.nanoTime());
         byte[] expected = "synthetic-fifo-test-secret".getBytes(StandardCharsets.UTF_8);
-        int readerFd = -1;
+        FileDescriptor readerFd = null;
         Thread writerThread = null;
         FutureTask<Void> writerTask = null;
         try {
@@ -80,7 +81,7 @@ public class RuntimeProcessLauncherFifoInstrumentedTest {
                 writerThread.interrupt();
                 writerThread.join(1500);
             }
-            if (readerFd >= 0) Os.close(readerFd);
+            if (readerFd != null) Os.close(readerFd);
             if (fifo.exists()) fifo.delete();
         }
     }
