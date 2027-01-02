@@ -149,6 +149,12 @@ public class ChatActivity extends Screen implements ChatHub.Listener, Browser.Li
         usage.setBackgroundResource(ripple(this, true));
         usage.setOnClickListener(v -> ChatUsage.sheet(this, ses));
         top.addView(usage);
+        // Open the official ChatGPT app when its Android App Link is available; otherwise the browser opens chatgpt.com.
+        ImageButton chatgpt = iconButton(this, R.drawable.ms_open_in_new,
+                getString(R.string.chat_open_chatgpt), MUTED);
+        chatgpt.setLayoutParams(new LinearLayout.LayoutParams(dp(this, 44), dp(this, 44)));
+        chatgpt.setOnClickListener(v -> openChatGPT());
+        top.addView(chatgpt);
         // agents never change these, even when they may tap Buddy's screens
         options = protect(iconButton(this, R.drawable.ms_tune, getString(R.string.chat_options), MUTED));
         options.setLayoutParams(new LinearLayout.LayoutParams(dp(this, 44), dp(this, 44)));
@@ -927,6 +933,16 @@ public class ChatActivity extends Screen implements ChatHub.Listener, Browser.Li
         }
         d[0] = bottomSheet(this, c);
         d[0].show();
+    }
+
+    /** Opens the official ChatGPT app through Android App Links, falling back to the user's browser. */
+    private void openChatGPT() {
+        try {
+            startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://chatgpt.com/")));
+        } catch (Exception e) {
+            Toast.makeText(this, R.string.chat_open_chatgpt_unavailable, Toast.LENGTH_SHORT).show();
+        }
     }
 
     /** Pick this chat's model; the conversation continues with the new one. */
