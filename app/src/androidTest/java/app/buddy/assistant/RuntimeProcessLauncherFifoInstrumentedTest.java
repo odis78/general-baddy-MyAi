@@ -38,8 +38,6 @@ public class RuntimeProcessLauncherFifoInstrumentedTest {
         FutureTask<Void> writerTask = null;
         try {
             Os.mkfifo(fifo.getAbsolutePath(), 0600);
-            readerFd = Os.open(fifo.getAbsolutePath(),
-                    OsConstants.O_RDONLY | OsConstants.O_NONBLOCK, 0);
 
             Method writer = RuntimeProcessLauncher.class.getDeclaredMethod(
                     "writeSecretFifo", File.class, String.class, Process.class);
@@ -57,6 +55,10 @@ public class RuntimeProcessLauncherFifoInstrumentedTest {
             });
             writerThread = new Thread(writerTask, "buddy-fifo-instrumentation-test");
             writerThread.start();
+            // Let the writer observe ENXIO before a reader appears; it must retry safely.
+            Thread.sleep(150);
+            readerFd = Os.open(fifo.getAbsolutePath(),
+                    OsConstants.O_RDONLY | OsConstants.O_NONBLOCK, 0);
 
             ByteArrayOutputStream received = new ByteArrayOutputStream();
             byte[] buffer = new byte[128];
