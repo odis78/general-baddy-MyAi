@@ -303,6 +303,9 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = aarch64
           docker info --format '{{.Architecture}}' | grep -E '^(aarch64|arm64)'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "26.13.1"
       - name: Run pinned PRoot and Node shutdown smoke on native ARM64 host
         timeout-minutes: 12
         run: |
