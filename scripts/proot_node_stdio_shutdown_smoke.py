@@ -9,6 +9,7 @@ import os
 import signal
 import subprocess
 import sys
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -34,6 +35,12 @@ def main():
     proot = str(Path(sys.argv[1]).resolve())
     if not os.path.isfile(proot) or not os.access(proot, os.X_OK):
         raise SystemExit(f"PRoot executable is missing: {proot}")
+    node = shutil.which("node")
+    if not node:
+        raise SystemExit("Pinned Node executable is not on PATH")
+    node = str(Path(node).resolve())
+    if not os.path.isfile(node) or not os.access(node, os.X_OK):
+        raise SystemExit(f"Pinned Node executable is missing: {node}")
 
     with tempfile.TemporaryDirectory(prefix="buddy-proot-node-stop-") as temp:
         root = Path(temp)
@@ -70,7 +77,7 @@ setInterval(() => {}, 1000);
             "/",
             "-w",
             "/",
-            "/usr/bin/node",
+            node,
             str(server),
             str(ready),
             str(exited),
