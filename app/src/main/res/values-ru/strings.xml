@@ -3306,4 +3306,6 @@
     <string name="signin_vibe_account">Вход выполнен через аккаунт Mistral: Buddy получил по нему API-ключ для Vibe. Стоимость зависит от вашего тарифа в Mistral.</string>
     <string name="signin_key_saved_muse">Работает с добавленным вами API-ключом Meta.</string>
     <string name="signin_muse_account">Работает с вашим аккаунтом Meta.</string>
+    <string name="chat_open_chatgpt">Открыть ChatGPT</string>
+    <string name="chat_open_chatgpt_unavailable">Не удалось открыть ChatGPT.</string>
 </resources>
