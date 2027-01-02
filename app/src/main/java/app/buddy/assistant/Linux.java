@@ -596,7 +596,7 @@ final class Linux {
         try (InputStream in = new FileInputStream(src); OutputStream out = new FileOutputStream(dst)) {
             byte[] buf = new byte[64 * 1024];
             int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            while ((n = in.read(buf)) > 0) { checkInstallCancelled(); out.write(buf, 0, n); }
         }
     }
 
