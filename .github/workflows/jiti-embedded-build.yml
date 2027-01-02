@@ -314,7 +314,7 @@ jobs:
             ! command -v java
             test "$(node --version)" = "v26.13.1"
             node --version
-            printf "%s\n" "#include <errno.h>" "#ifndef TEMP_FAILURE_RETRY" "#define TEMP_FAILURE_RETRY(expression) ({ __typeof__(expression) __result; do { __result = (expression); } while (__result == -1 && errno == EINTR); __result; })" "#endif" > /tmp/proot-musl-compat.h
+            printf "%s\n" "#ifndef __ASSEMBLER__" "#include <errno.h>" "#ifndef TEMP_FAILURE_RETRY" "#define TEMP_FAILURE_RETRY(expression) ({ __typeof__(expression) __result; do { __result = (expression); } while (__result == -1 && errno == EINTR); __result; })" "#endif" "#endif" > /tmp/proot-musl-compat.h
             make -s -C /work/third_party/proot/src proot HAS_LOADER_32BIT= CPPFLAGS="-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -D_LARGEFILE64_SOURCE -DMSG_COPY=040000 -I. -I/work/third_party/proot/src -include /tmp/proot-musl-compat.h"
             install -m 755 /work/third_party/proot/src/proot /usr/local/bin/buddy-proot
             buddy-proot --version
