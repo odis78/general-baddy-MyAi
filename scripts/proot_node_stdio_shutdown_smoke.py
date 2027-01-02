@@ -107,7 +107,7 @@ process.exit(0);
             ]
             if rootfs:
                 command.extend(["-b", f"{case}:{case}"])
-            guest_case = Path("/tmp") / case.name
+            guest_case = case
             command.extend([
                 node,
                 str(server) if rootfs is None else str(guest_case / server.name),
