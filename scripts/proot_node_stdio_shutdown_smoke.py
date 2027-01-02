@@ -85,7 +85,15 @@ setInterval(() => {}, 1000);
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline and not ready.exists():
             if process.poll() is not None:
-                fail(f"PRoot exited before Node became ready (exit={process.returncode})", process)
+                try:
+                    output, _ = process.communicate(timeout=2)
+                except subprocess.TimeoutExpired:
+                    output = b""
+                diagnostic = output.decode("utf-8", errors="replace")[-8000:]
+                fail(
+                    f"PRoot exited before Node became ready (exit={process.returncode}); "
+                    f"captured output={diagnostic!r}"
+                )
             time.sleep(0.025)
         if not ready.exists():
             fail("Node did not become ready inside PRoot", process)
