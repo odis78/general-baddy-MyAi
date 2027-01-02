@@ -9,7 +9,7 @@ import org.junit.Test;
 
 public class LinuxInstallCancellationTest {
     @Test
-    public void interruptedWorkerIsCancelledWithoutClearingInterruptFlag() {
+    public void interruptedWorkerIsCancelledWithoutClearingInterruptFlag() throws java.io.IOException {
         Thread.currentThread().interrupt();
         try {
             Linux.checkInstallCancelled();
@@ -24,7 +24,7 @@ public class LinuxInstallCancellationTest {
     }
 
     @Test
-    public void activeWorkerPassesCancellationCheck() {
+    public void activeWorkerPassesCancellationCheck() throws java.io.IOException {
         assertTrue("Test starts with a clear interrupt flag",
                 !Thread.currentThread().isInterrupted());
         Linux.checkInstallCancelled();
