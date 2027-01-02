@@ -99,15 +99,18 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           source = Path("app/src/main/java/app/buddy/assistant/JitiRuntimeController.java").read_text()
-          main_start = source.index('boolean allReady = startProfile("buddy-tunnel", listener);')
-          rea_install = source.index('ReaRuntimeInstaller.ensureReady(app, message -> progress(listener, message));')
-          helper_node = source.index('ReaRuntimeInstaller.ensureHelperNodeRuntime(app);')
-          helper_install = source.index('ReaRuntimeInstaller.ensureHelperServers(app);')
+          main_start = source.index('boolean allReady = startupHooks.startProfile("buddy-tunnel", listener);')
+          rea_install = source.index('startupHooks.ensureReaReady(message -> progress(listener, message));')
+          helper_node = source.index('startupHooks.ensureHelperNodeRuntime();')
+          helper_install = source.index('startupHooks.ensureHelperServers();')
           assert main_start < rea_install < helper_node < helper_install, "the main tunnel must start first; the pinned helper Node.js prerequisite must be verified before Bridge/DroidMCP installation"
+          assert 'private final class ProductionStartupHooks implements StartupHooks' in source, "production startup hooks must remain wired to the real runtime operations"
+          assert 'Linux.install(app);' in source and 'ReaRuntimeInstaller.ensureReady(app, progress::onProgress);' in source
+          assert 'ReaRuntimeInstaller.ensureHelperNodeRuntime(app);' in source and 'ReaRuntimeInstaller.ensureHelperServers(app);' in source
           assert 'RecoveryPolicy.ErrorClass.PROCESS_MISSING' in source, "missing profiles must be eligible for bounded recovery"
           assert 'private boolean startAllInline(Listener listener) throws Exception' in source
           assert 'return runStartSequence(listener);' in source and 'ready = startAllSequence(listener);' in source, "start and restart must share one lifecycle sequence"
-          assert 'boolean bridgeReady = startProfile("rea-bridge", listener);' in source and 'if (bridgeReady)' in source, "DroidMCP must wait for Bridge readiness"
+          assert 'boolean bridgeReady = startupHooks.startProfile("rea-bridge", listener);' in source and 'if (bridgeReady)' in source, "DroidMCP must wait for Bridge readiness"
           assert 'recordBlockedIfNotReady("droidmcp"' in source, "dependent DroidMCP failure must remain visible without overwriting a healthy process"
           assert 'Pinned REA 207-tool/6-prompt local probe passed' in source
           assert 'RuntimeHealthProbe.isReaChannelReady' in source, "REA READY must require channel-specific remote evidence"
