@@ -318,6 +318,13 @@ jobs:
           test "$(uname -m)" = aarch64
           PROOT_NO_SECCOMP=1 python3 scripts/proot_node_stdio_shutdown_smoke.py "$RUNNER_TEMP/buddy-proot-host"
           node scripts/node_stdio_shutdown_smoke.mjs
+          # Export a real Alpine/musl Node rootfs, then run PRoot from the native host.
+          # This avoids nested ptrace restrictions while exercising the exact Alpine Node binary.
+          docker run --name buddy-alpine-node-root alpine:3.24.2 sh -c 'apk add --no-cache nodejs-current=26.13.1-r0'
+          mkdir -p "$RUNNER_TEMP/alpine-node-root"
+          docker export buddy-alpine-node-root | tar -xf - -C "$RUNNER_TEMP/alpine-node-root"
+          docker rm buddy-alpine-node-root
+          PROOT_NO_SECCOMP=1 python3 scripts/proot_node_stdio_shutdown_smoke.py "$RUNNER_TEMP/buddy-proot-host" "$RUNNER_TEMP/alpine-node-root"
       - name: Package and test pinned MCP servers
         run: |
           set -euo pipefail
