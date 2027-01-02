@@ -12,16 +12,34 @@ import (
 	"time"
 )
 
-// The Android launcher invokes "run --config", so this is the file-profile path
-// used in production, not the direct --control-plane.api-key flag helper.
-func TestBuddyFileConfigSecretReferenceReadsOneShotFIFO(t *testing.T) {
+// The Android launcher invokes "run --config", so this exercises the exact
+// profile path used for all three one-shot credential FIFOs in production.
+func TestBuddyFileConfigResolvesAllOneShotCredentialFIFOs(t *testing.T) {
 	dir := t.TempDir()
-	fifo := filepath.Join(dir, "control-plane-api-key")
-	if err := syscall.Mkfifo(fifo, 0600); err != nil {
-		t.Fatalf("create FIFO: %v", err)
+	values := []struct {
+		name  string
+		value string
+	}{
+		{name: "control-plane-api-key", value: "fifo-profile-probe-secret"},
+		{name: "buddy-auth-header", value: "Bearer buddy-profile-probe-token"},
+		{name: "buddy-discovery-auth-header", value: "Bearer buddy-discovery-probe-token"},
 	}
+	paths := make(map[string]string, len(values))
+	for _, item := range values {
+		path := filepath.Join(dir, item.name)
+		if err := syscall.Mkfifo(path, 0600); err != nil {
+			t.Fatalf("create FIFO %s: %v", item.name, err)
+		}
+		paths[item.name] = path
+	}
+
 	profile := filepath.Join(dir, "buddy.yaml")
-	yaml := fmt.Sprintf("config_version: 1\ncontrol_plane:\n  tunnel_id: tunnel_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n  api_key: %q\nmcp:\n  server_urls:\n    - channel: main\n      url: https://mcp.example/mcp\n", "file:"+fifo)
+	yaml := fmt.Sprintf(
+		"config_version: 1\ncontrol_plane:\n  tunnel_id: tunnel_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n  api_key: %q\nmcp:\n  server_urls:\n    - channel: main\n      url: https://mcp.example/mcp\n  extra_headers:\n    Authorization: %q\n  discovery_extra_headers:\n    Authorization: %q\n",
+		"file:"+paths["control-plane-api-key"],
+		"file:"+paths["buddy-auth-header"],
+		"file:"+paths["buddy-discovery-auth-header"],
+	)
 	if err := os.WriteFile(profile, []byte(yaml), 0600); err != nil {
 		t.Fatalf("write profile: %v", err)
 	}
@@ -36,51 +54,67 @@ func TestBuddyFileConfigSecretReferenceReadsOneShotFIFO(t *testing.T) {
 		loaded <- loadResult{cfg: cfg, err: err}
 	}()
 
-	writerDone := make(chan error, 1)
-	go func() {
-		deadline := time.Now().Add(4 * time.Second)
-		for {
-			fd, err := syscall.Open(fifo, syscall.O_WRONLY|syscall.O_NONBLOCK, 0)
-			if err == nil {
-				file := os.NewFile(uintptr(fd), fifo)
-				_, writeErr := file.Write([]byte("fifo-profile-probe-secret"))
-				closeErr := file.Close()
-				if writeErr != nil {
-					writerDone <- writeErr
-				} else {
-					writerDone <- closeErr
-				}
-				return
-			}
-			if err != syscall.ENXIO {
-				writerDone <- err
-				return
-			}
-			if time.Now().After(deadline) {
-				writerDone <- fmt.Errorf("config loader did not open the FIFO")
-				return
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	}()
+	type writeResult struct {
+		name string
+		err  error
+	}
+	writes := make(chan writeResult, len(values))
+	for _, item := range values {
+		item := item
+		go func() {
+			writes <- writeResult{name: item.name, err: writeFIFOWhenOpened(paths[item.name], item.value)}
+		}()
+	}
 
 	select {
 	case result := <-loaded:
 		if result.err != nil {
-			t.Fatalf("load file profile with one-shot FIFO: %v", result.err)
+			t.Fatalf("load file profile with one-shot FIFOs: %v", result.err)
 		}
 		if result.cfg == nil || result.cfg.ControlPlane.APIKey != "fifo-profile-probe-secret" {
-			t.Fatalf("file profile did not resolve the FIFO secret")
+			t.Fatal("file profile did not resolve the control-plane FIFO")
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("file profile load blocked; possible second open of the one-shot FIFO")
+		if result.cfg.MCP.ExtraHeaders["Authorization"] != "Bearer buddy-profile-probe-token" {
+			t.Fatal("file profile did not resolve the MCP authorization FIFO")
+		}
+		if result.cfg.MCP.DiscoveryExtraHeaders["Authorization"] != "Bearer buddy-discovery-probe-token" {
+			t.Fatal("file profile did not resolve the MCP discovery authorization FIFO")
+		}
+	case <-time.After(6 * time.Second):
+		t.Fatal("file profile load blocked; possible second open of a one-shot FIFO")
 	}
-	select {
-	case err := <-writerDone:
-		if err != nil {
-			t.Fatalf("write FIFO: %v", err)
+
+	for range values {
+		select {
+		case result := <-writes:
+			if result.err != nil {
+				t.Fatalf("write FIFO %s: %v", result.name, result.err)
+			}
+		case <-time.After(1 * time.Second):
+			t.Fatal("credential FIFO writer did not finish")
 		}
-	case <-time.After(1 * time.Second):
-		t.Fatal("FIFO writer did not finish")
+	}
+}
+
+func writeFIFOWhenOpened(path, value string) error {
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		fd, err := syscall.Open(path, syscall.O_WRONLY|syscall.O_NONBLOCK, 0)
+		if err == nil {
+			file := os.NewFile(uintptr(fd), path)
+			_, writeErr := file.Write([]byte(value))
+			closeErr := file.Close()
+			if writeErr != nil {
+				return writeErr
+			}
+			return closeErr
+		}
+		if err != syscall.ENXIO {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("config loader did not open FIFO")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
