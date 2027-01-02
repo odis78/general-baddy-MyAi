@@ -82,7 +82,7 @@ process.stdin.on('end', () => {
 process.stdin.resume();
 fs.writeFileSync(ready, 'ready');
 """.strip()
-                + "\\n",
+                + "\n",
                 encoding="utf-8",
             )
 
