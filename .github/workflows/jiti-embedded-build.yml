@@ -318,6 +318,14 @@ jobs:
           test "$(uname -m)" = aarch64
           PROOT_NO_SECCOMP=1 python3 scripts/proot_node_stdio_shutdown_smoke.py "$RUNNER_TEMP/buddy-proot-host"
           node scripts/node_stdio_shutdown_smoke.mjs
+          # Artificially close stdout in the narrow window between ResetStdio's
+          # successful fstat and its F_GETFL. This validates the failure signature,
+          # not the existence or cause of the production race.
+          cc -shared -fPIC -O2 -Wall -Wextra -Werror \
+            -o "$RUNNER_TEMP/libbuddy-resetstdio-inject.so" \
+            scripts/node_resetstdio_fault_injection.c -ldl
+          ulimit -c 0
+          node scripts/node_resetstdio_fault_injection.mjs "$RUNNER_TEMP/libbuddy-resetstdio-inject.so"
           # Export a real Alpine/musl Node rootfs, then run PRoot from the native host.
           # This avoids nested ptrace restrictions while exercising the exact Alpine Node binary.
           docker run --name buddy-alpine-node-root alpine:3.24.2 sh -c 'apk add --no-cache nodejs-current=26.13.1-r0'
