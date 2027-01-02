@@ -111,7 +111,7 @@ final class Linux {
             checkInstallCancelled();
             String resolver = activeDnsConfig(c);
             write(new File(staging, "etc/resolv.conf"), resolver == null ? DNS : resolver);
-            write(new File(staging, "etc/hosts"), "127.0.0.1 localhost\\n::1 localhost\\n");
+            write(new File(staging, "etc/hosts"), "127.0.0.1 localhost\n::1 localhost\n");
             new File(staging, "root").mkdirs();
             new File(staging, "tmp").mkdirs();
             checkInstallCancelled();
@@ -492,7 +492,9 @@ final class Linux {
     private static void untar(InputStream in, File dest) throws IOException {
         byte[] h = new byte[512];
         String longName = null, longLink = null;
-        while (readFully(in, h)) {
+        while (true) {
+            checkInstallCancelled();
+            if (!readFully(in, h)) break;
             if (isZero(h)) break;
             String name = longName != null ? longName : str(h, 0, 100);
             String prefix = str(h, 345, 155);
@@ -553,6 +555,7 @@ final class Linux {
                         long left = size;
                         byte[] buf = new byte[64 * 1024];
                         while (left > 0) {
+                            checkInstallCancelled();
                             int n = in.read(buf, 0, (int) Math.min(buf.length, left));
                             if (n < 0) throw new IOException(BuddyApp.str(R.string.linux_truncated_archive));
                             out.write(buf, 0, n);
@@ -610,6 +613,7 @@ final class Linux {
     private static void skip(InputStream in, long size) throws IOException {
         long total = size + ((512 - size % 512) % 512);
         while (total > 0) {
+            checkInstallCancelled();
             long n = in.skip(total);
             if (n <= 0) {
                 if (in.read() < 0) throw new IOException(BuddyApp.str(R.string.linux_truncated_archive));
@@ -622,6 +626,7 @@ final class Linux {
     private static void skipPadding(InputStream in, long size) throws IOException {
         long pad = (512 - size % 512) % 512;
         while (pad > 0) {
+            checkInstallCancelled();
             long n = in.skip(pad);
             if (n <= 0) {
                 if (in.read() < 0) return;
@@ -634,6 +639,7 @@ final class Linux {
     private static boolean readFully(InputStream in, byte[] b) throws IOException {
         int off = 0;
         while (off < b.length) {
+            checkInstallCancelled();
             int n = in.read(b, off, b.length - off);
             if (n < 0) return false;
             off += n;
