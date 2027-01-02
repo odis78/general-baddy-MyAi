@@ -307,7 +307,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          docker run --rm -v "$PWD:/work" -w /work alpine:3.24.2 sh -c '
+          docker run --rm --cap-add=SYS_PTRACE --security-opt seccomp=unconfined -v "$PWD:/work" -w /work alpine:3.24.2 sh -c '
             set -eux
             test "$(uname -m)" = aarch64
             apk add --no-cache nodejs-current=26.13.1-r0 npm python3 make g++ build-base talloc-dev bsd-compat-headers linux-headers git android-tools >/dev/null
