@@ -38,7 +38,7 @@ jobs:
       - name: Static source and secret-boundary audit
         run: |
           set -euo pipefail
-          python3 -m py_compile scripts/patch_tunnel_client_runtime.py scripts/patch_tunnel_client_http_observer.py
+          python3 -m py_compile scripts/patch_tunnel_client_runtime.py scripts/patch_tunnel_client_http_observer.py scripts/proot_node_stdio_shutdown_smoke.py
           node --check scripts/mcp_stdio_smoke.mjs
           node --check scripts/node_stdio_shutdown_smoke.mjs
           node --check app/src/main/assets/runtime/droidmcp-filesystem-0.4.0.mjs
@@ -296,6 +296,8 @@ jobs:
     needs: [source-audit]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: true
       - name: Verify native ARM64 runner
         run: |
           set -euo pipefail
@@ -308,10 +310,14 @@ jobs:
           docker run --rm -v "$PWD:/work" -w /work alpine:3.24.2 sh -c '
             set -eux
             test "$(uname -m)" = aarch64
-            apk add --no-cache nodejs-current=26.13.1-r0 npm python3 make g++ linux-headers git android-tools >/dev/null
+            apk add --no-cache nodejs-current=26.13.1-r0 npm python3 make g++ build-base talloc-dev linux-headers git android-tools >/dev/null
             ! command -v java
             test "$(node --version)" = "v26.13.1"
             node --version
+            make -s -C /work/third_party/proot/src proot
+            install -m 755 /work/third_party/proot/src/proot /usr/local/bin/buddy-proot
+            buddy-proot --version
+            python3 /work/scripts/proot_node_stdio_shutdown_smoke.py /usr/local/bin/buddy-proot
             node /work/scripts/node_stdio_shutdown_smoke.mjs
             mkdir -p /tmp/rea-package /root/rea
             npm pack rea-agents@6.5.0 --pack-destination /tmp/rea-package >/dev/null
