@@ -318,7 +318,7 @@ jobs:
             make -s -C /work/third_party/proot/src proot HAS_LOADER_32BIT= CPPFLAGS="-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -D_LARGEFILE64_SOURCE -DMSG_COPY=040000 -I. -I/work/third_party/proot/src -include /tmp/proot-musl-compat.h"
             install -m 755 /work/third_party/proot/src/proot /usr/local/bin/buddy-proot
             buddy-proot --version
-            python3 /work/scripts/proot_node_stdio_shutdown_smoke.py /usr/local/bin/buddy-proot
+            PROOT_NO_SECCOMP=1 python3 /work/scripts/proot_node_stdio_shutdown_smoke.py /usr/local/bin/buddy-proot
             node /work/scripts/node_stdio_shutdown_smoke.mjs
             mkdir -p /tmp/rea-package /root/rea
             npm pack rea-agents@6.5.0 --pack-destination /tmp/rea-package >/dev/null
