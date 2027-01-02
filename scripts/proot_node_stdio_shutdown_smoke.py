@@ -73,14 +73,17 @@ setInterval(() => {}, 1000);
             str(ready),
             str(exited),
         ]
+        stderr_log = root / "proot-stderr.log"
+        stderr_handle = stderr_log.open("wb")
         process = subprocess.Popen(
             command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
+            stderr=stderr_handle,
             start_new_session=True,
             close_fds=True,
         )
+        stderr_handle.close()
 
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline and not ready.exists():
@@ -89,10 +92,11 @@ setInterval(() => {}, 1000);
                     output, _ = process.communicate(timeout=2)
                 except subprocess.TimeoutExpired:
                     output = b""
-                diagnostic = output.decode("utf-8", errors="replace")[-8000:]
+                stdout_text = output.decode("utf-8", errors="replace")[-4000:]
+                stderr_text = stderr_log.read_text(encoding="utf-8", errors="replace")[-8000:]
                 fail(
                     f"PRoot exited before Node became ready (exit={process.returncode}); "
-                    f"captured output={diagnostic!r}"
+                    f"captured stdout={stdout_text!r}; stderr={stderr_text!r}"
                 )
             time.sleep(0.025)
         if not ready.exists():
@@ -114,9 +118,14 @@ setInterval(() => {}, 1000);
             fail("PRoot did not exit after Node received stdin EOF and SIGTERM was sent", process)
 
         if not exited.exists():
-            fail(f"Node did not complete its stdin-EOF shutdown (PRoot exit={exit_code})")
+            stderr_text = stderr_log.read_text(encoding="utf-8", errors="replace")[-8000:]
+            fail(
+                f"Node did not complete its stdin-EOF shutdown (PRoot exit={exit_code}); "
+                f"captured stderr={stderr_text!r}"
+            )
         if exit_code != 0:
-            fail(f"PRoot returned unexpected exit code {exit_code}")
+            stderr_text = stderr_log.read_text(encoding="utf-8", errors="replace")[-8000:]
+            fail(f"PRoot returned unexpected exit code {exit_code}; stderr={stderr_text!r}")
 
     print("PRoot -> Node stdio shutdown integration passed: EOF reached Node, SIGTERM targeted PRoot, and PRoot exited cleanly.")
 
