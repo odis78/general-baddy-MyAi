@@ -310,7 +310,7 @@ jobs:
           docker run --rm -v "$PWD:/work" -w /work alpine:3.24.2 sh -c '
             set -eux
             test "$(uname -m)" = aarch64
-            apk add --no-cache nodejs-current=26.13.1-r0 npm python3 make g++ build-base talloc-dev linux-headers git android-tools >/dev/null
+            apk add --no-cache nodejs-current=26.13.1-r0 npm python3 make g++ build-base talloc-dev bsd-compat-headers linux-headers git android-tools >/dev/null
             ! command -v java
             test "$(node --version)" = "v26.13.1"
             node --version
