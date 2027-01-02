@@ -271,6 +271,182 @@ public final class JitiRuntimeControllerLifecycleIntegrationTest {
         boolean run() throws Exception;
     }
 
+
+    @Test
+    public void unifiedStartRunsTheRealSequenceInDependencyOrder() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getContext();
+        context.getSharedPreferences("runtime", Context.MODE_PRIVATE).edit()
+                .putBoolean("rea_enabled", false).commit();
+        FakeStartupHooks hooks = new FakeStartupHooks(false);
+        JitiRuntimeController controller = new JitiRuntimeController(context, hooks);
+        hooks.controller = controller;
+        ListenerResult result = new ListenerResult();
+        try {
+            controller.startAll(result);
+            await(result.finished, "Unified start sequence did not finish");
+            assertTrue("All required core profiles should be ready", result.value());
+            assertEquals(java.util.Arrays.asList(
+                    "buddy-mcp", "control-plane-key", "linux",
+                    "start:buddy-tunnel", "node", "helpers",
+                    "start:rea-bridge", "start:droidmcp", "final-audit"), hooks.calls);
+        } finally {
+            controller.shutdown();
+            context.getSharedPreferences("runtime", Context.MODE_PRIVATE).edit()
+                    .remove("rea_enabled").commit();
+        }
+    }
+
+    @Test
+    public void unifiedStartNeverLaunchesDroidMcpWhenBridgeFails() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getContext();
+        context.getSharedPreferences("runtime", Context.MODE_PRIVATE).edit()
+                .putBoolean("rea_enabled", false).commit();
+        FakeStartupHooks hooks = new FakeStartupHooks(false);
+        hooks.bridgeReady = false;
+        JitiRuntimeController controller = new JitiRuntimeController(context, hooks);
+        hooks.controller = controller;
+        ListenerResult result = new ListenerResult();
+        try {
+            controller.startAll(result);
+            await(result.finished, "Bridge-failure startup did not finish");
+            assertFalse("A failed Bridge must keep unified readiness false", result.value());
+            assertFalse("DroidMCP must remain withheld until Bridge READY",
+                    hooks.calls.contains("start:droidmcp"));
+            assertTrue(hooks.calls.contains("final-audit"));
+        } finally {
+            controller.shutdown();
+            context.getSharedPreferences("runtime", Context.MODE_PRIVATE).edit()
+                    .remove("rea_enabled").commit();
+        }
+    }
+
+    @Test
+    public void helperPreparationFailureWithholdsBothDependentProfiles() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getContext();
+        context.getSharedPreferences("runtime", Context.MODE_PRIVATE).edit()
+                .putBoolean("rea_enabled", false).commit();
+        FakeStartupHooks hooks = new FakeStartupHooks(false);
+        hooks.helpersReady = false;
+        JitiRuntimeController controller = new JitiRuntimeController(context, hooks);
+        hooks.controller = controller;
+        ListenerResult result = new ListenerResult();
+        try {
+            controller.startAll(result);
+            await(result.finished, "Helper-failure startup did not finish");
+            assertFalse(result.value());
+            assertFalse(hooks.calls.contains("start:rea-bridge"));
+            assertFalse(hooks.calls.contains("start:droidmcp"));
+            assertTrue(hooks.calls.contains("final-audit"));
+        } finally {
+            controller.shutdown();
+            context.getSharedPreferences("runtime", Context.MODE_PRIVATE).edit()
+                    .remove("rea_enabled").commit();
+        }
+    }
+
+    @Test
+    public void enabledReaWithoutAcceptedChannelReceiptDoesNotBecomeReady() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getContext();
+        context.getSharedPreferences("runtime", Context.MODE_PRIVATE).edit()
+                .putBoolean("rea_enabled", true).commit();
+        FakeStartupHooks hooks = new FakeStartupHooks(true);
+        hooks.reaChannelReady = false;
+        JitiRuntimeController controller = new JitiRuntimeController(context, hooks);
+        hooks.controller = controller;
+        ListenerResult result = new ListenerResult();
+        try {
+            controller.startAll(result);
+            await(result.finished, "REA evidence startup did not finish");
+            assertFalse("Local REA runtime alone must not be reported as full channel READY", result.value());
+            assertEquals(1, count(hooks.calls, "start:buddy-tunnel"));
+            assertEquals("AVAILABLE", snapshotStatus(controller, "rea-android"));
+            assertTrue(hooks.calls.indexOf("start:rea-bridge") < hooks.calls.indexOf("start:droidmcp"));
+        } finally {
+            controller.shutdown();
+            context.getSharedPreferences("runtime", Context.MODE_PRIVATE).edit()
+                    .remove("rea_enabled").commit();
+        }
+    }
+
+    private static int count(java.util.List<String> values, String expected) {
+        int result = 0;
+        for (String value : values) if (expected.equals(value)) result++;
+        return result;
+    }
+
+    private static String snapshotStatus(JitiRuntimeController controller, String id) throws Exception {
+        java.lang.reflect.Field field = JitiRuntimeController.class.getDeclaredField("store");
+        field.setAccessible(true);
+        app.jiti.controlcenter.storage.EventStore store =
+                (app.jiti.controlcenter.storage.EventStore) field.get(controller);
+        app.jiti.controlcenter.core.RuntimeSnapshot snapshot = store.snapshot(id);
+        return snapshot == null ? "MISSING" : snapshot.status.name();
+    }
+
+    private static void recordSnapshot(JitiRuntimeController controller, String id,
+                                       app.jiti.controlcenter.core.ComponentStatus status) throws Exception {
+        java.lang.reflect.Method record = JitiRuntimeController.class.getDeclaredMethod(
+                "record", String.class, app.jiti.controlcenter.core.ComponentStatus.class,
+                int.class, String.class);
+        record.setAccessible(true);
+        record.invoke(controller, id, status, 0, "integration-test evidence");
+    }
+
+    private static final class FakeStartupHooks implements JitiRuntimeController.StartupHooks {
+        final java.util.List<String> calls = new java.util.ArrayList<>();
+        final boolean reaEnabled;
+        JitiRuntimeController controller;
+        boolean bridgeReady = true;
+        boolean helpersReady = true;
+        boolean reaChannelReady = true;
+        boolean droidStarted;
+
+        FakeStartupHooks(boolean reaEnabled) { this.reaEnabled = reaEnabled; }
+
+        @Override public void requireBuddyMcp() { calls.add("buddy-mcp"); }
+        @Override public void requireControlPlaneKey() { calls.add("control-plane-key"); }
+        @Override public void installLinux() { calls.add("linux"); }
+        @Override public boolean isReaEnabled() { return reaEnabled; }
+        @Override public boolean hasLegacyReaConflict() { return false; }
+        @Override public void ensureReaReady(JitiRuntimeController.StartupProgress progress) {
+            calls.add("rea-install");
+        }
+        @Override public boolean isReaReady() { return true; }
+        @Override public void ensureHelperNodeRuntime() { calls.add("node"); }
+        @Override public void ensureHelperServers() {
+            calls.add("helpers");
+            if (!helpersReady) throw new IllegalStateException("injected helper preparation failure");
+        }
+        @Override public boolean startProfile(String id, JitiRuntimeController.Listener listener) {
+            calls.add("start:" + id);
+            if ("rea-bridge".equals(id)) return bridgeReady;
+            if ("droidmcp".equals(id)) { droidStarted = true; return bridgeReady; }
+            return true;
+        }
+        @Override public void checkAllInternal() {
+            calls.add("final-audit");
+            try {
+                recordSnapshot(controller, "buddy-mcp", app.jiti.controlcenter.core.ComponentStatus.READY);
+                recordSnapshot(controller, "buddy-mcp-auth", app.jiti.controlcenter.core.ComponentStatus.READY);
+                recordSnapshot(controller, "buddy-tools", app.jiti.controlcenter.core.ComponentStatus.READY);
+                recordSnapshot(controller, "buddy-linux", app.jiti.controlcenter.core.ComponentStatus.AVAILABLE);
+                recordSnapshot(controller, "buddy-tunnel", app.jiti.controlcenter.core.ComponentStatus.READY);
+                recordSnapshot(controller, "rea-bridge", helpersReady && bridgeReady
+                        ? app.jiti.controlcenter.core.ComponentStatus.READY
+                        : app.jiti.controlcenter.core.ComponentStatus.NOT_READY);
+                recordSnapshot(controller, "droidmcp", helpersReady && bridgeReady && droidStarted
+                        ? app.jiti.controlcenter.core.ComponentStatus.READY
+                        : app.jiti.controlcenter.core.ComponentStatus.NOT_READY);
+                recordSnapshot(controller, "rea-android", !reaEnabled
+                        ? app.jiti.controlcenter.core.ComponentStatus.STOPPED
+                        : reaChannelReady ? app.jiti.controlcenter.core.ComponentStatus.READY
+                        : app.jiti.controlcenter.core.ComponentStatus.AVAILABLE);
+            } catch (Exception error) {
+                throw new AssertionError("Could not write controlled readiness snapshots", error);
+            }
+        }
+    }
+
     private static final class ListenerResult implements JitiRuntimeController.Listener {
         final CountDownLatch finished = new CountDownLatch(1);
         final AtomicReference<Boolean> result = new AtomicReference<>(false);
